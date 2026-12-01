@@ -2,6 +2,7 @@ pub mod ffi;
 pub mod flutningr;
 pub mod format;
 pub mod fx;
+pub mod group_order;
 pub mod hlutr;
 pub mod lykill;
 pub mod merki;
