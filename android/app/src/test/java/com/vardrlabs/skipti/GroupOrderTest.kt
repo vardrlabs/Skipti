@@ -383,6 +383,7 @@ class GroupOrderTest {
         assertTrue("return IntOffset((x - reach).roundToInt(), (y - reach).roundToInt())" in provider)
         assertTrue("SkiptiWindowLocals { Box(Modifier.padding(GroupMenu.SHADOW_REACH.dp)) { GroupMenuPanel(width, rows, dark, onClose) } }" in tab)
         assertTrue(".shadow(GroupMenu.SHADOW.dp, shape)" in tab)
+        assertTrue("its room unclipped", "properties = PopupProperties(focusable = true, clippingEnabled = false)" in tab)
         assertTrue("the shadow fits its room", GroupMenu.SHADOW * 2 <= GroupMenu.SHADOW_REACH * 2)
     }
 

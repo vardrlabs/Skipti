@@ -564,7 +564,9 @@ private fun GroupMenuPopup(width: Int, rows: List<GroupMenuRow>, dark: Boolean, 
             }
         }
     }
-    Popup(popupPositionProvider = provider, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
+    // The shadow's room may run past the screen's edge (a card's edge is 16 in): unclipped, so the window is never pushed
+    // back in, which moved the panel off its anchor's edge (Wave 2 look).
+    Popup(popupPositionProvider = provider, onDismissRequest = onClose, properties = PopupProperties(focusable = true, clippingEnabled = false)) {
         SkiptiWindowLocals { Box(Modifier.padding(GroupMenu.SHADOW_REACH.dp)) { GroupMenuPanel(width, rows, dark, onClose) } }
     }
 }
