@@ -30,7 +30,11 @@ rusqlite 0.43 + sqlcipher-src 420.0.0; ed25519-dalek 3; websocket-driver 0.8.3; 
 classpath pinned (356, correcting 355). Full gate 24/24 on fa2d2776 (6m20s). NOT DEPLOYED. His owed steps for D-264:
 the alert policy (`.drafts/052/u1/alert.md`, console or my gcloud on his yes), then on a deploy day Functions before
 Hosting (admin page + privacy v5). Fable owes: the vault library upgrade review, the first-launch FCM residue (d/e).
-**In flight:** U2 D-265 (worktree `.drafts/052/wt/d265`): core + both shells built, twin review "Needs fixes"; fix
+**D-265 MERGED (2026-12-01):** the Groups tab's synced order, pins and sort (core + both shells, two fix waves after
+the twin review; iOS 17 hold-only, decision 361); full gate 24/24 on 434f5a86 (JVM carried forward). NOT deployed.
+**Next:** U3 D-266 (approval email + notifications step, 353), then the add flow (357 to 360), then the Balance art
+(prototype 4KHrq9d2o3c7tbBmrwPES5; the founder wants licensed artwork for the figures, search then his pick).
+(old) **In flight:** U2 D-265 (worktree `.drafts/052/wt/d265`): core + both shells built, twin review "Needs fixes"; fix
 wave brief `.drafts/052/u2/fixwave.md` (own drag + menu on iOS, menus as the mock-up, measured widths, twin gaps);
 rebase on main first (core deps moved). U3 D-266 approved (353), not started. Decisions to 356.
 
