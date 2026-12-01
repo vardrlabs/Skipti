@@ -51,7 +51,7 @@ class AboutTest {
         assertTrue(Licences.texts(protobuf, inv).joinToString().contains("Copyright 2008 Google Inc."))
         val sqlcipher = play.first { it.name == "SQLCipher" }
         assertEquals("BSD-3-Clause", sqlcipher.licence)
-        assertTrue(Licences.texts(sqlcipher, inv).joinToString().contains("Zetetic LLC"))
+        assertTrue(Licences.texts(sqlcipher, inv).joinToString().contains("ZETETIC LLC")) // D-264: SQLCipher 4.20's file is "Copyright (c) 2025, ZETETIC LLC"
         val jna = play.first { it.name == "net.java.dev.jna:jna" }
         assertEquals("Apache-2.0", jna.licence)
         val gms = play.first { it.name == "com.google.android.gms:play-services-base" }
