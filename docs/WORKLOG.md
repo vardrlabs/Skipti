@@ -10,7 +10,21 @@ Newest session log entries go at the bottom.
 
 ---
 
-## NOW: 2026-10-24 (session 14 CLOSED, Opus: 0.5.1 deployed, with testers, and the repo PUBLIC; next = the Fable disclosure triage, opener `.drafts/stop/fable-opener-5.md`)
+## NOW: 2026-12-01 (session 15, Opus as controller: 0.5.2's first build session; opener `.drafts/stop/opus-opener-10.md`)
+
+**Checks (read only, 2026-12-01):** python3 = Homebrew 3.14.9 (good); macOS 27.2.1; Xcode 27.2 (27B52), simulator
+runtimes still iOS 27.0 + 26.5; gcloud 591.0.0 and the pinned Firebase CLI both logged in; CLAUDE.md 7 updated. CVEs:
+all three advisories `published`, `cve_id` still empty (his call 345: wait two weeks). CodeQL open: #16 only. Disk 175
+GB free. No emulator or simulator running.
+**Pop-up round: decisions 339 to 346** (alert = Monitoring email; robots flagged, he decides; email text = the short
+paragraph; one "You're approved" push via a token kept with the request; find-by-email dropped, usernames only;
+locked = listeners down, catch up on unlock; CVEs wait; FF + firebase-tools upgrades yes).
+**Order:** U1 admin page (mock-up Artifact, then server log line + robot flag + approved push + redesign), U2 group
+order/pins/sort (333, 334), U3 Ask for approval + notification step (336, 341), U4 key-bound lock (338, 344), U5 the
+backlog. Ledger: `.superpowers/sdd/progress.md` ("Session 15" lines).
+**Remind him once:** CVP controls by 2026-12-15 (passkeys only, no static API keys).
+
+## (previous) NOW: 2026-10-24 (session 14 CLOSED, Opus: 0.5.1 deployed, with testers, and the repo PUBLIC; next = the Fable disclosure triage, opener `.drafts/stop/fable-opener-5.md`)
 
 **HANDOFF 2026-12-01 (newest; READ FIRST):** session 14 ended at 90% context. Since its close: the founder was
 APPROVED for Anthropic's Cyber Verification Program (Defense Access); the Fable disclosure triage is DEFERRED by him

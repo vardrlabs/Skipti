@@ -1941,6 +1941,30 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   lock timeout wait in memory until the unlock; turning the lock on or off re-protects the key; existing installs
   migrate once; tests on real devices; Fable reviews it.
 
+### 0.5.2's opening pop-up, 339 to 346: your answers (2026-12-01, session 15)
+
+- **339 (yours):** the admin side tells you of a waiting sign-up by a Cloud Monitoring log-based alert, emailed:
+  requestApproval logs one structured line with no name or email, the alert matches it; no new code dependency, no
+  secret. The alert policy is a console change (yours, or my gcloud on your yes) with a CLOUD-SECURITY row.
+- **340 (yours):** Google Play's pre-launch robots are flagged, never decided for you: no alert for them, and the admin
+  page lists them apart with a Deny all button. Signals: the Android app's Test Lab setting (`firebase.test.lab`, which
+  Google documents for its test devices), sent with the request, and the server's own view of the caller.
+- **341 (yours):** the waiting screen's "Ask for approval" email is one short paragraph: subject "Please approve my
+  SKIPTI account"; "Hello, I just signed up for SKIPTI on my <phone> and I'm waiting for approval. My name in the app is
+  <name> and my account id ends in <XXXXXX>. Thank you." (no name: that clause is left out).
+- **342 (yours):** an approved phone hears one "You're approved" push: requestApproval keeps the phone's push token
+  with the request (admin-only, never in the profile), approving sends the one push, and the token is deleted on
+  approve or deny.
+- **343 (yours; closes 328's twin gap):** find-by-email goes from both phones and the server: usernames only, and About
+  says the username can find you. Contacts matching (D-197) is checked against this in its unit.
+- **344 (yours; 338):** when the key-bound lock closes while the app is open, the cloud listeners come down and nothing
+  is held in memory; the unlock puts them back and they read on from the saved cursors.
+- **345 (yours):** the three pending CVE requests wait two more weeks; checked again at this session's close and in
+  the next session. Nothing re-requested, GitHub not contacted.
+- **346 (yours; CONTRIBUTING rule 4):** the Functions Framework major upgrade and the firebase-tools bump are made this
+  session, each in its own unit with the written justification, read before build and npm audit clean; nothing
+  deployed without your yes.
+
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
 - **210 (U15, U16):** Siri and Gemini come in **0.5.2**, not 0.5.1.
