@@ -8,132 +8,237 @@
 <title>SKIPTI approvals</title>
 <!-- D-254 (decisions 228, 229): the founder's approval page, its own Hosting
      site (target admin). One inline script, pinned by its hash in the admin
-     target's CSP; no library, no font, no image, nothing from elsewhere. Sign-in
-     is Google's OAuth redirect, exchanged for a Firebase ID token held in memory
+     target's CSP; no library, no image, nothing from elsewhere. Sign-in is
+     Google's OAuth redirect, exchanged for a Firebase ID token held in memory
      only; the state and nonce of the round trip sit in sessionStorage and are
-     removed on return. Emulator mode only on localhost / 127.0.0.1. -->
+     removed on return. Emulator mode only on localhost / 127.0.0.1.
+     D-264: the approved redesign (Aurora tokens, summary chips, waiting cards,
+     Google Play's test robots listed apart with Deny all, Decided as two tabs
+     with a search). Its two faces are IBM's unmodified IBM Plex Sans and Mono
+     files, served from this site's own /fonts/ (CSP font-src 'self'). -->
 <style>
-  :root { --bg: #0B0F13; --panel: #0E141A; --line: #1D2731; --text: #E9EEF3; --dim: #8FA0AE;
-          --mark: #5AD0F2; --on-mark: #0B0F13; --warn: #E89055;
-          --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-          --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color-scheme: dark; }
+  @font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 400; font-display: swap;
+               src: url("/fonts/IBMPlexSans-Regular.ttf") format("truetype"); }
+  @font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 500; font-display: swap;
+               src: url("/fonts/IBMPlexSans-Medium.ttf") format("truetype"); }
+  @font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 600; font-display: swap;
+               src: url("/fonts/IBMPlexSans-SemiBold.ttf") format("truetype"); }
+  @font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap;
+               src: url("/fonts/IBMPlexMono-Regular.ttf") format("truetype"); }
+  @font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap;
+               src: url("/fonts/IBMPlexMono-Medium.ttf") format("truetype"); }
+  /* SKIPTI's Aurora, dark first as the app opens; the light set under the phone's or computer's light setting. */
+  :root {
+    --bg: #050A12; --surface: #101A24; --raised: #1D2730; --line: #1D2C38;
+    --text: #E6F5F0; --dim: #8FA9A4; --faint: #7A918E;
+    --accent: #45E6B0; --on-accent: #04140F; --accent-soft: #10302A;
+    --owed: #EC7D79; --owed-soft: #382C33; --watch: #E8C170; --watch-soft: #2B2617;
+    --glow1: rgba(69, 230, 176, .16); --glow2: rgba(31, 182, 201, .14);
+    --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
   @media (prefers-color-scheme: light) {
-    :root { --bg: #EEF1F4; --panel: #FFFFFF; --line: #C3CDD4; --text: #182430; --dim: #46555F;
-            --mark: #0A6D93; --on-mark: #FFFFFF; --warn: #9A4D16; color-scheme: light; }
+    :root {
+      --bg: #EEF5F3; --surface: #FFFFFF; --raised: #F6FAF9; --line: #D5E3DF;
+      --text: #0E1B1A; --dim: #4D615E; --faint: #607370;
+      --accent: #0B7A5F; --on-accent: #FFFFFF; --accent-soft: #DDF2EA;
+      --owed: #842D2A; --owed-soft: #F3EAEA; --watch: #7A611B; --watch-soft: #F4EEDC;
+      --glow1: rgba(11, 122, 95, .10); --glow2: rgba(31, 150, 170, .08);
+      color-scheme: light;
+    }
   }
   [hidden] { display: none !important; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 var(--sans); }
-  main { max-width: 52rem; margin: 0 auto; padding: 28px 16px 48px; display: grid; gap: 22px; }
-  h1 { margin: 0; font: 600 20px/1.3 var(--sans); }
-  h2 { margin: 0; font: 600 18px/1.3 var(--sans); }
-  h2:focus, h1:focus { outline: none; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 var(--sans);
+    background-image: radial-gradient(60rem 22rem at 15% -6rem, var(--glow1), transparent 70%),
+                      radial-gradient(40rem 18rem at 90% -4rem, var(--glow2), transparent 70%);
+    background-repeat: no-repeat;
+  }
+  main { max-width: 46rem; margin: 0 auto; padding-block: 20px 88px;
+         padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+         display: grid; gap: 22px; }
   p { margin: 0; }
-  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 16px; flex-wrap: wrap; }
-  .who { display: flex; gap: 8px 12px; align-items: baseline; flex-wrap: wrap; font: 13px/1.5 var(--mono);
-         color: var(--dim); min-width: 0; overflow-wrap: anywhere; }
-  .view { display: grid; gap: 14px; }
-  .dim { color: var(--dim); font-size: 14px; }
-  .note { color: var(--dim); font-size: 14px; max-width: 60ch; }
-  .migrate { border: 1px dashed var(--mark); padding: 14px 16px; display: flex; gap: 12px 16px; align-items: center;
-             justify-content: space-between; flex-wrap: wrap; }
-  .migrate p { font-size: 14px; max-width: 60ch; }
-  .sect { display: grid; gap: 10px; }
-  .kicker { margin: 0; font: 500 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
-  .rows { display: grid; gap: 10px; }
-  .acct { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center;
-          padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); }
-  .acct .n { font: 600 16px/1.4 var(--sans); overflow-wrap: anywhere; }
-  .acct .meta { font: 13px/1.5 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
+  strong { font-weight: 600; }
+  h1:focus, h2:focus { outline: none; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand b { font: 600 13px/1 var(--mono); letter-spacing: .18em; color: var(--accent); }
+  h1 { margin: 0; font: 600 24px/1.2 var(--sans); text-wrap: balance; }
+  h2 { margin: 0; font: 600 18px/1.3 var(--sans); }
+  .who { font: 13px/1.5 var(--mono); color: var(--dim); display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: center;
+         min-width: 0; overflow-wrap: anywhere; }
+  .link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer;
+          text-decoration: underline; text-underline-offset: 3px; }
+  .local { font: 12px/1.4 var(--mono); color: var(--watch); letter-spacing: .04em; }
+  .status { font-size: 14px; color: var(--owed); }
+  .status:empty { display: none; }
+  .view { display: grid; gap: 22px; }
+  .note { font-size: 13px; color: var(--faint); max-width: 62ch; }
+  .lead { font-size: 15px; color: var(--dim); max-width: 60ch; }
+  .chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 14px; padding: 10px 12px;
+          text-align: left; color: var(--text); font: inherit; cursor: pointer; display: grid; gap: 2px; min-width: 0; }
+  .chip .n { font: 600 22px/1.1 var(--sans); font-variant-numeric: tabular-nums; }
+  .chip .l { font: 500 11px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim);
+             overflow-wrap: anywhere; }
+  .chip.hot { border-color: var(--accent); background: var(--accent-soft); }
+  .chip.hot .n { color: var(--accent); }
+  .chip.robot .n { color: var(--watch); }
+  section { display: grid; gap: 10px; }
+  .kicker { margin: 0; font: 500 12px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim);
+            display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  .stack { display: grid; gap: 10px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px;
+          display: grid; gap: 12px; min-width: 0; }
+  .top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+  .name { font: 600 18px/1.3 var(--sans); overflow-wrap: anywhere; min-width: 0; }
+  .ago { font: 13px/1.4 var(--mono); color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .fact { font: 13px/1.3 var(--sans); color: var(--dim); background: var(--raised); border: 1px solid var(--line);
+          border-radius: 999px; padding: 4px 10px; overflow-wrap: anywhere; min-width: 0; }
+  .fact.id { font-family: var(--mono); color: var(--text); }
   .acts { display: flex; gap: 8px; flex-wrap: wrap; }
-  button { font: 600 14px/1.2 var(--sans); min-height: 40px; padding: 8px 14px; border: 1px solid var(--mark);
-           background: transparent; color: var(--mark); cursor: pointer; border-radius: 0; }
-  button.b1 { background: var(--mark); color: var(--on-mark); }
-  button.warn { border-color: var(--warn); color: var(--warn); }
-  button.link { border: 0; min-height: 0; padding: 0; font: 13px/1.5 var(--mono); color: var(--mark);
-                text-decoration: underline; text-underline-offset: 3px; }
+  button.b { font: 600 15px/1.2 var(--sans); min-height: 44px; padding: 10px 18px; border-radius: 12px; cursor: pointer;
+             border: 1px solid transparent; }
+  .approve { background: var(--accent); color: var(--on-accent); flex: 1 1 10rem; }
+  .deny { background: var(--owed-soft); color: var(--owed); border-color: var(--owed); flex: 0 1 8rem; }
+  .ghost { background: transparent; color: var(--dim); border-color: var(--line); }
+  .plain { background: transparent; color: var(--accent); border-color: var(--accent); }
   button:disabled { opacity: .45; cursor: default; }
-  :focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
-  details { border: 1px solid var(--line); }
-  summary { cursor: pointer; padding: 10px 16px; font-size: 14px; color: var(--dim); display: flex;
-            justify-content: space-between; gap: 12px; list-style: none; }
-  summary::-webkit-details-marker { display: none; }
-  summary .show::after { content: "Show"; }
-  details[open] summary .show::after { content: "Hide"; }
-  details .rows { padding: 0 10px 10px; }
-  .empty { color: var(--dim); font-size: 14px; padding: 4px 0; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .empty { color: var(--dim); font-size: 15px; padding: 18px 16px; border: 1px dashed var(--line); border-radius: 18px; }
+  .robots { border-color: var(--watch); background: linear-gradient(var(--watch-soft), var(--surface)); }
+  .robots p { color: var(--dim); font-size: 14px; max-width: 60ch; }
+  .robots ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+  .robots li { display: flex; justify-content: space-between; gap: 4px 12px; font: 13px/1.4 var(--mono); color: var(--text);
+               padding: 8px 10px; background: var(--raised); border-radius: 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
+  .robots li span + span { color: var(--dim); }
+  .tag { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--watch);
+         border: 1px solid var(--watch); border-radius: 999px; padding: 4px 8px; }
+  .confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+  .confirm > span { flex: 1 0 100%; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab { font: 500 14px/1 var(--sans); padding: 9px 14px; border-radius: 999px; border: 1px solid var(--line);
+         background: transparent; color: var(--dim); cursor: pointer; }
+  .tab[aria-selected="true"] { background: var(--raised); color: var(--text); border-color: var(--dim); }
+  .find { width: 100%; font: 15px/1.4 var(--sans); padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line);
+          background: var(--surface); color: var(--text); }
+  .list { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 16px; align-items: center; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row .n2 { font: 600 15px/1.3 var(--sans); overflow-wrap: anywhere; }
+  .row .m { font: 12.5px/1.4 var(--mono); color: var(--dim); overflow-wrap: anywhere; grid-column: 1; }
+  .row .act { grid-row: 1 / span 2; grid-column: 2; }
+  .row.none { display: block; color: var(--dim); font-size: 15px; }
+  .small { font: 600 13px/1 var(--sans); min-height: 36px; padding: 8px 12px; border-radius: 10px; cursor: pointer;
+           background: transparent; border: 1px solid var(--line); color: var(--text); }
+  .migrate { border: 1px dashed var(--accent); border-radius: 18px; padding: 14px 16px; display: flex; gap: 12px 16px;
+             align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .migrate p { font-size: 14px; max-width: 60ch; }
+  .migrate .approve { flex: 0 0 auto; }
   .field { display: grid; gap: 6px; max-width: 24rem; }
   label { font-size: 14px; color: var(--dim); }
-  input { font: 15px/1.4 var(--mono); padding: 9px 10px; background: var(--panel); color: var(--text);
-          border: 1px solid var(--line); border-radius: 0; }
+  .field input { font: 15px/1.4 var(--mono); padding: 11px 14px; background: var(--surface); color: var(--text);
+                 border: 1px solid var(--line); border-radius: 12px; }
   .uid { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  code { font: 14px/1.5 var(--mono); padding: 8px 10px; background: var(--panel); border: 1px solid var(--line);
-         user-select: all; overflow-wrap: anywhere; min-width: 0; }
-  .status { font-size: 14px; color: var(--warn); }
-  .status:empty { display: none; }
-  .local { font: 12px/1.4 var(--mono); color: var(--warn); letter-spacing: .04em; }
-  @media (max-width: 560px) { .acct { grid-template-columns: minmax(0, 1fr); } }
+  code { font: 14px/1.5 var(--mono); padding: 8px 12px; background: var(--surface); border: 1px solid var(--line);
+         border-radius: 10px; user-select: all; overflow-wrap: anywhere; min-width: 0; }
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+           background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+           padding: 10px 16px; font-size: 14px; max-width: calc(100% - 32px); width: max-content; }
+  .toast:empty { opacity: 0; pointer-events: none; padding: 0; border: 0; }
+  @media (max-width: 560px) {
+    .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    h1 { font-size: 21px; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <div class="head">
-    <h1 id="title" tabindex="-1">SKIPTI approvals</h1>
+  <header>
+    <div class="brand"><b>SKIPTI</b><h1 id="title" tabindex="-1">Approvals</h1></div>
     <div class="who" id="who" hidden>
       <span id="who-name"></span>
-      <button class="link" id="refresh" type="button">Refresh</button>
+      <button class="link" id="refresh" type="button" data-act="1">Refresh</button>
       <button class="link" id="sign-out" type="button">Sign out</button>
     </div>
-  </div>
+  </header>
   <p class="local" id="local" hidden>Emulator mode: this page talks to the local emulators only.</p>
   <p class="status" id="status" role="status" aria-live="polite"></p>
 
   <section class="view" id="view-out" aria-labelledby="out-title" hidden>
     <h2 id="out-title" tabindex="-1">Sign in</h2>
-    <p class="note">Only the admin account can see and decide approvals. Anyone else who signs in sees their own account id and nothing more.</p>
+    <p class="lead">Only the admin account can see and decide approvals. Anyone else who signs in sees their own account id and nothing more.</p>
     <div id="google-sign-in">
-      <button class="b1" id="google" type="button">Sign in with Google</button>
+      <button class="b approve" id="google" type="button">Sign in with Google</button>
     </div>
     <div class="field" id="emulator-sign-in" hidden>
       <label for="test-uid">Test account id</label>
       <input id="test-uid" type="text" value="emulator-admin" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <div><button class="b1" id="emulator" type="button">Sign in to the emulators</button></div>
+      <div><button class="b approve" id="emulator" type="button">Sign in to the emulators</button></div>
     </div>
   </section>
 
   <section class="view" id="view-not-admin" aria-labelledby="not-admin-title" hidden>
     <h2 id="not-admin-title" tabindex="-1">This is not the admin account.</h2>
-    <p class="note">Your account id is below. If this account is yours, it is the id the approvals Function needs as its admin setting.</p>
+    <p class="lead">Your account id is below. If this account is yours, it is the id the approvals Function needs as its admin setting.</p>
     <div class="uid">
       <code id="caller-uid"></code>
-      <button id="copy" type="button">Copy</button>
+      <button class="b plain" id="copy" type="button">Copy</button>
     </div>
   </section>
 
-  <section class="view" id="view-list" aria-labelledby="list-title" hidden>
-    <h2 id="list-title" class="kicker" tabindex="-1">Accounts</h2>
+  <div class="view" id="view-list" hidden>
     <div class="migrate" id="migrate" hidden>
       <p><strong>On deploy day:</strong> <span id="migrate-text"></span></p>
-      <button class="b1" id="migrate-go" type="button"></button>
+      <button class="b approve" id="migrate-go" type="button" data-act="1"></button>
     </div>
-    <div class="sect">
-      <h3 class="kicker" id="waiting-title">Waiting</h3>
-      <div class="rows" id="waiting"></div>
-    </div>
-    <div class="sect">
-      <h3 class="kicker">Decided</h3>
-      <details id="approved-fold">
-        <summary><span id="approved-title">Approved</span><span class="show" aria-hidden="true"></span></summary>
-        <div class="rows" id="approved"></div>
-      </details>
-      <details id="denied-fold">
-        <summary><span id="denied-title">Denied</span><span class="show" aria-hidden="true"></span></summary>
-        <div class="rows" id="denied"></div>
-      </details>
-    </div>
-  </section>
 
+    <nav class="chips" aria-label="Summary">
+      <button class="chip hot" id="chip-waiting" type="button"><span class="n" id="c-wait">0</span><span class="l">Waiting</span></button>
+      <button class="chip robot" id="chip-robots" type="button"><span class="n" id="c-robot">0</span><span class="l">Test robots</span></button>
+      <button class="chip" id="chip-approved" type="button"><span class="n" id="c-ok">0</span><span class="l">Approved</span></button>
+      <button class="chip" id="chip-denied" type="button"><span class="n" id="c-no">0</span><span class="l">Denied</span></button>
+    </nav>
+
+    <section id="waiting" aria-labelledby="w-title">
+      <h2 class="kicker" id="w-title" tabindex="-1"><span>Waiting for you</span><span>newest first</span></h2>
+      <div class="stack" id="waiting-list"></div>
+    </section>
+
+    <section id="robots" aria-labelledby="r-title">
+      <h2 class="kicker" id="r-title" tabindex="-1"><span>Google's test robots</span><span>no alert sent</span></h2>
+      <div class="card robots">
+        <div class="top"><div class="name">Play pre-launch report</div><span class="tag">Robot</span></div>
+        <p>Google Play's test lab signs in after every upload. These came from a Test Lab phone, so they did not email you. They can ask and nothing else.</p>
+        <ul id="robot-list"></ul>
+        <div class="acts" id="robot-acts" hidden>
+          <button class="b ghost" id="robot-deny" type="button" data-act="1">Deny all</button>
+          <div class="confirm" id="robot-confirm" hidden>
+            <span id="robot-ask"></span>
+            <button class="b deny" id="robot-yes" type="button" data-act="1">Deny them</button>
+            <button class="b ghost" id="robot-keep" type="button" data-act="1">Keep</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="decided" aria-labelledby="d-title">
+      <h2 class="kicker" id="d-title" tabindex="-1"><span>Decided</span></h2>
+      <div class="tabs" id="tabs" role="tablist" aria-label="Decided accounts">
+        <button class="tab" role="tab" id="tab-approved" type="button" aria-selected="true" aria-controls="decided-list">Approved</button>
+        <button class="tab" role="tab" id="tab-denied" type="button" aria-selected="false" aria-controls="decided-list" tabindex="-1">Denied</button>
+      </div>
+      <label class="note" for="find">Find by name or account ending</label>
+      <input class="find" id="find" type="search" placeholder="Maya, or 7F3A9C" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="list" id="decided-list" role="tabpanel" aria-labelledby="tab-approved"></div>
+      <p class="note">A denial keeps no name or email. Approving someone sends their phone one "You're approved" notification when the phone left its address, then forgets the address.</p>
+    </section>
+  </div>
 </main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 (function () {
   "use strict";
@@ -154,27 +259,38 @@
   // The Firebase session: memory only. A reload means signing in again.
   let session = null;
   let busy = false;
-  // D-254 look fix 5: every row's meta line with its account and list, so the
-  // relative times are worked out again without rebuilding the rows.
-  let stamps = [];
+  // D-264: the last list, split; pending requests flagged robot are never in `waiting`.
+  let lists = { waiting: [], robots: [], approved: [], denied: [] };
+  let tab = "approved";
+  // D-254 look fix 5: every relative time on the page with the function that writes it, so the times are worked out
+  // again without rebuilding the rows. Grouped so the Decided list can be redrawn alone (a tab, a search).
+  let stamps = { waiting: [], robots: [], decided: [] };
+  let toastTimer = null;
 
   const $ = (id) => document.getElementById(id);
 
   function say(text) { $("status").textContent = text || ""; }
+
+  // Confirmations only (approved, denied, robots denied, the migration); errors stay in the status line.
+  function toast(text) {
+    clearTimeout(toastTimer);
+    $("toast").textContent = text || "";
+    if (text) toastTimer = setTimeout(() => { $("toast").textContent = ""; }, 5000);
+  }
 
   function show(name, focus) {
     for (const v of ["out", "not-admin", "list"]) $("view-" + v).hidden = v !== name;
     $("who").hidden = !session;
     if (session) $("who-name").textContent = "Signed in as " + (session.email || session.uid);
     if (focus) {
-      const heading = { out: "out-title", "not-admin": "not-admin-title", list: "list-title" }[name];
+      const heading = { out: "out-title", "not-admin": "not-admin-title", list: "title" }[name];
       $(heading).focus();
     }
   }
 
   function setBusy(on) {
     busy = on;
-    for (const b of document.querySelectorAll("button[data-act], #migrate-go, #refresh")) b.disabled = on;
+    for (const b of document.querySelectorAll("button[data-act]")) b.disabled = on;
   }
 
   function el(tag, cls, text) {
@@ -334,6 +450,8 @@
   function signOut(note) {
     session = null;
     setBusy(false);
+    render({}); // nothing of the last list stays on the page
+    toast("");
     say(note || "");
     show("out", true);
   }
@@ -344,38 +462,49 @@
     if (typeof ms !== "number" || !isFinite(ms)) return null;
     const d = Date.now() - ms;
     if (d < 60000) return "just now";
-    if (d < 3600000) return Math.floor(d / 60000) + "\u00a0min ago";
-    if (d < 86400000) return Math.floor(d / 3600000) + "\u00a0h ago";
+    if (d < 3600000) return Math.floor(d / 60000) + " min ago";
+    if (d < 86400000) return Math.floor(d / 3600000) + " h ago";
     return "on " + new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   }
 
   const PROVIDERS = { "google.com": "Google", "apple.com": "Apple" };
   const PLATFORMS = { ios: "iPhone", android: "Android" };
 
-  function meta(a, section) {
-    const parts = [];
-    if (a.provider) parts.push(PROVIDERS[a.provider] || a.provider);
-    parts.push(a.email || "no email shared");
-    if (a.platform) parts.push(PLATFORMS[a.platform] || a.platform);
-    if (section === "pending") {
-      const when = ago(a.requestedAt);
-      if (when) parts.push("asked " + when);
-    } else {
-      const when = ago(a.decidedAt);
-      const verb = section === "approved" ? "approved" : "denied";
-      if (a.decidedBy === "migration") parts.push(verb + " by the migration" + (when ? ", " + when : ""));
-      else if (when) parts.push(verb + " " + when);
-    }
-    return parts.join(" · ");
-  }
+  // The end of the account id, as stored (ids are case sensitive); the search ignores case.
+  function ending(a) { return String(a.uid || "").slice(-6); }
+
+  // A denial keeps no name (fix wave M5), so a denied row says so.
+  function nameOf(a, section) { return a.name || (section === "denied" ? "No name kept" : "No name yet"); }
 
   // D-254 look fix 4: a label no other row's button shares (two accounts can share a name, or have none): the
   // name, the phone and the end of the account id.
-  function whoOf(a) {
-    const parts = [a.name || "No name yet"];
+  function whoOf(a, section) {
+    const parts = [nameOf(a, section)];
     if (a.platform) parts.push(PLATFORMS[a.platform] || a.platform);
-    parts.push("account ending " + String(a.uid || "").slice(-6));
+    parts.push("account ending " + ending(a));
     return parts.join(", ");
+  }
+
+  function asked(a) {
+    const when = ago(a.requestedAt);
+    return when ? "asked " + when : "";
+  }
+
+  function decidedMeta(a, section) {
+    const parts = ["account ending " + ending(a)];
+    if (a.platform) parts.push(PLATFORMS[a.platform] || a.platform);
+    if (a.provider) parts.push(PROVIDERS[a.provider] || a.provider);
+    if (a.robot === true) parts.push("test robot");
+    if (a.email) parts.push(a.email);
+    const when = ago(a.decidedAt);
+    if (a.decidedBy === "migration") parts.push(section + " by the migration" + (when ? ", " + when : ""));
+    else if (when) parts.push(section + " " + when);
+    return parts.join(" · ");
+  }
+
+  function stamp(group, node, text) {
+    node.textContent = text();
+    stamps[group].push({ node, text });
   }
 
   function actionButton(label, cls, who, run) {
@@ -388,54 +517,124 @@
     return b;
   }
 
-  function row(a, section) {
-    const name = a.name || "No name yet";
-    const box = el("div", "acct");
-    const info = el("div");
-    const line = el("div", "meta", meta(a, section));
-    stamps.push({ node: line, a, section });
-    info.append(el("div", "n", name), line);
+  function card(a) {
+    const box = el("article", "card");
+    const top = el("div", "top");
+    const when = el("span", "ago");
+    stamp("waiting", when, () => asked(a));
+    top.append(el("div", "name", nameOf(a, "pending")), when);
+    const facts = el("div", "facts");
+    if (a.platform) facts.append(el("span", "fact", PLATFORMS[a.platform] || a.platform));
+    if (a.provider) facts.append(el("span", "fact", PROVIDERS[a.provider] || a.provider));
+    facts.append(el("span", "fact id", "account ending " + ending(a)), el("span", "fact", a.email || "no email shared"));
     const acts = el("div", "acts");
-    const who = whoOf(a);
-    if (section !== "approved") acts.append(actionButton("Approve", "b1", who, () => decide(a.uid, "approved")));
-    if (section !== "denied") acts.append(actionButton("Deny", "warn", who, () => decide(a.uid, "denied")));
-    box.append(info, acts);
+    const who = whoOf(a, "pending");
+    acts.append(actionButton("Approve", "b approve", who, () => decide(a, "approved", "w-title")),
+      actionButton("Deny", "b deny", who, () => decide(a, "denied", "w-title")));
+    box.append(top, facts, acts);
     return box;
   }
 
-  function fill(id, list, section, emptyText) {
-    const box = $(id);
+  function renderWaiting() {
+    const box = $("waiting-list");
     box.replaceChildren();
-    if (!list.length) { box.append(el("p", "empty", emptyText)); return; }
-    for (const a of list) box.append(row(a, section));
+    if (!lists.waiting.length) { box.append(el("p", "empty", "Nobody is waiting. A new sign-up emails you.")); return; }
+    for (const a of lists.waiting) box.append(card(a));
+  }
+
+  function confirming(on, focus) {
+    $("robot-deny").hidden = on;
+    $("robot-confirm").hidden = !on;
+    if (focus) $(on ? "robot-yes" : "robot-deny").focus();
+  }
+
+  function renderRobots() {
+    const box = $("robot-list");
+    box.replaceChildren();
+    confirming(false, false);
+    const n = lists.robots.length;
+    $("robot-acts").hidden = n === 0;
+    if (!n) { box.append(el("li", "", "No test robots waiting.")); return; }
+    for (const a of lists.robots) {
+      const li = el("li");
+      const when = el("span");
+      stamp("robots", when, () => ["Test Lab phone", asked(a)].filter(Boolean).join(" · "));
+      li.append(el("span", "", (a.name ? a.name + ", " : "") + "account ending " + ending(a)), when);
+      box.append(li);
+    }
+    $("robot-deny").textContent = "Deny all " + n;
+    $("robot-deny").setAttribute("aria-label", "Deny all " + n + (n === 1 ? " test robot account" : " test robot accounts"));
+    $("robot-ask").textContent = n === 1 ? "Deny 1 test robot account?" : "Deny " + n + " test robot accounts?";
+  }
+
+  function decidedRow(a, section) {
+    const box = el("div", "row");
+    const to = section === "approved" ? "denied" : "approved";
+    const b = actionButton(to === "approved" ? "Approve" : "Deny", "small act", whoOf(a, section),
+      () => decide(a, to, "d-title"));
+    const line = el("div", "m");
+    stamp("decided", line, () => decidedMeta(a, section));
+    box.append(el("div", "n2", nameOf(a, section)), b, line);
+    return box;
+  }
+
+  function renderDecided() {
+    for (const t of ["approved", "denied"]) {
+      $("tab-" + t).setAttribute("aria-selected", String(t === tab));
+      $("tab-" + t).tabIndex = t === tab ? 0 : -1;
+    }
+    $("decided-list").setAttribute("aria-labelledby", "tab-" + tab);
+    stamps.decided = [];
+    const q = $("find").value.trim().toLowerCase();
+    const rows = lists[tab].filter((a) => !q || nameOf(a, tab).toLowerCase().includes(q)
+      || ending(a).toLowerCase().includes(q));
+    const box = $("decided-list");
+    box.replaceChildren();
+    if (!rows.length) {
+      box.append(el("p", "row none", q ? "Nobody matches." : tab === "approved" ? "No approved accounts." : "No denied accounts."));
+      return;
+    }
+    for (const a of rows) box.append(decidedRow(a, tab));
+  }
+
+  function count(id, chip, n, words) {
+    $(id).textContent = String(n);
+    $(chip).setAttribute("aria-label", n + " " + words);
   }
 
   function render(r) {
     const pending = Array.isArray(r.pending) ? r.pending : [];
-    const approved = Array.isArray(r.approved) ? r.approved : [];
-    const denied = Array.isArray(r.denied) ? r.denied : [];
+    lists = {
+      waiting: pending.filter((a) => a.robot !== true),
+      robots: pending.filter((a) => a.robot === true),
+      approved: Array.isArray(r.approved) ? r.approved : [],
+      denied: Array.isArray(r.denied) ? r.denied : [],
+    };
     const n = Number(r.toMigrate) || 0;
     $("migrate").hidden = n === 0; // fix wave M1: while any profile has no decision
     $("migrate-text").textContent = (n === 1 ? "1 account" : n + " accounts")
       + " already had a profile before the gate. Approve " + (n === 1 ? "it" : "them")
       + " so nobody already testing is locked out.";
     $("migrate-go").textContent = "Approve the " + n;
-    $("waiting-title").textContent = "Waiting · " + pending.length;
-    $("approved-title").textContent = "Approved · " + approved.length;
-    $("denied-title").textContent = "Denied · " + denied.length;
-    stamps = [];
-    fill("waiting", pending, "pending", "Nobody is waiting.");
-    fill("approved", approved, "approved", "No approved accounts.");
-    fill("denied", denied, "denied", "No denied accounts.");
+    count("c-wait", "chip-waiting", lists.waiting.length, "waiting");
+    count("c-robot", "chip-robots", lists.robots.length, lists.robots.length === 1 ? "test robot" : "test robots");
+    count("c-ok", "chip-approved", lists.approved.length, "approved");
+    count("c-no", "chip-denied", lists.denied.length, "denied");
+    $("chip-waiting").className = lists.waiting.length ? "chip hot" : "chip";
+    stamps = { waiting: [], robots: [], decided: [] };
+    renderWaiting();
+    renderRobots();
+    renderDecided();
   }
 
-  // D-254 look fix 5: "just now" stays true: the times are worked out again every minute and when a folded list
-  // opens. Only the text of each meta line changes, so focus stays where it is.
+  // D-254 look fix 5: "just now" stays true: the times are worked out again every minute (and whenever a tab or a
+  // search redraws the Decided list). Only the text of each time changes, so focus stays where it is.
   function retime() {
-    for (const s of stamps) s.node.textContent = meta(s.a, s.section);
+    for (const group of Object.values(stamps)) for (const s of group) s.node.textContent = s.text();
   }
 
-  function load(note) {
+  // After an action the row that held focus is gone: focus goes to the heading of the section it was in.
+  function load(note, focusAfter) {
     setBusy(true);
     call({ action: "list" })
       .then((r) => {
@@ -443,18 +642,34 @@
         const first = $("view-list").hidden;
         render(r || {});
         setBusy(false);
-        say(note);
+        say("");
+        toast(note);
         show("list", first);
+        if (!first && focusAfter) $(focusAfter).focus();
       })
       .catch(failed);
   }
 
-  function decide(uid, state) {
+  function decide(a, state, focusAfter) {
     if (busy || !session) return;
     setBusy(true);
     say("");
-    call({ action: "decide", uid, state })
-      .then(() => load(""))
+    call({ action: "decide", uid: a.uid, state })
+      .then(() => load(state === "approved"
+        ? (a.name || "Account ending " + ending(a)) + " approved."
+        : "Account ending " + ending(a) + " denied.", focusAfter))
+      .catch(failed);
+  }
+
+  function denyRobots() {
+    if (busy || !session) return;
+    setBusy(true);
+    say("");
+    call({ action: "denyRobots" })
+      .then((r) => {
+        const n = (r && Number(r.denied)) || 0;
+        load(n === 1 ? "1 test robot denied." : n + " test robots denied.", "r-title");
+      })
       .catch(failed);
   }
 
@@ -465,9 +680,22 @@
     call({ action: "migrate" })
       .then((r) => {
         const n = (r && Number(r.approved)) || 0;
-        load(n === 1 ? "1 account approved." : n + " accounts approved.");
+        load(n === 1 ? "1 account approved." : n + " accounts approved.", "title");
       })
       .catch(failed);
+  }
+
+  function pick(t, focus) {
+    tab = t;
+    renderDecided();
+    if (focus) $("tab-" + t).focus();
+  }
+
+  function jump(section, heading, t) {
+    if (t) pick(t, false);
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    $(section).scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+    $(heading).focus({ preventScroll: true });
   }
 
   // ---- Wiring ----
@@ -478,9 +706,23 @@
   $("sign-out").addEventListener("click", () => signOut(""));
   $("refresh").addEventListener("click", () => { if (!busy && session) load(""); });
   $("migrate-go").addEventListener("click", migrate);
-  for (const fold of ["approved-fold", "denied-fold"]) {
-    $(fold).addEventListener("toggle", function () { if (this.open) retime(); });
-  }
+  $("robot-deny").addEventListener("click", () => { if (!busy && session) confirming(true, true); });
+  $("robot-keep").addEventListener("click", () => confirming(false, true));
+  $("robot-yes").addEventListener("click", denyRobots);
+  $("chip-waiting").addEventListener("click", () => jump("waiting", "w-title"));
+  $("chip-robots").addEventListener("click", () => jump("robots", "r-title"));
+  $("chip-approved").addEventListener("click", () => jump("decided", "d-title", "approved"));
+  $("chip-denied").addEventListener("click", () => jump("decided", "d-title", "denied"));
+  $("tab-approved").addEventListener("click", () => pick("approved", false));
+  $("tab-denied").addEventListener("click", () => pick("denied", false));
+  $("tabs").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      const t = e.key === "Home" ? "approved" : e.key === "End" ? "denied" : tab === "approved" ? "denied" : "approved";
+      pick(t, true);
+    }
+  });
+  $("find").addEventListener("input", renderDecided);
   setInterval(retime, 60000);
   $("copy").addEventListener("click", function () {
     const button = this;
