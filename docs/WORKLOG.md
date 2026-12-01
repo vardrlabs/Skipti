@@ -23,6 +23,16 @@ locked = listeners down, catch up on unlock; CVEs wait; FF + firebase-tools upgr
 order/pins/sort (333, 334), U3 Ask for approval + notification step (336, 341), U4 key-bound lock (338, 344), U5 the
 backlog. Ledger: `.superpowers/sdd/progress.md` ("Session 15" lines).
 **Remind him once:** CVP controls by 2026-12-15 (passkeys only, no static API keys).
+**D-264 MERGED (2026-12-01):** the admin page redesign + sign-up alert pipeline (robot flag, admin-only push address,
+log line, one "You're approved" push, Deny all robots), privacy page Version 5, the phones' waiting push token, the
+"ended elsewhere stops push" fix (352), and the advisories fixed by upgrading (354: SQLCipher 4.20 / SQLite 3.54.1 via
+rusqlite 0.43 + sqlcipher-src 420.0.0; ed25519-dalek 3; websocket-driver 0.8.3; cross-spawn 350), Gradle's plugin
+classpath pinned (356, correcting 355). Full gate 24/24 on fa2d2776 (6m20s). NOT DEPLOYED. His owed steps for D-264:
+the alert policy (`.drafts/052/u1/alert.md`, console or my gcloud on his yes), then on a deploy day Functions before
+Hosting (admin page + privacy v5). Fable owes: the vault library upgrade review, the first-launch FCM residue (d/e).
+**In flight:** U2 D-265 (worktree `.drafts/052/wt/d265`): core + both shells built, twin review "Needs fixes"; fix
+wave brief `.drafts/052/u2/fixwave.md` (own drag + menu on iOS, menus as the mock-up, measured widths, twin gaps);
+rebase on main first (core deps moved). U3 D-266 approved (353), not started. Decisions to 356.
 
 ## (previous) NOW: 2026-10-24 (session 14 CLOSED, Opus: 0.5.1 deployed, with testers, and the repo PUBLIC; next = the Fable disclosure triage, opener `.drafts/stop/fable-opener-5.md`)
 

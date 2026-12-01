@@ -32,14 +32,31 @@ export function refusal(state) {
   };
 }
 
+/** D-264 (decision 342): the longest push address requestApproval keeps:
+ *  the same bound the rules put on a phone's `fcmToken` in
+ *  users/{uid}/devices (shortText(fcmToken, 4096): a string of 1 to 4096
+ *  UTF-16 code units, as JavaScript's length counts them). */
+export const PUSH_TOKEN_MAX = 4096;
+
 /** requestApproval's input, checked: `platform` 'ios' or 'android'; `name`
  *  the name the phone shows others, trimmed, 1 to 60 characters, or absent
  *  (null, undefined or blank). `token` is the caller's decoded ID token:
  *  the provider is its sign_in_provider; the email is kept only when the
- *  provider said it is verified. Returns { error } or the fields. */
+ *  provider said it is verified. D-264 (decision 340): `testLab` absent,
+ *  false or true (true: the Android app found Google's Test Lab setting, a
+ *  Play pre-launch robot; a self-report, so an account that sets it falsely
+ *  only hides itself from the alert and is still listed); (decision 342)
+ *  `pushToken` absent, null or a push address of 1 to PUSH_TOKEN_MAX
+ *  characters. Returns { error } or the fields. */
 export function requestFields(data, token) {
   const platform = data?.platform;
   if (platform !== 'ios' && platform !== 'android') return { error: 'platform is not valid' };
+  const testLab = data?.testLab;
+  if (testLab !== undefined && testLab !== false && testLab !== true) return { error: 'testLab is not valid' };
+  const pushToken = data?.pushToken ?? null;
+  if (pushToken !== null && (typeof pushToken !== 'string' || pushToken.length < 1 || pushToken.length > PUSH_TOKEN_MAX)) {
+    return { error: 'pushToken is not valid' };
+  }
   const raw = data?.name;
   let name = null;
   if (raw != null) {
@@ -50,24 +67,72 @@ export function requestFields(data, token) {
   }
   const provider = typeof token?.firebase?.sign_in_provider === 'string' ? token.firebase.sign_in_provider : null;
   const email = token?.email_verified === true && typeof token?.email === 'string' && token.email ? token.email : null;
-  return { name, platform, provider, email };
+  return { name, platform, provider, email, robot: testLab === true, pushToken };
 }
 
 /** What requestApproval writes over the stored document (`data`, or null):
  *  no decision yet and none asked ('none'): a new pending request; pending:
- *  the name, platform and email refreshed (never requestedAt); decided:
- *  nothing (null). `now` is the server-time sentinel; `drop` the field-delete
- *  sentinel, for a name or email no longer given. */
+ *  the name, platform, email and robot flag refreshed (never requestedAt);
+ *  decided: nothing (null). `now` is the server-time sentinel; `drop` the
+ *  field-delete sentinel, for a name, email or robot flag no longer given.
+ *  D-264: `robot: true` only when the phone said so; never false. The push
+ *  address is never written here (tokenWrite: approvalTokens/{uid}). */
 export function requestWrite(data, fields, now, drop) {
   const state = stateOf(data);
   if (state === 'approved' || state === 'denied') return null;
-  const optional = { name: fields.name ?? drop, email: fields.email ?? drop };
+  const optional = { name: fields.name ?? drop, email: fields.email ?? drop, robot: fields.robot === true ? true : drop };
   if (state === 'pending') return { platform: fields.platform, ...optional };
   const fresh = { state: 'pending', requestedAt: now, platform: fields.platform };
   if (fields.provider) fresh.provider = fields.provider;
   if (fields.name) fresh.name = fields.name;
   if (fields.email) fresh.email = fields.email;
+  if (fields.robot === true) fresh.robot = true;
   return fresh;
+}
+
+/** D-264 (decision 342): what requestApproval writes to approvalTokens/{uid}
+ *  (replacing any older one), or null: only when the phone gave a push
+ *  address and the call wrote a request (`write`, requestWrite's answer: a
+ *  new or refreshed pending one; a decided account's call writes nothing).
+ *  No client reads or writes that collection; adminApprovals' decide sends
+ *  the one "You're approved" push to it and deletes it. */
+export function tokenWrite(write, fields, now) {
+  if (!write || typeof fields?.pushToken !== 'string' || !fields.pushToken) return null;
+  return { token: fields.pushToken, platform: fields.platform, at: now };
+}
+
+/** D-264 (decision 339): the one structured log line a NEW request makes
+ *  (the stored state was 'none'), which the founder's Cloud Monitoring alert
+ *  matches on jsonPayload.event and jsonPayload.robot; null for a refresh or
+ *  a decided account. Nothing else: no uid, name, email or token. */
+export const WAITING_MESSAGE = 'approval: waiting';
+export function waitingLine(data, fields) {
+  if (stateOf(data) !== 'none') return null;
+  return { event: 'approval_waiting', robot: fields?.robot === true };
+}
+
+/** D-264 (decision 342): the one push an approval sends, without its token.
+ *  The platform blocks are the group push's (push.message): iOS plays the
+ *  default sound, Android posts on the one channel the app makes
+ *  ("group-activity"). `kind: 'approved'` carries no group or expense: a tap
+ *  opens the app. */
+export const APPROVED_TITLE = 'You\'re approved';
+export const APPROVED_BODY = 'Your account is ready. Open SKIPTI to start sharing groups.';
+export function approvedPush() {
+  return {
+    notification: { title: APPROVED_TITLE, body: APPROVED_BODY },
+    data: { kind: 'approved' },
+    apns: { payload: { aps: { sound: 'default' } } },
+    android: { priority: 'high', notification: { channelId: 'group-activity' } },
+  };
+}
+
+/** D-264 (decision 340): whether "Deny all robots" denies this approvals
+ *  document: pending AND flagged robot (exactly true). Read again inside the
+ *  transaction that denies it, so an approval or a refresh since the query
+ *  wins. */
+export function deniesAsRobot(data) {
+  return stateOf(data) === 'pending' && data.robot === true;
 }
 
 /** Whether the caller is the admin: its uid is the configured one (never an
@@ -100,6 +165,7 @@ export function row(uid, data) {
   for (const k of ['name', 'platform', 'provider', 'email', 'decidedBy']) {
     if (typeof data[k] === 'string' && data[k]) out[k] = data[k];
   }
+  if (data.robot === true) out.robot = true; // D-264: flagged on the admin page
   const decided = millis(data.decidedAt);
   if (decided !== null) out.decidedAt = decided;
   return out;

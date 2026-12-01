@@ -1,5 +1,6 @@
 package com.vardrlabs.skipti
 
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -162,11 +164,28 @@ object Approval {
     @Volatile var startCloud: () -> Unit = { CloudSync.appIsActive(true) }
     /** Tests only; production never reassigns. Approval taken away: the cloud stops. */
     @Volatile var stopCloud: () -> Unit = { CloudSync.approvalWithdrawn() }
+    /** Tests only; production never reassigns. D-264 fix wave (I1): the session ended elsewhere ([front] with no
+     *  account): the cloud and push stop as [Account.signOut] stops them (FCM's token deleted, auto-init off). */
+    @Volatile var sessionEnded: () -> Unit = { CloudSync.accountSignedOut() }
     /** Tests only; production never reassigns. The network part of an ask: `requestApproval`'s reply. */
     @Volatile var request: suspend (JsonObject) -> JsonObject = { CloudFunctions.callJson("requestApproval", it) }
     /** Tests only; production never reassigns. Look fix 2: `approvals/{uid}` read from the server (a READ, never a
      *  write; unknown with no answer). iOS's `serverRead`. */
     @Volatile var serverRead: suspend (String) -> ApprovalState = { CloudSync.serverApproval(it) }
+    /** Tests only; production never reassigns. D-264: the FCM token this process already holds ([Push.knownToken]),
+     *  never fetched or waited for. iOS's `knownPushToken`. */
+    @Volatile var knownPushToken: () -> String? = { Push.knownToken() }
+    /** Tests only; production never reassigns. D-264 (task 3b): FCM started far enough to hold a token, with sync on
+     *  (push comes with sync). */
+    @Volatile var startWaitingPush: (LedgerStore) -> Unit = { s ->
+        if (runCatching { CloudSync.syncEnabled(s) }.getOrDefault(false)) Push.startWaiting(s)
+    }
+    /** D-264 (task 3b): the last push token an ask carried, this process (cleared at sign-out). */
+    @Volatile private var tokenSent: String? = null
+    /** Tests only; production never reassigns. D-264: this phone's [TEST_LAB_SETTING] (null when it cannot be read). */
+    @Volatile var testLabSetting: () -> String? = {
+        runCatching { Settings.System.getString(VaultGate.appContextRef.contentResolver, TEST_LAB_SETTING) }.getOrNull()
+    }
 
     // ---- The pure parts ----
 
@@ -175,6 +194,24 @@ object Approval {
     val EXEMPT: Set<String> = setOf(
         "signOutDevice", "signOutEverywhere", "requestDeletion", "cancelDeletion", "requestApproval", "adminApprovals",
     )
+
+    /** D-264: the system setting a Firebase Test Lab phone answers with "true" (Google Play's pre-launch test robots
+     *  run there). */
+    const val TEST_LAB_SETTING = "firebase.test.lab"
+
+    /** D-264: a Test Lab robot is a phone whose [TEST_LAB_SETTING] reads exactly "true"; anything else is a person. */
+    fun isTestLab(setting: String?): Boolean = setting == "true"
+
+    /** D-264 (iOS's `payload(name:pushToken:)`): `requestApproval`'s data. The platform; the name people see, when set;
+     *  `pushToken`, this phone's FCM token when it already has one (so approving can send it one push); and
+     *  `testLab: true` only on a Test Lab robot, the field left out otherwise. */
+    fun payload(name: String?, pushToken: String?, testLab: Boolean): JsonObject {
+        val data = mutableMapOf<String, JsonElement>("platform" to JsonPrimitive("android"))
+        name?.let { data["name"] = JsonPrimitive(it) }
+        pushToken?.takeIf { it.isNotBlank() }?.let { data["pushToken"] = JsonPrimitive(it) }
+        if (testLab) data["testLab"] = JsonPrimitive(true)
+        return JsonObject(data)
+    }
 
     /** The cloud runs only for an approved account. */
     fun allowsCloud(approval: ApprovalState): Boolean = approval == ApprovalState.APPROVED
@@ -227,6 +264,16 @@ object Approval {
      *  page shows it) when the vault's owner is signed in and not approved. */
     fun nameAsks(uid: String?, owner: String?, state: ApprovalState): Boolean =
         CloudGate.owned(uid, owner) != null && !allowsCloud(state)
+
+    /** D-264 (task 3b, iOS's `tokenWanted`): an account waiting for approval, or not heard yet, obtains an FCM token
+     *  so requestApproval can carry it (the server sends one "You're approved" push to it). Approved: push starts the
+     *  usual way; denied: nothing to tell it. */
+    fun tokenWanted(state: ApprovalState): Boolean = state == ApprovalState.PENDING || state == ApprovalState.UNKNOWN
+
+    /** D-264 (task 3b, iOS's `tokenAsks`): a token that arrived while waiting asks again only when it is new: not
+     *  blank, not the last one an ask carried ([sent]), and the account still wants one. At most one ask per value. */
+    fun tokenAsks(state: ApprovalState, token: String, sent: String?): Boolean =
+        tokenWanted(state) && token.isNotBlank() && token != sent
 
     /** Fix wave M4 (iOS's `startsCloudNow`): the cloud starts on approval only while SKIPTI is in front. */
     fun startsCloudNow(step: ApprovalStep, inFront: Boolean): Boolean = step is ApprovalStep.Approve && inFront
@@ -302,12 +349,20 @@ object Approval {
         // No session (it ended elsewhere: Android has no auth listener, iOS's twin forgets in its own): the vault forgets
         // the state, once.
         if (uid == null) {
-            if (runCatching { store.rawKvGet(CACHE_KEY) }.getOrNull()?.isNotEmpty() == true) signedOut(store)
+            if (runCatching { store.rawKvGet(CACHE_KEY) }.getOrNull()?.isNotEmpty() == true) {
+                signedOut(store)
+                // D-264 fix wave (I1): push stops as Account.signOut stops it, so FCM's auto-init (on since the
+                // waiting) goes off and the token is deleted; Firebase is configured at every launch, and auto-init
+                // left on would let a later launch with no account fetch a token from Google (GUARANTEES #6).
+                sessionEnded()
+            }
             return
         }
         val owned = CloudGate.owned(uid, Account.storedOwner(store)) ?: return
         if (loadedFor != owned) load(owned, store)
         listen(owned, store)
+        // D-264 (task 3b): waiting (or not heard yet), FCM obtains a token for the ask; nothing else starts.
+        if (tokenWanted(state)) startWaitingPush(store)
         // Look fix 2: not approved, the server's word is read again (bounded, a read only): a listener event missed
         // while SKIPTI was away is heard now. The ask below stays once per process (M5).
         val now = state
@@ -334,6 +389,11 @@ object Approval {
     fun nameSaved(store: LedgerStore) {
         val uid = runCatching { Account.uid() }.getOrNull() ?: return
         if (!nameAsks(uid, runCatching { Account.storedOwner(store) }.getOrNull(), cached(store, uid))) return
+        askFresh(uid, store)
+    }
+
+    /** A FRESH ask for [uid], after any ask in flight (never joined: that one may carry an old name or no token). */
+    private fun askFresh(uid: String, store: LedgerStore) {
         synchronized(askLock) {
             val before = inFlight?.takeIf { (who, job) -> who == uid && job.isActive }?.second
             inFlight = uid to scope.async {
@@ -343,19 +403,35 @@ object Approval {
         }
     }
 
+    /** D-264 (task 3b, iOS's `tokenArrived`): FCM gave this phone a token (or a new one) while the account waits
+     *  ([Push.startWaiting]). For the vault's owner signed in and still waiting, a fresh ask carries it, once per token
+     *  value ([tokenAsks]); approved, denied, another account or none: nothing. */
+    fun tokenArrived(token: String, store: LedgerStore) {
+        scope.launch {
+            val owned = CloudGate.owned(signedInAs(), runCatching { Account.storedOwner(store) }.getOrNull()) ?: return@launch
+            synchronized(askLock) {
+                if (!tokenAsks(cached(store, owned), token, tokenSent)) return@launch
+                tokenSent = token
+            }
+            askFresh(owned, store)
+        }
+    }
+
     /** Fix wave M2: the server's answer within [ms], or null (offline, or slower than that); the ask goes on. */
     suspend fun answerWithin(ms: Long, uid: String, store: LedgerStore): ApprovalState? =
         withTimeoutOrNull(ms) { asking(uid, store).await() }
 
-    /** `requestApproval({ name?, platform })`: the name people see (the person's own name on this phone, if set) and
-     *  this platform. Its answer is heard like the listener's, and returned; a failure (offline) changes nothing and
-     *  is null. Through [asking], never alone. */
+    /** `requestApproval({ name?, platform, pushToken?, testLab? })` ([payload]): the name people see (the person's own
+     *  name on this phone, if set), this platform, D-264's push token when this process already holds one and the robot
+     *  flag. Its answer is heard like the listener's, and returned; a failure (offline) changes nothing and is null.
+     *  Through [asking], never alone. */
     private suspend fun ask(uid: String, store: LedgerStore): ApprovalState? {
-        val data = mutableMapOf<String, kotlinx.serialization.json.JsonElement>("platform" to JsonPrimitive("android"))
-        withContext(Dispatchers.IO) { CloudProfile.cloudName(runCatching { store.loadSelf()?.name }.getOrNull()) }
-            ?.let { data["name"] = JsonPrimitive(it) }
+        val name = withContext(Dispatchers.IO) { CloudProfile.cloudName(runCatching { store.loadSelf()?.name }.getOrNull()) }
+        val data = payload(name, knownPushToken(), isTestLab(testLabSetting()))
+        // D-264 (task 3b): a token this ask carries needs no second ask when it arrives.
+        (data["pushToken"] as? JsonPrimitive)?.content?.let { tokenSent = it }
         val result = try {
-            request(JsonObject(data))
+            request(data)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -365,6 +441,19 @@ object Approval {
         answered = uid to answer
         withContext(Dispatchers.Main) { heard(answer, uid, store) }
         return answer
+    }
+
+    /** D-264: an approved push arrived while SKIPTI is in front ([SkiptiMessagingService]; iOS's
+     *  `approvedPushArrived`). For the vault's owner signed in and not approved, the server's word is read once through
+     *  the front's bounded read ([frontRecheck], a read, never a write) and [heard], so the phone opens up at once
+     *  rather than at its next front event. Call it off the main thread (it reads the vault). */
+    fun approvedPushArrived(store: LedgerStore? = defaultStore()) {
+        val s = store ?: return
+        val owned = CloudGate.owned(signedInAs(), runCatching { Account.storedOwner(s) }.getOrNull()) ?: return
+        val now = cached(s, owned)
+        scope.launch {
+            frontRecheck(now) { serverRead(owned) }?.let { withContext(Dispatchers.Main) { heard(it, owned, s) } }
+        }
     }
 
     /** [asking] off the caller's path, for the vault's account (a call the server refused for approval). */
@@ -429,6 +518,7 @@ object Approval {
     fun signedOut(store: LedgerStore? = defaultStore()) {
         stopListening()
         answered = null
+        tokenSent = null
         loadedFor = null
         state = ApprovalState.UNKNOWN
         store?.let(::clearCached)

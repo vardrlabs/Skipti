@@ -186,9 +186,9 @@ test('the gate refuses every state but approved, in words people read, with the 
 test('requestApproval\'s input: a platform, a short trimmed name or none, the provider, and only a verified email', () => {
   const google = { firebase: { sign_in_provider: 'google.com' }, email: 'al@example.com', email_verified: true };
   assert.deepEqual(approvals.requestFields({ name: '  Al  ', platform: 'ios' }, google),
-    { name: 'Al', platform: 'ios', provider: 'google.com', email: 'al@example.com' });
+    { name: 'Al', platform: 'ios', provider: 'google.com', email: 'al@example.com', robot: false, pushToken: null });
   assert.deepEqual(approvals.requestFields({ platform: 'android' }, { ...google, email_verified: false }),
-    { name: null, platform: 'android', provider: 'google.com', email: null });
+    { name: null, platform: 'android', provider: 'google.com', email: null, robot: false, pushToken: null });
   assert.equal(approvals.requestFields({ name: '   ', platform: 'ios' }, google).name, null, 'blank is no name');
   assert.equal(approvals.requestFields({ name: 'x'.repeat(60), platform: 'ios' }, google).name.length, 60);
   assert.equal(approvals.requestFields({ platform: 'ios' }, { firebase: { sign_in_provider: 'apple.com' } }).provider, 'apple.com');
@@ -204,7 +204,7 @@ test('requestApproval\'s write: a new request, a refresh of a pending one, and n
   assert.deepEqual(approvals.requestWrite({ deleteAt: 1 }, { ...f, name: null, email: null }, 'NOW', 'DROP'),
     { state: 'pending', requestedAt: 'NOW', platform: 'ios', provider: 'google.com' });
   assert.deepEqual(approvals.requestWrite({ state: 'pending' }, { ...f, name: null }, 'NOW', 'DROP'),
-    { platform: 'ios', name: 'DROP', email: 'al@example.com' }, 'refreshed, never requestedAt');
+    { platform: 'ios', name: 'DROP', email: 'al@example.com', robot: 'DROP' }, 'refreshed, never requestedAt');
   assert.equal(approvals.requestWrite({ state: 'approved' }, f, 'NOW', 'DROP'), null);
   assert.equal(approvals.requestWrite({ state: 'denied' }, f, 'NOW', 'DROP'), null);
 });
@@ -236,6 +236,88 @@ test('the migration approves profiles with no decision; rows and order', () => {
   assert.deepEqual(approvals.decision({ uid: 'u1', state: 'denied' }, /^[a-z0-9]+$/), { uid: 'u1', state: 'denied' });
   assert.ok(approvals.decision({ uid: 'u1', state: 'pending' }, /^[a-z0-9]+$/).error);
   assert.ok(approvals.decision({ uid: 'a/b', state: 'approved' }, /^[a-z0-9]+$/).error);
+});
+
+// ---- D-264 (decisions 339, 340, 342): the robot flag, the push address, the log line, the approved push ----
+
+const GOOGLE = { firebase: { sign_in_provider: 'google.com' } };
+const FCM = 'fcm-token_ABC:def-0123456789'; // a push address as the phones hold one
+
+test('D-264 requestApproval\'s input: testLab absent, false or true; anything else is refused', () => {
+  assert.equal(approvals.requestFields({ platform: 'android', testLab: true }, GOOGLE).robot, true);
+  assert.equal(approvals.requestFields({ platform: 'android', testLab: false }, GOOGLE).robot, false);
+  assert.equal(approvals.requestFields({ platform: 'android' }, GOOGLE).robot, false);
+  for (const bad of ['true', 1, 0, null, {}, [true]]) {
+    assert.equal(approvals.requestFields({ platform: 'android', testLab: bad }, GOOGLE).error, 'testLab is not valid', JSON.stringify(bad));
+  }
+});
+
+test('D-264 requestApproval\'s input: pushToken absent, null or 1 to 4096 characters (the rules\' fcmToken bound); anything else is refused', () => {
+  assert.equal(approvals.PUSH_TOKEN_MAX, 4096);
+  assert.match(readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'),
+    /shortText\(request\.resource\.data\.fcmToken, 4096\)/, 'the same bound the rules put on a phone\'s token');
+  assert.equal(approvals.requestFields({ platform: 'ios' }, GOOGLE).pushToken, null);
+  assert.equal(approvals.requestFields({ platform: 'ios', pushToken: null }, GOOGLE).pushToken, null);
+  assert.equal(approvals.requestFields({ platform: 'ios', pushToken: FCM }, GOOGLE).pushToken, FCM);
+  assert.equal(approvals.requestFields({ platform: 'ios', pushToken: 'x' }, GOOGLE).pushToken, 'x');
+  assert.equal(approvals.requestFields({ platform: 'ios', pushToken: 'x'.repeat(4096) }, GOOGLE).pushToken.length, 4096);
+  for (const bad of ['', 'x'.repeat(4097), 7, true, ['t'], { token: 't' }]) {
+    assert.equal(approvals.requestFields({ platform: 'ios', pushToken: bad }, GOOGLE).error, 'pushToken is not valid',
+      typeof bad === 'string' ? `${bad.length} characters` : JSON.stringify(bad));
+  }
+});
+
+test('D-264 requestApproval\'s write: robot: true only when flagged, written as given on a refresh; never on a decision', () => {
+  const f = { name: null, platform: 'android', provider: 'google.com', email: null, robot: true, pushToken: FCM };
+  assert.deepEqual(approvals.requestWrite(null, f, 'NOW', 'DROP'),
+    { state: 'pending', requestedAt: 'NOW', platform: 'android', provider: 'google.com', robot: true });
+  assert.equal('robot' in approvals.requestWrite(null, { ...f, robot: false }, 'NOW', 'DROP'), false, 'unflagged: no field at all');
+  assert.equal(approvals.requestWrite({ state: 'pending' }, f, 'NOW', 'DROP').robot, true);
+  assert.equal(approvals.requestWrite({ state: 'pending', robot: true }, { ...f, robot: false }, 'NOW', 'DROP').robot, 'DROP');
+  for (const state of ['approved', 'denied']) assert.equal(approvals.requestWrite({ state }, f, 'NOW', 'DROP'), null);
+  for (const w of [approvals.requestWrite(null, f, 'NOW', 'DROP'), approvals.requestWrite({ state: 'pending' }, f, 'NOW', 'DROP')]) {
+    assert.ok(!Object.values(w).includes(FCM) && !('pushToken' in w) && !('token' in w), 'the approval never holds the push address');
+  }
+});
+
+test('D-264 the push address is kept only with a request written, and only when given', () => {
+  const f = { platform: 'ios', pushToken: FCM };
+  assert.deepEqual(approvals.tokenWrite({ state: 'pending' }, f, 'NOW'), { token: FCM, platform: 'ios', at: 'NOW' });
+  assert.deepEqual(approvals.tokenWrite({ platform: 'ios' }, f, 'NOW'), { token: FCM, platform: 'ios', at: 'NOW' }, 'a refresh');
+  assert.equal(approvals.tokenWrite(null, f, 'NOW'), null, 'a decided account\'s call writes nothing');
+  assert.equal(approvals.tokenWrite({ state: 'pending' }, { platform: 'ios', pushToken: null }, 'NOW'), null);
+});
+
+test('D-264 the log line: once, for a NEW request only, holding the event and the robot flag and nothing else', () => {
+  assert.equal(approvals.WAITING_MESSAGE, 'approval: waiting');
+  assert.deepEqual(approvals.waitingLine(null, { robot: false }), { event: 'approval_waiting', robot: false });
+  assert.deepEqual(approvals.waitingLine({ deleteAt: 1 }, { robot: true }), { event: 'approval_waiting', robot: true }, 'a marker alone asked for nothing');
+  for (const state of approvals.STATES) assert.equal(approvals.waitingLine({ state }, { robot: false }), null, state);
+  const index = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
+  assert.match(index, /if \(line\) logger\.info\(approvals\.WAITING_MESSAGE, line\);/, 'index.js logs the line as built');
+  assert.equal(index.match(/WAITING_MESSAGE/g).length, 1, 'and nowhere else');
+});
+
+test('D-264 the approved push: the exact words, kind approved, the group push\'s platform blocks, no group or token', () => {
+  assert.deepEqual(approvals.approvedPush(), {
+    notification: { title: 'You\'re approved', body: 'Your account is ready. Open SKIPTI to start sharing groups.' },
+    data: { kind: 'approved' },
+    apns: { payload: { aps: { sound: 'default' } } },
+    android: { priority: 'high', notification: { channelId: 'group-activity' } },
+  });
+  assert.doesNotMatch(JSON.stringify(approvals.approvedPush()), /[\u2013\u2014]/, 'no em or en dash in what people read');
+});
+
+test('D-264 Deny all robots denies a pending request flagged exactly true, and nothing else', () => {
+  assert.equal(approvals.deniesAsRobot({ state: 'pending', robot: true }), true);
+  for (const d of [{ state: 'pending' }, { state: 'pending', robot: 'true' }, { state: 'pending', robot: false },
+    { state: 'approved', robot: true }, { state: 'denied', robot: true }, { robot: true }, null]) {
+    assert.equal(approvals.deniesAsRobot(d), false, JSON.stringify(d));
+  }
+  const t = (ms) => ({ toMillis: () => ms });
+  assert.equal(approvals.row('r', { state: 'pending', requestedAt: t(1), robot: true }).robot, true, 'flagged on the admin page');
+  assert.equal('robot' in approvals.row('h', { state: 'pending', requestedAt: t(1), robot: 'yes' }), false);
+  assert.equal('robot' in approvals.row('h', { state: 'pending', requestedAt: t(1) }), false);
 });
 
 // ---- the rules ----
@@ -483,7 +565,7 @@ test('D-254 requestApproval: bad input is refused and writes nothing; signing in
 test('D-254 adminApprovals: anyone but the admin uid signed in with Google is refused, with their own uid', async () => {
   await setState('eve', 'approved');
   for (const [uid, claims] of [['eve', {}], ['al', {}], [ADMIN, APPLE]]) {
-    for (const action of ['list', 'decide', 'migrate']) {
+    for (const action of ['list', 'decide', 'migrate', 'denyRobots']) {
       assert.deepEqual(await call('adminApprovals', uid, { action, uid: 'al', state: 'approved' }, claims),
         { error: 'PERMISSION_DENIED', message: 'This is not the admin account.', details: { uid } }, `${uid} ${action}`);
     }
@@ -758,4 +840,138 @@ test('D-254: the purge takes a profile-less account past its grace (approval and
   }
   assert.deepEqual(await purgeDue(db, adminAuth, Date.now(), null, { pageSize: 1, maxPages: 1 }), { purged: ['x1'], failed: [], more: true });
   assert.deepEqual(await purgeDue(db, adminAuth, Date.now(), null, { pageSize: 1, maxPages: 1 }), { purged: ['x2'], failed: [], more: false });
+});
+
+// ---- D-264 (decisions 339, 340, 342), against the emulators ----
+
+test('D-264 rules: approvalTokens has no client access: the owner\'s own, another account\'s and the admin\'s refused', async () => {
+  await setState('al', 'approved');
+  await setState(ADMIN, 'approved');
+  await db.doc('approvalTokens/al').set({ token: FCM, platform: 'ios', at: Timestamp.now() });
+  for (const uid of ['al', 'bo', ADMIN, null]) {
+    assert.equal(await get(uid, 'approvalTokens/al'), DENIED, `${uid} reads al's`);
+    assert.equal(await list(uid, 'approvalTokens'), DENIED, `${uid} lists`);
+    assert.equal(await write(uid, 'approvalTokens/al', { token: 'mine-instead', platform: 'ios' }, 'set'), DENIED, `${uid} sets al's`);
+    assert.equal(await write(uid, 'approvalTokens/al', { token: 'mine-instead' }, 'update'), DENIED, `${uid} updates al's`);
+    assert.equal(await write(uid, 'approvalTokens/al', null, 'delete'), DENIED, `${uid} deletes al's`);
+  }
+  for (const uid of ['bo', ADMIN]) {
+    assert.equal(await get(uid, `approvalTokens/${uid}`), DENIED, `${uid} reads its own (none yet)`);
+    assert.equal(await write(uid, `approvalTokens/${uid}`, { token: FCM, platform: 'ios' }), DENIED, `${uid} creates its own`);
+  }
+  assert.equal((await stored('approvalTokens/al')).token, FCM, 'unchanged');
+  assert.equal(await stored('approvalTokens/bo'), null);
+});
+
+test('D-264 requestApproval: a robot is flagged; the push address lands in approvalTokens alone, replaced, never once decided', async () => {
+  assert.deepEqual((await call('requestApproval', 'rob', { platform: 'android', testLab: true, pushToken: FCM })).result, { state: 'pending' });
+  const a = await stored('approvals/rob');
+  assert.equal(a.robot, true);
+  assert.deepEqual(Object.keys(a).sort(), ['platform', 'provider', 'requestedAt', 'robot', 'state'], 'no push address in the approval');
+  const t = await stored('approvalTokens/rob');
+  assert.deepEqual([Object.keys(t).sort(), t.token, t.platform], [['at', 'platform', 'token'], FCM, 'android']);
+  assert.ok(Math.abs(t.at.toMillis() - Date.now()) < 60000, 'the server\'s time');
+  assert.equal((await db.doc('users/rob').get()).exists, false, 'no profile made');
+  // A refresh: the flag written as given (gone when no longer said), the newer address replaces the older.
+  await call('requestApproval', 'rob', { platform: 'android', pushToken: `${FCM}-newer` });
+  assert.equal((await stored('approvals/rob')).robot, undefined, 'the flag is gone');
+  assert.deepEqual(Object.keys(await stored('approvalTokens/rob')).sort(), ['at', 'platform', 'token']);
+  assert.equal((await stored('approvalTokens/rob')).token, `${FCM}-newer`);
+  await call('requestApproval', 'rob', { platform: 'android', testLab: false });
+  assert.equal((await stored('approvalTokens/rob')).token, `${FCM}-newer`, 'no address given: the kept one stays');
+  await call('requestApproval', 'rob', { platform: 'android', testLab: true });
+  assert.equal((await stored('approvals/rob')).robot, true, 'flagged again on a refresh');
+  // An unflagged request stores no robot field at all.
+  await call('requestApproval', 'hu', { platform: 'ios', testLab: false });
+  assert.equal('robot' in await stored('approvals/hu'), false);
+  assert.equal(await stored('approvalTokens/hu'), null, 'no address given, none kept');
+  // A decided account's call keeps no address.
+  for (const state of ['approved', 'denied']) {
+    await setState('dec', state);
+    assert.deepEqual((await call('requestApproval', 'dec', { platform: 'ios', pushToken: FCM })).result, { state });
+    assert.equal(await stored('approvalTokens/dec'), null, `${state}: no address kept`);
+  }
+});
+
+test('D-264 requestApproval: a bad testLab or pushToken is refused and writes nothing', async () => {
+  for (const bad of [{ testLab: 'true' }, { testLab: 1 }, { testLab: null }, { pushToken: '' }, { pushToken: 'x'.repeat(4097) }, { pushToken: 5 }, { pushToken: [FCM] }]) {
+    const r = await call('requestApproval', 'al', { platform: 'android', ...bad });
+    assert.equal(r.error, 'INVALID_ARGUMENT', JSON.stringify(bad).slice(0, 40));
+  }
+  assert.equal(await stored('approvals/al'), null);
+  assert.equal(await stored('approvalTokens/al'), null);
+});
+
+test('D-264 adminApprovals decide: an approval sends one push to the kept address and deletes it; a denial deletes it unsent', async () => {
+  await call('requestApproval', 'al', { name: 'Al', platform: 'ios', pushToken: FCM });
+  assert.deepEqual((await call('adminApprovals', ADMIN, { action: 'decide', uid: 'al', state: 'approved' })).result, { ok: true });
+  assert.equal((await stored('approvals/al')).state, 'approved', 'the decision committed');
+  const sent = await stored('emulatorPushes/approved-al');
+  assert.deepEqual(sent, { ...approvals.approvedPush(), phones: 1 }, 'the push path ran with the approved message');
+  assert.equal(await stored('approvalTokens/al'), null, 'the address is gone after the send');
+  // Approved again (no address now): nothing more is sent.
+  await db.doc('emulatorPushes/approved-al').delete();
+  await call('adminApprovals', ADMIN, { action: 'decide', uid: 'al', state: 'approved' });
+  assert.equal(await stored('emulatorPushes/approved-al'), null, 'one push, once');
+  // Denied: the address goes, unsent.
+  await call('requestApproval', 'bo', { name: 'Bo', platform: 'android', pushToken: FCM });
+  assert.deepEqual((await call('adminApprovals', ADMIN, { action: 'decide', uid: 'bo', state: 'denied' })).result, { ok: true });
+  assert.equal((await stored('approvals/bo')).state, 'denied');
+  assert.equal(await stored('approvalTokens/bo'), null, 'deleted');
+  assert.equal(await stored('emulatorPushes/approved-bo'), null, 'never sent');
+  // Approved with no address kept: the decision stands, nothing sent.
+  await call('requestApproval', 'cy', { platform: 'ios' });
+  assert.deepEqual((await call('adminApprovals', ADMIN, { action: 'decide', uid: 'cy', state: 'approved' })).result, { ok: true });
+  assert.equal(await stored('emulatorPushes/approved-cy'), null);
+});
+
+test('D-264 adminApprovals denyRobots: every pending robot denied as decide denies one, its address gone; nothing else touched', async () => {
+  const at = (ms) => Timestamp.fromMillis(ms);
+  await call('requestApproval', 'r1', { name: 'Robot One', platform: 'android', testLab: true, pushToken: FCM }, { email: 'r1@example.com', email_verified: true });
+  await call('requestApproval', 'r2', { platform: 'android', testLab: true });
+  await call('requestApproval', 'hu', { name: 'Human', platform: 'android', pushToken: FCM }, { email: 'hu@example.com', email_verified: true });
+  await db.doc('approvals/ok').set({ state: 'approved', requestedAt: at(5), robot: true, name: 'Kept' });
+  await db.doc('approvals/no').set({ state: 'denied', requestedAt: at(6), robot: true, decidedBy: 'admin', decidedAt: at(7) });
+  await db.doc('approvals/str').set({ state: 'pending', requestedAt: at(8), robot: 'true', name: 'Str' });
+  const listed = (await call('adminApprovals', ADMIN, { action: 'list' })).result;
+  assert.deepEqual(listed.pending.filter((r) => r.robot).map((r) => r.uid).sort(), ['r1', 'r2'], 'the admin rows carry robot: true');
+  assert.equal(listed.approved.find((r) => r.uid === 'ok').robot, true);
+  const untouched = Object.fromEntries(await Promise.all(['hu', 'ok', 'no', 'str'].map(async (u) => [u, await stored(`approvals/${u}`)])));
+  assert.deepEqual((await call('adminApprovals', ADMIN, { action: 'denyRobots' })).result, { denied: 2 });
+  for (const uid of ['r1', 'r2']) {
+    const d = await stored(`approvals/${uid}`);
+    assert.deepEqual([d.state, d.decidedBy, d.name, d.email, d.robot], ['denied', 'admin', undefined, undefined, true], uid);
+    assert.ok(Math.abs(d.decidedAt.toMillis() - Date.now()) < 60000);
+    assert.equal(await stored(`approvalTokens/${uid}`), null, `${uid}'s address is gone`);
+    assert.equal(await stored(`emulatorPushes/approved-${uid}`), null, 'never sent');
+  }
+  for (const [uid, before] of Object.entries(untouched)) assert.deepEqual(await stored(`approvals/${uid}`), before, `${uid} untouched`);
+  assert.equal((await stored('approvalTokens/hu')).token, FCM, 'a human\'s kept address stays');
+  assert.deepEqual((await call('adminApprovals', ADMIN, { action: 'denyRobots' })).result, { denied: 0 }, 'again: nothing left');
+});
+
+test('D-264 adminApprovals denyRobots: more robots than one batch of 400 are all denied', async () => {
+  const batch = db.batch();
+  for (let i = 0; i < 401; i += 1) {
+    const uid = `r${String(i).padStart(3, '0')}`;
+    batch.set(db.doc(`approvals/${uid}`), { state: 'pending', requestedAt: Timestamp.fromMillis(1000 + i), platform: 'android', robot: true });
+    batch.set(db.doc(`approvalTokens/${uid}`), { token: FCM, platform: 'android', at: Timestamp.now() });
+  }
+  batch.set(db.doc('approvals/human'), { state: 'pending', requestedAt: Timestamp.fromMillis(1), platform: 'ios' });
+  await batch.commit();
+  assert.deepEqual((await call('adminApprovals', ADMIN, { action: 'denyRobots' })).result, { denied: 401 });
+  const states = (await db.collection('approvals').get()).docs.map((d) => [d.id, d.data().state]);
+  assert.equal(states.filter(([, s]) => s === 'denied').length, 401);
+  assert.deepEqual(states.filter(([, s]) => s === 'pending').map(([id]) => id), ['human']);
+  assert.equal((await db.collection('approvalTokens').get()).size, 0, 'every robot\'s address is gone');
+});
+
+test('D-264: the purge deletes the account\'s kept push address', async () => {
+  await adminAuth.createUser({ uid: 'wai' });
+  await call('requestApproval', 'wai', { platform: 'ios', pushToken: FCM });
+  await db.doc('approvalTokens/bo').set({ token: FCM, platform: 'ios', at: Timestamp.now() });
+  await purgeAccount(db, adminAuth, 'wai');
+  assert.equal(await stored('approvalTokens/wai'), null);
+  assert.equal(await stored('approvals/wai'), null);
+  assert.equal((await stored('approvalTokens/bo')).token, FCM, 'another account\'s stays');
 });

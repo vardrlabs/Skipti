@@ -28,7 +28,7 @@ final class AboutTests: XCTestCase {
 
         let sqlcipher = try XCTUnwrap(shown.first { $0.name == "SQLCipher" })
         XCTAssertEqual(sqlcipher.licence, "BSD-3-Clause")
-        XCTAssertTrue(Licences.texts(for: sqlcipher, in: inventory).joined().contains("Zetetic LLC"))
+        XCTAssertTrue(Licences.texts(for: sqlcipher, in: inventory).joined().contains("ZETETIC LLC"))  // D-264: SQLCipher 4.20's file is "Copyright (c) 2025, ZETETIC LLC"
         for font in ["Space Grotesk", "IBM Plex Mono", "IBM Plex Sans"] {
             let c = try XCTUnwrap(shown.first { $0.name == font })
             XCTAssertTrue(Licences.texts(for: c, in: inventory).joined().contains("SIL OPEN FONT LICENSE"))

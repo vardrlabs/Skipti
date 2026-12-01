@@ -138,6 +138,10 @@ enum PushRoute {
     /// D-198: a "Was this you?" push (onDeviceCreated).
     static func isDevice(_ info: [AnyHashable: Any]) -> Bool { info["kind"] as? String == "device" }
 
+    /// D-264: "You're approved" (adminApprovals) carries only its kind: no group, no expense. It routes nowhere (a tap
+    /// opens the app to its main screen), and arriving in front re-reads the approval (`Approval.approvedPushArrived`).
+    static func isApproved(_ info: [AnyHashable: Any]) -> Bool { info["kind"] as? String == "approved" }
+
     /// D-210: a group's own push (a removal request, a decision, a role, a
     /// deletion) names its group and nothing else.
     static func groupID(_ info: [AnyHashable: Any]) -> String? {
@@ -188,6 +192,16 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
     private var running = false
     private var token: String?
     private var savedFor: String?
+    /// D-264: the FCM token this process already holds, or nil; never fetched (requestApproval sends it when there is
+    /// one, `Approval.payload`). While waiting for approval, the token `startWaiting` obtained.
+    var knownToken: String? { token ?? waitingToken }
+    /// D-264 (task 3b): the account is signed in and waiting for approval (`Approval.tokenWanted`): FCM runs only far
+    /// enough to hold a token here, for requestApproval to carry. Never saved to a device document (the rules refuse an
+    /// account not approved), and nothing else starts. `start` (approved) takes over and ends it.
+    private var waiting = false
+    private var waitingToken: String?
+    /// D-264 (task 3b): a token that arrived while waiting goes to the approval ask; a seam for the tests.
+    static var tokenWhileWaiting: @MainActor (String) -> Void = { Approval.shared.tokenArrived($0) }
     /// An owed delete in flight (`settleOwed`).
     private var settling = false
 
@@ -207,9 +221,28 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
             return
         }
         running = true
+        // D-264 (task 3b): approved, the waiting ends here; its token is this phone's token (FCM's delegate does not
+        // hand an unchanged token over again in this process), saved once the device document exists.
+        waiting = false
+        if let held = waitingToken { token = held; savedFor = nil }
+        waitingToken = nil
         // D-235 round 4: the token is wanted again, so a delete still owed must not take it.
         let store = LedgerStore.defaultStore()
         if Self.mark(store, Self.deleteOwedKey) != nil { try? store.kvSet(key: Self.deleteOwedKey, value: Data()) }
+        Messaging.messaging().delegate = self
+        Messaging.messaging().isAutoInitEnabled = true
+        UIApplication.shared.registerForRemoteNotifications()
+        // D-264 (task 3b): a token held from the waiting is saved now (start runs once the device document exists).
+        saveToken()
+    }
+
+    /// D-264 (task 3b): obtain FCM's token for an account waiting for approval (`Approval.front`). Never in the emulator
+    /// runs or unconfigured, never while push runs or already waits. iOS needs the APNs address first, so this phone
+    /// registers for remote notifications (no permission is asked; that is the alert prompt, not this); no device
+    /// document is written.
+    func startWaiting() {
+        guard !Cloud.emulator, FirebaseGate.isConfigured, !running, !waiting else { return }
+        waiting = true
         Messaging.messaging().delegate = self
         Messaging.messaging().isAutoInitEnabled = true
         UIApplication.shared.registerForRemoteNotifications()
@@ -243,7 +276,7 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
     /// From the app delegate: APNs gave this phone its address; FCM turns it
     /// into a token (delivered to `messaging(_:didReceiveRegistrationToken:)`).
     func apnsToken(_ token: Data) {
-        guard running else { return }
+        guard running || waiting else { return }
         Messaging.messaging().apnsToken = token
     }
 
@@ -255,9 +288,12 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
         // D-235 round 4 (I1): what may exist, not only what this process registered.
         let plan = PushCleanup.plan(
             inCloud: inCloud, uid: uid, inMemory: token != nil || savedFor != nil,
-            registeredFor: Self.mark(store, Self.registeredKey), wasRunning: running,
+            registeredFor: Self.mark(store, Self.registeredKey), wasRunning: running || waiting,
             deleteOwed: Self.mark(store, Self.deleteOwedKey) != nil)
         running = false
+        // D-264 (task 3b): a token obtained while waiting is deleted at FCM like any other.
+        waiting = false
+        waitingToken = nil
         token = nil
         savedFor = nil
         // Each cloud call is bounded: offline, a Firestore write never completes, and Sign out waited on it.
@@ -339,6 +375,15 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
 
     nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
         Task { @MainActor in
+            // D-264 (task 3b): waiting for approval, the token is kept here and goes to the approval ask, never to a
+            // device document.
+            if !self.running, self.waiting {
+                if let fcmToken {
+                    self.waitingToken = fcmToken
+                    Push.tokenWhileWaiting(fcmToken)
+                }
+                return
+            }
             guard self.running else { return }
             self.token = fcmToken
             self.savedFor = nil
@@ -348,11 +393,14 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
 
     // MARK: - UNUserNotificationCenterDelegate
 
-    /// In front, a push still shows (another group, or this one).
+    /// In front, a push still shows (another group, or this one). D-264: an approved push also re-reads the approval.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        if PushRoute.isApproved(notification.request.content.userInfo) {
+            await MainActor.run { Approval.shared.approvedPushArrived() }
+        }
+        return [.banner, .list, .sound]
     }
 
     nonisolated func userNotificationCenter(

@@ -1973,19 +1973,62 @@ const ADMIN_UID = defineString('SKIPTI_ADMIN_UID', {
 // No document: a pending request with the phone's name and platform, the
 // token's provider and, only when verified, its email. Pending: the name,
 // platform and email refreshed, never requestedAt. Decided: nothing changes.
+// D-264: a Play pre-launch robot is flagged (`robot: true`, decision 340); the
+// phone's push address, when given while pending, is kept in
+// approvalTokens/{uid} alone (decision 342: decide sends one push to it); a
+// NEW request logs one structured line, which the founder's Cloud Monitoring
+// alert matches (decision 339; .drafts/052/u1/alert.md), after the commit, so
+// a retried transaction never logs twice.
 export const requestApproval = onCall(CALLABLE, async (request) => {
   const uid = signedIn(request);
   const fields = approvals.requestFields(request.data, request.auth.token);
   if (fields.error) throw new HttpsError('invalid-argument', fields.error);
   const ref = db.collection('approvals').doc(uid);
-  return db.runTransaction(async (tx) => {
+  const tokenRef = db.collection('approvalTokens').doc(uid);
+  const { state, line } = await db.runTransaction(async (tx) => {
     const snapshot = await tx.get(ref);
     const data = snapshot.exists ? snapshot.data() : null;
     const write = approvals.requestWrite(data, fields, FieldValue.serverTimestamp(), FieldValue.delete());
     if (write) tx.set(ref, write, { merge: true });
-    return { state: write?.state ?? approvals.stateOf(data) };
+    const token = approvals.tokenWrite(write, fields, FieldValue.serverTimestamp());
+    if (token) tx.set(tokenRef, token);
+    return { state: write?.state ?? approvals.stateOf(data), line: approvals.waitingLine(data, fields) };
   });
+  if (line) logger.info(approvals.WAITING_MESSAGE, line);
+  return { state };
 });
+
+/** D-264 (decision 342): after a decision has committed, the account's kept
+ *  push address (approvalTokens/{uid}, if any): approved, ONE push is sent to
+ *  it and the document deleted whatever the send did; denied, deleted
+ *  unsent. Never fails the decision: a failure is logged with its code only.
+ *  FCM has no emulator: under the Functions emulator the message is stored
+ *  (emulatorPushes/approved-{uid}, no rule: Functions only) instead of sent,
+ *  as onGroupRecord's is. Never in production. */
+async function approvalPush(uid, state) {
+  const ref = db.collection('approvalTokens').doc(uid);
+  try {
+    const kept = await ref.get();
+    if (!kept.exists) return;
+    const token = kept.data()?.token;
+    if (state === 'approved' && typeof token === 'string' && token) {
+      const built = approvals.approvedPush();
+      try {
+        if (process.env.FUNCTIONS_EMULATOR === 'true') {
+          await db.collection('emulatorPushes').doc(`approved-${uid}`).set({ ...built, phones: 1 });
+        } else {
+          const sent = [{ token, uid, id: null }];
+          report('adminApprovals', sent, await getMessaging().sendEachForMulticast({ ...built, tokens: [token] }));
+        }
+      } catch (e) {
+        logger.warn('adminApprovals: push threw', { code: typeof e?.code === 'string' ? e.code : 'other' });
+      }
+    }
+    await ref.delete();
+  } catch (e) {
+    logger.warn('adminApprovals: the push address step failed after the decision committed', { code: typeof e?.code === 'string' || typeof e?.code === 'number' ? e.code : 'other' });
+  }
+}
 
 /** The approvals documents in state `state`, as admin rows, newest first:
  *  the newest LIST_MAX requests (fix wave M4: ordered by requestedAt in the
@@ -2058,7 +2101,47 @@ export const adminApprovals = onCall({ ...CALLABLE, cors: approvals.ADMIN_ORIGIN
       const drop = d.state === 'denied' ? { name: FieldValue.delete(), email: FieldValue.delete() } : {};
       tx.update(ref, { state: d.state, decidedAt: FieldValue.serverTimestamp(), decidedBy: 'admin', ...drop });
     });
+    await approvalPush(d.uid, d.state);
     return { ok: true };
+  }
+  if (action === 'denyRobots') {
+    // D-264 (decision 340): every pending request flagged robot is denied as
+    // decide denies one (no name or email kept), a page of approvals.BATCH at
+    // a time by document id, each page in a transaction that reads the
+    // documents again (approvals.deniesAsRobot), so an approval or a refresh
+    // since the query wins; then each one's kept push address goes, unsent.
+    // A pending request without the flag is never touched.
+    const base = db.collection('approvals').where('state', '==', 'pending').where('robot', '==', true)
+      .orderBy(FieldPath.documentId()).limit(approvals.BATCH);
+    let last = null;
+    let denied = 0;
+    for (;;) {
+      const page = await (last ? base.startAfter(last) : base).get();
+      if (page.empty) break;
+      const refs = page.docs.map((d) => d.ref);
+      const done = await db.runTransaction(async (tx) => {
+        const docs = await tx.getAll(...refs);
+        const out = [];
+        for (const doc of docs) {
+          if (!doc.exists || !approvals.deniesAsRobot(doc.data())) continue;
+          tx.update(doc.ref, {
+            state: 'denied', decidedAt: FieldValue.serverTimestamp(), decidedBy: 'admin',
+            name: FieldValue.delete(), email: FieldValue.delete(),
+          });
+          out.push(doc.id);
+        }
+        return out;
+      });
+      if (done.length) {
+        const batch = db.batch();
+        for (const id of done) batch.delete(db.collection('approvalTokens').doc(id));
+        await batch.commit();
+      }
+      denied += done.length;
+      if (page.size < approvals.BATCH) break;
+      last = page.docs[page.docs.length - 1];
+    }
+    return { denied };
   }
   if (action === 'migrate') {
     // Every profile made before the gate is approved, so nobody already

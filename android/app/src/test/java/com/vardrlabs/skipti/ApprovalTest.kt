@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -496,11 +497,49 @@ class ApprovalTest {
         assertEquals(ApprovalState.UNKNOWN, Approval.cached(LedgerStore(broken) { error("cannot open") }, uid))
         // A session ended with no sign-out here (auth's user gone at the next front event): forgotten too.
         Approval.setCached(store, uid, ApprovalState.PENDING)
-        Approval.front(null, store)
+        val ended = Approval.sessionEnded
+        Approval.sessionEnded = {}
+        try {
+            Approval.front(null, store)
+        } finally {
+            Approval.sessionEnded = ended
+        }
         assertEquals("forgotten when no one is signed in", ApprovalState.UNKNOWN, Approval.cached(store, uid))
         assertEquals(0, store.rawKvGet(Approval.CACHE_KEY)?.size ?: 0)
         // Every sign-out comes through Account.signOut (sign-out everywhere, a deletion and a remote sign-out too).
         inOrder(slice(main("Account.kt"), "    fun signOut() {", "\n    }\n"), "auth().signOut()", "Approval.signedOut()", "CloudSync.accountSignedOut()")
+    }
+
+    /** D-264 fix wave (I1): a session that ended elsewhere (auth's user gone at the next front event, with no sign-out
+     *  on this phone) stops push as a sign-out does, once: Firebase is configured at every launch, and FCM's auto-init,
+     *  switched on while the account waited, would otherwise let a later launch with no account fetch a token from
+     *  Google (GUARANTEES #6). A front with no account and nothing to forget stops nothing. */
+    @Test
+    fun a_session_ended_elsewhere_stops_push_as_a_sign_out_does() {
+        val ended = Approval.sessionEnded
+        var stops = 0
+        Approval.sessionEnded = { stops += 1 }
+        try {
+            val store = tempStore(owner = uid)
+            Approval.setCached(store, uid, ApprovalState.PENDING)
+            Approval.front(null, store)
+            assertEquals("push stops when the session ended", 1, stops)
+            assertEquals(ApprovalState.UNKNOWN, Approval.cached(store, uid))
+            Approval.front(null, store)
+            assertEquals("once: the vault has nothing left to forget", 1, stops)
+            Approval.front(null, tempStore())
+            assertEquals("a phone that never had an account stops nothing", 1, stops)
+        } finally {
+            Approval.sessionEnded = ended
+        }
+        // The live stop is the sign-out's own: the listeners down and push stopped (token deleted, auto-init off).
+        assertTrue("@Volatile var sessionEnded: () -> Unit = { CloudSync.accountSignedOut() }" in main("Approval.kt"))
+        inOrder(slice(main("Approval.kt"), "    fun front(uid: String?, store: LedgerStore) {", "\n        }\n"),
+            "if (uid == null) {", "signedOut(store)", "sessionEnded()", "return")
+        inOrder(slice(main("CloudSync.kt"), "    fun accountSignedOut() {", "\n    }\n"),
+            "stopListening()", "Push.stop(LedgerStore(vaultPathOf(context)), inCloud = false)")
+        inOrder(slice(main("Push.kt"), "    suspend fun stop(store: LedgerStore, inCloud: Boolean) {", "\n    }\n"),
+            "wasRunning = running || waiting", "messaging.isAutoInitEnabled = false", "if (plan.deleteAtFcm) deleteAtFcm(store, messaging)")
     }
 
     /** The sign-in asks for approval after the owner is kept and before the cloud starts; the ask sends the name and the
@@ -513,7 +552,7 @@ class ApprovalTest {
         val approval = main("Approval.kt")
         inOrder(
             slice(approval, "    private suspend fun ask(uid: String, store: LedgerStore): ApprovalState? {", "\n    }\n"),
-            "\"platform\" to JsonPrimitive(\"android\")", "CloudProfile.cloudName(", "request(JsonObject(data))",
+            "CloudProfile.cloudName(", "payload(name, knownPushToken(), isTestLab(testLabSetting()))", "request(data)",
             "heard(answer, uid, store)", "return answer",
         )
         assertTrue("@Volatile var request: suspend (JsonObject) -> JsonObject = { CloudFunctions.callJson(\"requestApproval\", it) }" in approval)
@@ -804,8 +843,12 @@ class ApprovalTest {
         assertTrue("Approval.nameSaved(store)" in main("ImportFlow.kt"))
         // A fresh ask (never the one in flight, which may carry the old name), only for the owner, only while not approved.
         val saved = slice(main("Approval.kt"), "    fun nameSaved(store: LedgerStore) {", "\n    }\n")
-        inOrder(saved, "if (!nameAsks(uid, runCatching { Account.storedOwner(store) }.getOrNull(), cached(store, uid))) return", "before?.join()", "ask(uid, store)")
+        inOrder(saved, "if (!nameAsks(uid, runCatching { Account.storedOwner(store) }.getOrNull(), cached(store, uid))) return", "askFresh(uid, store)")
         assertFalse("never joins", "asking(" in saved)
+        // D-264 task 3b: the fresh ask moved into askFresh (a token arriving while waiting uses it too).
+        val fresh = slice(main("Approval.kt"), "    private fun askFresh(uid: String, store: LedgerStore) {", "\n    }\n")
+        inOrder(fresh, "before?.join()", "ask(uid, store)")
+        assertFalse("never joins", "asking(" in fresh)
     }
 
     /** Fix wave M4 (the twin of iOS's): approval heard while SKIPTI is not in front is kept, and starts nothing; heard
@@ -888,5 +931,241 @@ class ApprovalTest {
             PushCleanup.Plan(clearCloud = true, deleteAtFcm = true),
             PushCleanup.plan(inCloud = true, uid = uid, inMemory = false, registeredFor = uid, wasRunning = true, deleteOwed = false),
         )
+    }
+
+    // ---- D-264: the robot flag, the push token and the approved push ----
+
+    /** D-264 (the twin of iOS's `testTheAskSendsThePushTokenWhenThePhoneHasOne`): requestApproval's data, written out by
+     *  hand. The push token only when this phone already has one (blank is none); `testLab: true`, a boolean, only on a
+     *  phone whose `firebase.test.lab` reads exactly "true", and the field left out otherwise. */
+    @Test
+    fun the_ask_sends_the_push_token_and_the_robot_flag() = runBlocking {
+        fun obj(vararg pairs: Pair<String, kotlinx.serialization.json.JsonElement>) = JsonObject(pairs.toMap())
+        val android = "platform" to JsonPrimitive("android")
+        assertEquals(obj(android), Approval.payload(null, null, false))
+        assertEquals(obj(android, "name" to JsonPrimitive("Asha")), Approval.payload("Asha", null, false))
+        assertEquals(
+            obj(android, "name" to JsonPrimitive("Asha"), "pushToken" to JsonPrimitive("fcm-token-1")),
+            Approval.payload("Asha", "fcm-token-1", false),
+        )
+        for (none in listOf("", "   ")) assertEquals("blank is no token", obj(android), Approval.payload(null, none, false))
+        assertEquals(obj(android, "testLab" to JsonPrimitive(true)), Approval.payload(null, null, true))
+        assertEquals(
+            obj(android, "pushToken" to JsonPrimitive("fcm-token-1"), "testLab" to JsonPrimitive(true)),
+            Approval.payload(null, "fcm-token-1", true),
+        )
+        assertFalse("never a string", Approval.payload(null, null, true)["testLab"]!!.let { it is JsonPrimitive && it.isString })
+        assertEquals("firebase.test.lab", Approval.TEST_LAB_SETTING)
+        assertTrue(Approval.isTestLab("true"))
+        for (person in listOf(null, "", "false", "TRUE", "True", "1", "true ", " true", "yes")) {
+            assertFalse("not a robot: $person", Approval.isTestLab(person))
+        }
+        // The ask sends exactly that, with the token this process holds and the phone's setting.
+        val sent = java.util.Collections.synchronizedList(mutableListOf<JsonObject>())
+        val request = Approval.request
+        val token = Approval.knownPushToken
+        val setting = Approval.testLabSetting
+        try {
+            Approval.request = { sent += it; throw java.io.IOException("offline") }
+            Approval.knownPushToken = { "fcm-token-2" }
+            Approval.testLabSetting = { "true" }
+            assertNull(Approval.answerWithin(5_000, "uid-robot-${System.nanoTime()}", tempStore(owner = uid)))
+            Approval.knownPushToken = { null }
+            Approval.testLabSetting = { "false" }
+            assertNull(Approval.answerWithin(5_000, "uid-person-${System.nanoTime()}", tempStore(owner = uid)))
+        } finally {
+            Approval.request = request
+            Approval.knownPushToken = token
+            Approval.testLabSetting = setting
+        }
+        assertEquals(
+            listOf(
+                obj(android, "pushToken" to JsonPrimitive("fcm-token-2"), "testLab" to JsonPrimitive(true)),
+                obj(android),
+            ),
+            sent.toList(),
+        )
+        val approval = main("Approval.kt")
+        assertTrue("@Volatile var knownPushToken: () -> String? = { Push.knownToken() }" in approval)
+        assertTrue("Settings.System.getString(VaultGate.appContextRef.contentResolver, TEST_LAB_SETTING)" in approval)
+        // Never waited for: the token is what Push already holds, never FCM's fetch.
+        assertTrue("    fun knownToken(): String? = token ?: waitingToken\n" in main("Push.kt"))
+    }
+
+    /** D-264 (the twin of iOS's `testTheApprovedPushNeedsNoGroupAndRoutesNowhere`): "You're approved" carries only its
+     *  kind. It opens no expense, group, invitation or phone (a tap opens the main screen), and arriving in front re-reads
+     *  the approval. An unknown kind with no group id routes nowhere and reads nothing; nothing crashes. */
+    @Test
+    fun the_approved_push_needs_no_group_and_routes_nowhere() {
+        fun data(vararg pairs: Pair<String, String>): (String) -> String? = { key -> pairs.toMap()[key] }
+        val approved = data("kind" to "approved")
+        assertTrue(PushRoute.isApproved(approved))
+        assertNull(PushRoute.target(approved))
+        assertNull(PushRoute.groupId(approved))
+        assertFalse(PushRoute.isGroup(approved))
+        assertFalse(PushRoute.isInvite(approved))
+        assertFalse(PushRoute.isDevice(approved))
+        assertNull("a group id beside it opens no group", PushRoute.groupId(data("kind" to "approved", "groupId" to "0".repeat(32))))
+        for (other in listOf(data("kind" to "mystery"), data(), data("kind" to "Approved"), data("kind" to "record"), data("kind" to "group"))) {
+            assertFalse(PushRoute.isApproved(other))
+            assertNull(PushRoute.target(other))
+            assertNull(PushRoute.groupId(other))
+            assertFalse(PushRoute.isInvite(other) || PushRoute.isDevice(other))
+        }
+        val service = slice(main("Push.kt"), "    override fun onMessageReceived(message: RemoteMessage) {", "\n    }\n")
+        inOrder(service, "Push.show(", "if (PushRoute.isApproved { message.data[it] }) Approval.approvedPushArrived(store())")
+        // In front, an approved push is drawn like any other, opening MainActivity with no route.
+        val show = slice(main("Push.kt"), "    fun show(", "\n    }\n")
+        inOrder(show, "Intent(context, MainActivity::class.java)", "if (target != null) {", "} else if (group != null) {", ".setContentTitle(title)", ".setContentText(body)")
+    }
+
+    /** D-264: an approved push arriving in front reads the server's word once for the vault's owner while not approved
+     *  (the front's bounded read, never a write); approved already, another account or nobody signed in reads nothing. */
+    @Test
+    fun an_approved_push_reads_the_approval_for_the_owner_only() = runBlocking {
+        val signedInAs = Approval.signedInAs
+        val serverRead = Approval.serverRead
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        var read = CompletableDeferred<Unit>()
+        Approval.serverRead = { reads.incrementAndGet(); read.complete(Unit); ApprovalState.UNKNOWN }
+        try {
+            Approval.signedInAs = { uid }
+            val pending = tempStore(owner = uid)
+            Approval.setCached(pending, uid, ApprovalState.PENDING)
+            Approval.approvedPushArrived(pending)
+            assertNotNull("the owner, waiting: read", kotlinx.coroutines.withTimeoutOrNull(5_000) { read.await() })
+            assertEquals(1, reads.get())
+            val approved = tempStore(owner = uid)
+            Approval.setCached(approved, uid, ApprovalState.APPROVED)
+            read = CompletableDeferred()
+            Approval.approvedPushArrived(approved)
+            Approval.signedInAs = { "uid-someone-else" }
+            Approval.approvedPushArrived(pending)
+            Approval.signedInAs = { null }
+            Approval.approvedPushArrived(pending)
+            kotlinx.coroutines.delay(300)
+            assertEquals("approved, another account, nobody: nothing read", 1, reads.get())
+        } finally {
+            Approval.signedInAs = signedInAs
+            Approval.serverRead = serverRead
+        }
+        inOrder(
+            slice(main("Approval.kt"), "    fun approvedPushArrived(store: LedgerStore? = defaultStore()) {", "\n    }\n"),
+            "CloudGate.owned(signedInAs(), runCatching { Account.storedOwner(s) }.getOrNull()) ?: return",
+            "val now = cached(s, owned)", "frontRecheck(now) { serverRead(owned) }", "heard(it, owned, s)",
+        )
+    }
+
+    // ---- D-264 task 3b: a waiting phone obtains a token ----
+
+    /** D-264 task 3b (the twin of iOS's `testAWaitingAccountWantsATokenAndAsksOncePerToken`): waiting or not heard yet
+     *  wants a token; approved and denied do not. A token asks again only when it is new, not blank, and still wanted. */
+    @Test
+    fun a_waiting_account_wants_a_token_and_asks_once_per_token() {
+        assertTrue(Approval.tokenWanted(ApprovalState.PENDING))
+        assertTrue(Approval.tokenWanted(ApprovalState.UNKNOWN))
+        assertFalse(Approval.tokenWanted(ApprovalState.APPROVED))
+        assertFalse(Approval.tokenWanted(ApprovalState.DENIED))
+        assertTrue(Approval.tokenAsks(ApprovalState.PENDING, "t1", null))
+        assertTrue("a new value", Approval.tokenAsks(ApprovalState.PENDING, "t2", "t1"))
+        assertTrue(Approval.tokenAsks(ApprovalState.UNKNOWN, "t1", null))
+        assertFalse("unchanged", Approval.tokenAsks(ApprovalState.PENDING, "t1", "t1"))
+        assertFalse("blank", Approval.tokenAsks(ApprovalState.PENDING, "  ", null))
+        assertFalse("approved", Approval.tokenAsks(ApprovalState.APPROVED, "t1", null))
+        assertFalse("denied", Approval.tokenAsks(ApprovalState.DENIED, "t1", null))
+    }
+
+    /** D-264 task 3b: a token that arrives while the owner waits asks once, carrying it; the same token again, or one
+     *  an ask already carried, asks nothing; a new one asks again; approved, another account or nobody signed in ask
+     *  nothing. */
+    @Test
+    fun a_token_that_arrives_while_waiting_asks_once() = runBlocking {
+        val signedInAs = Approval.signedInAs
+        val request = Approval.request
+        val token = Approval.knownPushToken
+        val sent = java.util.Collections.synchronizedList(mutableListOf<JsonObject>())
+        val a = "tok-a-${System.nanoTime()}"
+        val b = "tok-b-${System.nanoTime()}"
+        var held: String? = null
+        suspend fun asked(n: Int) {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) { while (sent.size < n) kotlinx.coroutines.delay(20) }
+            kotlinx.coroutines.delay(300)
+            assertEquals(n, sent.size)
+        }
+        val pending = tempStore(owner = uid)
+        Approval.signedOut(pending)
+        try {
+            Approval.signedInAs = { uid }
+            Approval.request = { sent += it; throw java.io.IOException("offline") }
+            Approval.knownPushToken = { held }
+            Approval.setCached(pending, uid, ApprovalState.PENDING)
+            // An ask that already carried the token (the front's, the sign-in's): its arrival asks nothing more.
+            val c = "tok-c-${System.nanoTime()}"
+            held = c
+            assertNull(Approval.answerWithin(5_000, uid, pending))
+            assertEquals(JsonPrimitive(c), sent[0]["pushToken"])
+            Approval.tokenArrived(c, pending)
+            asked(1)
+            held = a
+            Approval.tokenArrived(a, pending)
+            asked(2)
+            assertEquals(JsonPrimitive(a), sent[1]["pushToken"])
+            Approval.tokenArrived(a, pending)
+            asked(2)
+            held = b
+            Approval.tokenArrived(b, pending)
+            asked(3)
+            assertEquals(JsonPrimitive(b), sent[2]["pushToken"])
+            val approved = tempStore(owner = uid)
+            Approval.setCached(approved, uid, ApprovalState.APPROVED)
+            Approval.tokenArrived("tok-c-${System.nanoTime()}", approved)
+            Approval.signedInAs = { "uid-someone-else" }
+            Approval.tokenArrived("tok-d-${System.nanoTime()}", pending)
+            Approval.signedInAs = { null }
+            Approval.tokenArrived("tok-e-${System.nanoTime()}", pending)
+            asked(3)
+        } finally {
+            Approval.signedOut(pending)
+            Approval.signedInAs = signedInAs
+            Approval.request = request
+            Approval.knownPushToken = token
+        }
+    }
+
+    /** D-264 task 3b (the twin of iOS's `testAWaitingPhoneNeverRegistersItsToken`): the front starts the waiting only
+     *  for the vault's owner while a token is wanted (no account: the front returns first); the waiting obtains a token
+     *  and hands it to the approval ask, never to a device document; approval's start ends it and keeps the token;
+     *  sign-out deletes it at FCM like any other. */
+    @Test
+    fun a_waiting_phone_never_registers_its_token() {
+        val approval = main("Approval.kt")
+        inOrder(
+            slice(approval, "    fun front(uid: String?, store: LedgerStore) {", "\n    }\n"),
+            "if (uid == null) {", "return", "val owned = CloudGate.owned(uid, Account.storedOwner(store)) ?: return",
+            "listen(owned, store)", "if (tokenWanted(state)) startWaitingPush(store)",
+        )
+        inOrder(
+            slice(approval, "    @Volatile var startWaitingPush: (LedgerStore) -> Unit = { s ->", "\n    }\n"),
+            "if (runCatching { CloudSync.syncEnabled(s) }.getOrDefault(false)) Push.startWaiting(s)",
+        )
+        assertTrue("tokenSent = null" in slice(approval, "    fun signedOut(", "\n    }\n"))
+        val push = main("Push.kt")
+        val waiting = slice(push, "    fun startWaiting(store: LedgerStore) {", "\n    }\n")
+        inOrder(waiting, "if (Cloud.emulator || running || waiting) return", "waiting = true",
+            "messaging.token.addOnSuccessListener { tokenChanged(it, store) }")
+        for (never in listOf("saveToken", "device(", "update(", "POST_NOTIFICATIONS", "running = true")) {
+            assertFalse("the waiting never $never", never in waiting)
+        }
+        val changed = slice(push, "    fun tokenChanged(fcmToken: String, store: LedgerStore) {", "\n    }\n")
+        val branch = slice(changed, "if (!running && waiting) {", "\n        }\n")
+        inOrder(branch, "waitingToken = fcmToken", "tokenWhileWaiting(fcmToken, store)", "return")
+        assertFalse("never saved while waiting", "saveToken" in branch)
+        inOrder(changed, "if (!running && waiting) {", "if (!running) return", "saveToken(store)")
+        assertTrue("@Volatile var tokenWhileWaiting: (String, LedgerStore) -> Unit = { t, s -> Approval.tokenArrived(t, s) }" in push)
+        inOrder(slice(push, "    fun start(store: LedgerStore) {", "\n    }\n"), "running = true", "waiting = false",
+            "waitingToken?.let { token = it }", "waitingToken = null", "messaging.token.addOnSuccessListener { tokenChanged(it, store) }")
+        inOrder(slice(push, "    suspend fun stop(store: LedgerStore, inCloud: Boolean) {", "\n    }\n"),
+            "wasRunning = running || waiting", "waiting = false", "waitingToken = null", "if (plan.deleteAtFcm) deleteAtFcm(store, messaging)")
+        assertTrue("    fun knownToken(): String? = token ?: waitingToken\n" in push)
     }
 }

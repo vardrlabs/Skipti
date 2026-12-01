@@ -28,6 +28,15 @@ final class Account {
     private(set) var uid: String?
     var isSignedIn: Bool { uid != nil }
     private var listener: AuthStateDidChangeListenerHandle?
+    /// D-264 fix wave (I1): this phone's own `signOut` is running (its push stop is its own, never the listener's).
+    @ObservationIgnored private var signingOut = false
+
+    /// D-264 fix wave (I1, Android's `Approval.sessionEnded`): the auth listener heard a session end that this phone's
+    /// own `signOut` did not end (a revoked, disabled or deleted account): it was signed in, now nobody is, and no
+    /// `signOut` is running. Push then stops as a sign-out stops it (FCM's token deleted, auto-init off).
+    nonisolated static func endedElsewhere(was: String?, now: String?, signingOut: Bool) -> Bool {
+        was != nil && now == nil && !signingOut
+    }
 
     /// D-235 round 5 (decision 116): no Firebase call until Firebase is configured (`FirebaseGate`); before that
     /// there is no account. The gate attaches the account right after it configures.
@@ -46,6 +55,7 @@ final class Account {
         // revoked session) reaches every screen.
         listener = auth.addStateDidChangeListener { [weak self] _, user in
             MainActor.assumeIsolated {
+                let was = self?.uid
                 self?.uid = user?.uid
                 // Decision 117: a session ended anywhere (here, another phone, a revoked or deleted account) means the
                 // next launch makes no Firebase call.
@@ -53,6 +63,11 @@ final class Account {
                     Account.setSignedInMark(.defaultStore(), false)
                     // D-254: the session ended: the approval listener stops and the vault forgets the state.
                     Approval.shared.signedOut()
+                    // D-264 fix wave (I1): ended elsewhere, push stops too (a token obtained while waiting deleted,
+                    // APNs unregistered, FCM's auto-init off), as `signOut` stops it.
+                    if Account.endedElsewhere(was: was, now: user?.uid, signingOut: self?.signingOut ?? false) {
+                        CloudSync.shared.accountSignedOut()
+                    }
                 }
             }
         }
@@ -149,7 +164,9 @@ final class Account {
 
     func signOut() {
         // D-235 round 5: never configured means never signed in on this launch: nothing to sign out of.
+        signingOut = true
         try? FirebaseGate.auth?.signOut()
+        signingOut = false
         // Decision 117: the next launch makes no Firebase call.
         Self.setSignedInMark(.defaultStore(), false)
         // D-244 (M5): a later sign-in catches up with the account again.

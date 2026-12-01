@@ -36,6 +36,15 @@ allow = [
   # crates left the graph with the relay (D-192) and its crypto (D-200). A crate
   # that brings either back must justify its licence again.
 ]
+exceptions = [
+  # D-264 (advisories, decision 354): sqlcipher-src carries the SQLCipher amalgamation that
+  # libsqlite3-sys 0.40 builds the vault from (RUSTSEC-2026-0459's fix). Its expression is
+  # "MIT AND BSD-3-Clause AND blessing AND WTFPL": MIT for the crate, BSD-3-Clause for SQLCipher,
+  # blessing for SQLite's public-domain dedication, WTFPL for libtomcrypt (shipped in the crate,
+  # never compiled into SKIPTI: our build compiles only sqlcipher.c with CommonCrypto or OpenSSL).
+  # blessing and WTFPL are admitted for this one crate only, never globally.
+  { crate = "sqlcipher-src", allow = ["blessing", "WTFPL"] },
+]
 
 [bans]
 multiple-versions = "warn"

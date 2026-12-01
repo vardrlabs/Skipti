@@ -146,12 +146,22 @@ Notification text ("Emma added Dinner · $120.00 in Miami trip") passes
 through Apple's or Google's push service. When you sign in, an approval
 request holds the name you show others, your sign-in email if Apple or
 Google gave one, and your phone type; it is deleted with your account, and
-a denied request keeps neither the name nor the email. When a group is
-deleted, a marker keeps the group's id, who deleted it and the accounts
-that were in it, so that every phone can tell the group ended; it holds no
-expense. The operator keeps audit logs of its own reads and writes of the
-database (switched on with 0.5.1), so that "the operator could technically
-read" is at least visible after the fact.
+a denied request keeps neither the name nor the email. While a request
+waits, the cloud also keeps the phone's push address in a document no app
+can read: it is used for one "You're approved" notification and deleted when
+the request is decided or with the account (a phone that signs out or turns
+sync off while it waits leaves an address that no longer works until then).
+An Android phone also reports whether it runs in Google's Firebase Test Lab.
+That is the phone's own word, and all it does is keep the account out of the
+operator's email alert; the account is still listed for a decision. A phone
+could give another phone's push token as its address, which is the same
+trust the cloud gives the tokens in phone entries, and the notification says
+only that an account is ready. When a group is deleted, a marker keeps the
+group's id, who deleted it and the accounts that were in it, so that every
+phone can tell the group ended; it holds no expense. The operator keeps
+audit logs of its own reads and writes of the database (switched on with
+0.5.1), so that "the operator could technically read" is at least visible
+after the fact.
 
 ## Explicitly out of scope
 

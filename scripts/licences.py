@@ -17,7 +17,8 @@ Where the list comes from (nothing is typed in by hand except where noted):
   otherwise conservative: a crate only the bindings generator uses is
   listed although the linker drops its code.
 - C code compiled into the core: SQLCipher and the SQLite it is built on
-  (libsqlite3-sys's bundled sources), and OpenSSL on Android (openssl-src,
+  (the amalgamation in sqlcipher-src, a build dependency of libsqlite3-sys
+  since 0.39; D-264), and OpenSSL on Android (openssl-src,
   vendored by D-91). Their licence text is read from those sources.
 - Android: Gradle's resolved release runtime classpath per flavour
   (`:app:dependencies`, offline), licences read from each module's POM.
@@ -354,14 +355,19 @@ def crate_dir_named(packages, name):
 def c_components(texts, apache_key, per_shell, packages):
     """C libraries compiled into the core."""
     comps = []
-    sys_dir, _ = crate_dir_named(packages, "libsqlite3-sys")
-    amalgamation = read(os.path.join(sys_dir, "sqlcipher", "sqlite3.c"))
+    # D-264: libsqlite3-sys 0.40 no longer carries SQLCipher; its build script compiles the
+    # amalgamation in sqlcipher-src (a build dependency, so it is not a shipped crate itself).
+    # Only sqlcipher.c is compiled; the crate's libtomcrypt sources are not, and are not listed.
+    src_dir_sc, _ = crate_dir_named(packages, "sqlcipher-src")
+    amalgamation = read(os.path.join(src_dir_sc, "sqlcipher", "sqlcipher.c"))
     m = re.search(r"#define CIPHER_VERSION_NUMBER (\d+\.\d+\.\d+)", amalgamation)
     s = re.search(r"from SQLite\s*\n\*\* version (\d+\.\d+\.\d+)", amalgamation)
     if not m or not s:
-        die("could not read the SQLCipher / SQLite versions from libsqlite3-sys")
-    sqlcipher_text = read(os.path.join(sys_dir, "sqlcipher", "LICENSE"))
-    if MARKERS["BSD-3-Clause"] not in sqlcipher_text or "Zetetic" not in sqlcipher_text:
+        die("could not read the SQLCipher / SQLite versions from sqlcipher-src")
+    sqlcipher_text = read(os.path.join(src_dir_sc, "sqlcipher", "LICENSE-sqlcipher"))
+    # D-264: SQLCipher 4.20's file reads "Copyright (c) 2025, ZETETIC LLC" (was "2008-2020 Zetetic
+    # LLC"); the BSD-3-Clause wording is unchanged (reviewed), so the owner is matched in any case.
+    if MARKERS["BSD-3-Clause"] not in sqlcipher_text or "ZETETIC LLC" not in sqlcipher_text.upper():
         die("SQLCipher's licence file changed; review it")
     all_shells = ["ios"] + FLAVOURS
     comps.append({
@@ -371,7 +377,7 @@ def c_components(texts, apache_key, per_shell, packages):
         "licence": "BSD-3-Clause",
         "shells": all_shells,
         "notice": "The encrypted database your ledger is stored in. Built from the "
-                  "sources bundled in libsqlite3-sys.",
+                  "sources bundled in sqlcipher-src.",
         "texts": [texts.add(sqlcipher_text)],
     })
     comps.append({

@@ -55,12 +55,15 @@ Third-party material incorporated or referenced
     Reserved Font Name "Plex". The apps ship IBM's files unmodified
     (release `@ibm/plex-mono@2.5.0`, D-148): the OFL does not let a
     trimmed copy keep a reserved name. The `web/fonts/` Plex subsets still
-    do, and must be replaced before the web build ships.
+    do, and must be replaced before the web build ships. The operator's
+    approvals page serves the same unmodified Regular and Medium files from
+    `firebase/admin/fonts/` (D-264).
   - IBM Plex Sans, Regular, Medium, SemiBold and Bold: "Copyright 2018 IBM
     Corp." with Reserved Font Name "Plex". The apps ship IBM's files
     unmodified (release `@ibm/plex-sans@1.1.0`, Version 3.005, D-215): the
     OFL does not let a trimmed copy keep a reserved name. The body face of
-    both apps.
+    both apps. The operator's approvals page serves the same unmodified
+    Regular, Medium and SemiBold files from `firebase/admin/fonts/` (D-264).
   - Vardr Runes, Carved Regular: "Copyright 2026 Vardr Labs LLC" with
     Reserved Font Name "Vardr". Vardr Labs' own font (release v1.000 of
     the private vardrlabs/fonts repository, D-215), shipped unmodified under
@@ -71,9 +74,9 @@ Third-party material incorporated or referenced
     declares no Reserved Font Name. Norse's display and section labels.
 
 - C libraries compiled into the Rust core (added D-146):
-  - SQLCipher (BSD-3-Clause), "Copyright (c) 2008-2020 Zetetic LLC", built
-    from the sources bundled in the `libsqlite3-sys` crate; the vault every
-    ledger is stored in. Its licence requires this notice to travel with
+  - SQLCipher (BSD-3-Clause), "Copyright (c) 2025, ZETETIC LLC", built
+    from the sources bundled in the `sqlcipher-src` crate, which
+    `libsqlite3-sys` compiles (D-264); the vault every ledger is stored in. Its licence requires this notice to travel with
     binary builds, which the apps' Licences page does. SQLite, which it is
     built on, is in the public domain.
   - OpenSSL 3 (Apache-2.0), "Copyright 1995-2025 The OpenSSL Project

@@ -1941,7 +1941,7 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   lock timeout wait in memory until the unlock; turning the lock on or off re-protects the key; existing installs
   migrate once; tests on real devices; Fable reviews it.
 
-### 0.5.2's opening pop-up, 339 to 346: your answers (2026-12-01, session 15)
+### Session 15 (2026-12-01), 339 to 356: the opening pop-up (339 to 346), the mock-ups and D-264's calls
 
 - **339 (yours):** the admin side tells you of a waiting sign-up by a Cloud Monitoring log-based alert, emailed:
   requestApproval logs one structured line with no name or email, the alert matches it; no new code dependency, no
@@ -1964,6 +1964,73 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
 - **346 (yours; CONTRIBUTING rule 4):** the Functions Framework major upgrade and the firebase-tools bump are made this
   session, each in its own unit with the written justification, read before build and npm audit clean; nothing
   deployed without your yes.
+- **347 (yours, pop-up):** the admin page mock-up v1 is approved as drawn (private Artifact 8VKfhjUWSGsLaCGYBNWL2D,
+  `.drafts/052/admin/mockup-v1.html`): Aurora palette, IBM Plex served from the admin site itself (`font-src 'self'`),
+  summary chips, waiting cards with Approve first, test robots apart with a confirmed Deny all, decided accounts as two
+  tabs with a search. Built in D-264.
+- **348 (D-264, mine):** the robot flag is the Android app's Test Lab self-report alone; 340's "the server's own view
+  of the caller" is dropped. Why: Google's network ranges and the device model in a user agent are not documented as
+  stable, and a wrong server guess would hide a real person from the alert; a false self-report only hides the
+  caller itself, which is still listed for you. Risk if wrong: robots from a build without the flag (0.5.1 and older)
+  still alert you. Overturn: add a server signal later. Status: in D-264.
+- **349 (yours, pop-up):** the Groups mock-up v1 is approved as drawn (private Artifact 1LFPjSqzrqGEmSz4QtFdjY,
+  `.drafts/052/groups/mockup-v1.html`): pins on top in pin order; sorts Custom, Newest first, Oldest first, Amount
+  outstanding (grouped by currency, settled last), Recent activity; press and hold to drag or for Pin, Move up, Move
+  down, Move to top; a drag switches to Custom; Home's ledgers follow the same order. Built in D-265.
+- **350 (D-264, mine; CONTRIBUTING rule 4):** the Cloud Functions' lock moves `cross-spawn` 7.0.6 to 7.1.2 (within
+  `foreground-child`'s `^7.0.0`; reached through firebase-admin, google-gax, rimraf, glob), because GHSA-ghv9-86vm-4v8m
+  (critical, `cmd.exe` argument escaping on Windows) turned the gate's npm audit leg red on main. Production runs on
+  Linux, so it was never exploitable there; the leg is still the rule. Read before install (`.drafts/052/u1/cross-spawn-read/`):
+  the 7.0.6 to 7.1.2 tarball diff is the Windows escaping rewrite, a README section and a file-descriptor fix, with the
+  same three dependencies, no install script and no network code. Its three releases came within nine hours on
+  2026-11-28/29, which is why the diff was read rather than trusted. npm 11.20 now holds back two postinstall scripts
+  until approved (protobufjs's version check, `@firebase/util`'s defaults file); they stay unapproved, and the emulator
+  suite passes 349/349 without them. Risk if wrong: a behaviour change in a Windows-only path we never run. Overturn:
+  pin back. Status: in D-264.
+- **351 (D-264, mine):** a phone waiting for approval fetches its push token (to hear 342's "You're approved") only
+  while sync is on, and never registers it as a device or asks for notification permission (336's step does that).
+  Why: push belongs to sync on both phones, and turning sync off deletes the token at FCM; a waiting account that
+  turned sync off has said it wants nothing from the cloud. Risk if wrong: such an account learns of its approval only
+  by opening the app. Overturn: drop the sync check in `startWaitingPush` on each shell. Status: in D-264.
+- **352 (D-264, mine; the whole-branch review's I1):** an Android account ended from elsewhere (Sign out everywhere
+  or a deletion from another phone, or a purge) now stops push in the same step that forgets the account, as a sign-out
+  on the phone always did; the twin path on iOS is checked and fixed the same way if needed. Why: Android configures
+  Firebase at every launch, and the FCM auto-init that D-264's waiting push (and the approved path before it) turns on
+  is persisted, so the next no-account launches would let FCM fetch a token from Google, which guarantee 6 forbids
+  ("Without an account, the app contacts none of them"). D-264 made it reachable for a waiting account, whose only
+  "ended elsewhere" signal is the missing account. Risk if wrong: none known. Status: in D-264's fix wave.
+- **342's exceptions (recorded, not changed):** the token is deleted at every decision, except: an account the
+  deploy-day `migrate` approves keeps its token until the purge (only pre-gate profiles, expected 0 in production); a
+  Deny-all whose token-delete batch fails after the denials commit leaves those robots' tokens until the purge; and a
+  phone that signs out or turns sync off while waiting leaves a dead address until the decision or the purge. All
+  three are inert addresses in a collection no app can read. The approved push also needs the phone's notification
+  permission (decision 336's step, a later unit); without it the approval shows at the next open.
+- **353 (yours, pop-up):** the approval mock-up v1 is approved as drawn (private Artifact VNA482P3qcKQgHyMkrXYiC,
+  `.drafts/052/approval/mockup-v1.html`): a one-time "Turn on notifications?" step right after sign-in or sign-up
+  (after the username step, before "You're signed in"; skipped when the phone already decided or needs no
+  permission), replacing D-196's ask after an invite or a join; "Ask for approval" (secondary button) in the waiting
+  Sync card and on the invite and join pages, opening the phone's mail app with decision 341's email; no-mail-app
+  fallback "No email app is set up on this phone. Write to skipti@vardrlabs.com and give your account ending XXXXXX.";
+  the privacy page gains one line. Built in D-266.
+- **354 (yours, pop-up, 2026-12-01):** the gate's new advisories are fixed by upgrading before anything merges, with
+  no ignore: rusqlite 0.40 to 0.43 (libsqlite3-sys 0.40, SQLCipher 4.21 / SQLite 3.54.1 from the new crate
+  `sqlcipher-src`; RUSTSEC-2026-0459, CVE-2026-119375), and (mine, applying "no ignore" to the others) ed25519-dalek
+  to a release on curve25519-dalek >= 5.1 (RUSTSEC-2026-0620, unreachable on stable but upgraded) and websocket-driver
+  relocked within range (npm, critical). Read before build, a fixture vault from the old build opened by the new one,
+  an upgrade over the old build on both phones. In D-264 as part 5.
+- **355 (D-264, mine):** the first D-264 gate's `make android-test` and licence legs failed on Gradle dependency
+  verification: the build classpath resolved five BOM/POM files the verification file never listed. My first reading
+  was a transient resolution (a re-resolution minutes later passed), and I chose not to add checksums on one sighting.
+  (Corrected D-264, the same day: that reading was wrong. The advisories' implementer showed the plugin classpath
+  (AGP, Kotlin, google-services: UTP, gRPC, Netty, protobuf, BOMs) had NEVER been pinned since decision 115 wrote the
+  file; Gradle had reused a classpath cached before then, and once it resolved it again every build refused it; main
+  at 58bb95dd fails the same way. My "pass" was a `--dry-run`, which did not resolve that configuration. See 356.)
+- **356 (D-264, mine):** the build's plugin classpath is checksum-pinned: `android/gradle/verification-metadata.xml`
+  gains 134 components, 244 artifacts, additions only (CLAUDE.md 7's writer command), each artifact's SHA-256 matching
+  the cached file and its SHA-1 matching the repository's own published `.sha1` (55 Google Maven, 189 Central, 0
+  mismatches). Why: it closes a gap decision 115 left open; without it no Android build of this tree can pass. Risk
+  if wrong: it trusts what the two repositories served on 2026-12-01. Overturn: revert 714e7318 and pin again from a
+  second network. Status: in D-264.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 

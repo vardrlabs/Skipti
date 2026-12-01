@@ -369,6 +369,34 @@ final class ApprovalTests: XCTestCase {
                          "Approval.shared.signedOut()"])
     }
 
+    /// D-264 fix wave (I1, Android's `a_session_ended_elsewhere_stops_push_as_a_sign_out_does`): a session that ended
+    /// elsewhere (the auth listener hears nobody, with no sign-out running on this phone) stops push as a sign-out does:
+    /// a token obtained while waiting is deleted, APNs unregistered and FCM's auto-init turned off. This phone's own
+    /// sign-out stops push itself (never twice), and a launch that finds nobody signed in stops nothing.
+    func testASessionEndedElsewhereStopsPushAsASignOutDoes() throws {
+        XCTAssertTrue(Account.endedElsewhere(was: "u", now: nil, signingOut: false))
+        XCTAssertFalse(Account.endedElsewhere(was: "u", now: nil, signingOut: true), "this phone's own sign-out")
+        XCTAssertFalse(Account.endedElsewhere(was: nil, now: nil, signingOut: false), "nobody was signed in")
+        XCTAssertFalse(Account.endedElsewhere(was: "u", now: "u", signingOut: false), "still signed in")
+        XCTAssertFalse(Account.endedElsewhere(was: nil, now: "u", signingOut: false), "a sign-in")
+        XCTAssertFalse(Account.endedElsewhere(was: "u", now: "v", signingOut: false), "another session, not none")
+        let account = try appSource("Account.swift")
+        let attach = try slice(account, from: "    func attachToFirebase() {", to: "\n    }\n")
+        inOrder(attach, ["let was = self?.uid", "self?.uid = user?.uid", "if user == nil {", "Approval.shared.signedOut()",
+                         "if Account.endedElsewhere(was: was, now: user?.uid, signingOut: self?.signingOut ?? false) {",
+                         "CloudSync.shared.accountSignedOut()"])
+        let signOut = try slice(account, from: "    func signOut() {", to: "\n    }\n")
+        inOrder(signOut, ["signingOut = true", "try? FirebaseGate.auth?.signOut()", "signingOut = false",
+                          "CloudSync.shared.accountSignedOut()"])
+        let sync = try appSource("CloudSync.swift")
+        XCTAssertTrue(try slice(sync, from: "    func accountSignedOut() {", to: "\n    }\n")
+            .contains("Task { await Push.shared.stop(inCloud: false) }"))
+        let push = try appSource("Push.swift")
+        inOrder(try slice(push, from: "    func stop(inCloud: Bool, store: LedgerStore = .defaultStore()) async {", to: "\n    }\n"),
+                ["wasRunning: running || waiting", "if plan.deleteAtFcm { Self.unregisterRemote() }",
+                 "Messaging.messaging().isAutoInitEnabled = false", "if plan.deleteAtFcm { await deleteAtFcm(store) }"])
+    }
+
     /// The sign-in asks for approval after the owner is kept and before the cloud starts.
     func testTheSignInAsksBeforeTheCloudStarts() throws {
         let account = try appSource("Account.swift")
@@ -378,7 +406,8 @@ final class ApprovalTests: XCTestCase {
         let approval = try appSource("Approval.swift")
         // D-254 look fix (item 3): `ask` gained `fresh` (a saved name never joins an ask in flight).
         let ask = try slice(approval, from: "    func ask(uid: String, store: LedgerStore = .defaultStore(), fresh: Bool = false) async -> ApprovalState {", to: "\n    }\n")
-        inOrder(ask, ["[\"platform\": \"ios\"]", "CloudProfile.cloudName((try? store.loadSelf())?.name)",
+        inOrder(ask, ["Self.payload(name: CloudProfile.cloudName((try? store.loadSelf())?.name)",
+                      "pushToken: Approval.knownPushToken())",
                       "CloudFunctions.call(\"requestApproval\", data)",
                       "let answer = ApprovalState.server(result[\"state\"] as? String)", "shared.heard(answer, uid: uid, store: store)",
                       "return answer"])
@@ -881,5 +910,142 @@ final class ApprovalTests: XCTestCase {
             }
         }
         XCTAssertEqual(calls, 5, "the four Account proofs and the group-end proof")
+    }
+
+    // MARK: - D-264: the push token and the approved push
+
+    /// D-264 (the twin of Android's `the_ask_sends_the_push_token_and_the_robot_flag`): requestApproval's data, written
+    /// out by hand. The push token only when this phone already has one (blank is none); iOS never sends `testLab`.
+    func testTheAskSendsThePushTokenWhenThePhoneHasOne() throws {
+        func same(_ got: [String: Any], _ want: [String: Any], file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(got as NSDictionary, want as NSDictionary, file: file, line: line)
+        }
+        same(Approval.payload(name: nil, pushToken: nil), ["platform": "ios"])
+        same(Approval.payload(name: "Asha", pushToken: nil), ["platform": "ios", "name": "Asha"])
+        same(Approval.payload(name: "Asha", pushToken: "fcm-token-1"),
+             ["platform": "ios", "name": "Asha", "pushToken": "fcm-token-1"])
+        for none in ["", "   "] { same(Approval.payload(name: nil, pushToken: none), ["platform": "ios"]) }
+        same(Approval.payload(name: nil, pushToken: "fcm-token-1"), ["platform": "ios", "pushToken": "fcm-token-1"])
+        for token in [nil, "fcm-token-1"] {
+            XCTAssertNil(Approval.payload(name: "Asha", pushToken: token)["testLab"], "iOS never sends the robot flag")
+        }
+        let approval = try appSource("Approval.swift")
+        let ask = try slice(approval, from: "    func ask(uid: String, store: LedgerStore = .defaultStore(), fresh: Bool = false) async -> ApprovalState {", to: "\n    }\n")
+        inOrder(ask, ["let data = Self.payload(name: CloudProfile.cloudName((try? store.loadSelf())?.name),",
+                      "pushToken: Approval.knownPushToken())", "CloudFunctions.call(\"requestApproval\", data)"])
+        XCTAssertFalse(approval.contains("\"testLab\""), "no robot flag anywhere on iOS")
+        XCTAssertTrue(approval.contains("static var knownPushToken: @MainActor () -> String? = { Push.shared.knownToken }"))
+        // Never waited for: the token is what Push already holds, never FCM's fetch.
+        XCTAssertTrue(try appSource("Push.swift").contains("    var knownToken: String? { token ?? waitingToken }\n"))
+    }
+
+    /// D-264 (the twin of Android's `the_approved_push_needs_no_group_and_routes_nowhere`): "You're approved" carries
+    /// only its kind. It opens no expense, group, invitation or phone (a tap opens the main screen), shows in front like
+    /// any push, and arriving in front re-reads the approval. An unknown kind with no group id routes nowhere and reads
+    /// nothing; nothing crashes.
+    func testTheApprovedPushNeedsNoGroupAndRoutesNowhere() throws {
+        let approved: [AnyHashable: Any] = ["kind": "approved"]
+        XCTAssertTrue(PushRoute.isApproved(approved))
+        XCTAssertNil(PushRoute.target(approved))
+        XCTAssertNil(PushRoute.groupID(approved))
+        XCTAssertFalse(PushRoute.isGroup(approved))
+        XCTAssertFalse(PushRoute.isInvite(approved))
+        XCTAssertFalse(PushRoute.isDevice(approved))
+        XCTAssertNil(PushRoute.groupID(["kind": "approved", "groupId": String(repeating: "0", count: 32)]),
+                     "a group id beside it opens no group")
+        let others: [[AnyHashable: Any]] = [["kind": "mystery"], [:], ["kind": "Approved"], ["kind": "record"],
+                                            ["kind": "group"], ["kind": 1]]
+        for other in others {
+            XCTAssertFalse(PushRoute.isApproved(other))
+            XCTAssertNil(PushRoute.target(other))
+            XCTAssertNil(PushRoute.groupID(other))
+            XCTAssertFalse(PushRoute.isInvite(other) || PushRoute.isDevice(other))
+        }
+        let push = try appSource("Push.swift")
+        let present = try slice(push, from: "        _ center: UNUserNotificationCenter, willPresent notification: UNNotification", to: "\n    }\n")
+        inOrder(present, ["if PushRoute.isApproved(notification.request.content.userInfo) {",
+                          "await MainActor.run { Approval.shared.approvedPushArrived() }",
+                          "return [.banner, .list, .sound]"])
+    }
+
+    /// D-264 (Android's `an_approved_push_reads_the_approval_for_the_owner_only` runs it; the test host starts no cloud
+    /// work, so here it is read from the source): an approved push arriving in front reads the server's word once for
+    /// the vault's owner while not approved (the front's bounded read, never a write), and acts on it.
+    func testAnApprovedPushReadsTheApprovalForTheOwnerOnly() throws {
+        let arrived = try slice(try appSource("Approval.swift"), from: "    func approvedPushArrived(store: LedgerStore = .defaultStore()) {", to: "\n    }\n")
+        inOrder(arrived, ["guard LaunchWork.startsCloud(), FirebaseGate.isConfigured,",
+                          "let uid = InstallSession.owned(uid: Account.shared.uid, owner: Account.storedOwner(store)) else { return }",
+                          "let current = Self.cached(store, uid: uid)",
+                          "await Self.frontRecheck(state: current, read: { await Approval.serverRead(uid) })",
+                          "Approval.shared.heard(heard, uid: uid, store: store)"])
+        XCTAssertNil(InstallSession.owned(uid: "uid-someone-else", owner: uid))
+        XCTAssertNil(InstallSession.owned(uid: nil, owner: uid))
+        XCTAssertEqual(InstallSession.owned(uid: uid, owner: uid), uid)
+    }
+
+    // MARK: - D-264 task 3b: a waiting phone obtains a token
+
+    /// D-264 task 3b (the twin of Android's `a_waiting_account_wants_a_token_and_asks_once_per_token`): waiting or not
+    /// heard yet wants a token; approved and denied do not. A token asks again only when it is new, not blank, and wanted.
+    func testAWaitingAccountWantsATokenAndAsksOncePerToken() {
+        XCTAssertTrue(Approval.tokenWanted(.pending))
+        XCTAssertTrue(Approval.tokenWanted(.unknown))
+        XCTAssertFalse(Approval.tokenWanted(.approved))
+        XCTAssertFalse(Approval.tokenWanted(.denied))
+        XCTAssertTrue(Approval.tokenAsks(.pending, token: "t1", sent: nil))
+        XCTAssertTrue(Approval.tokenAsks(.pending, token: "t2", sent: "t1"), "a new value")
+        XCTAssertTrue(Approval.tokenAsks(.unknown, token: "t1", sent: nil))
+        XCTAssertFalse(Approval.tokenAsks(.pending, token: "t1", sent: "t1"), "unchanged")
+        XCTAssertFalse(Approval.tokenAsks(.pending, token: "  ", sent: nil), "blank")
+        XCTAssertFalse(Approval.tokenAsks(.approved, token: "t1", sent: nil), "approved")
+        XCTAssertFalse(Approval.tokenAsks(.denied, token: "t1", sent: nil), "denied")
+    }
+
+    /// D-264 task 3b (Android's `a_token_that_arrives_while_waiting_asks_once` runs it; the test host has no account and
+    /// its ask would reach the network, so here it is read from the source): a token that arrives while the owner waits
+    /// asks once, fresh, carrying it; an ask that carried a token marks it sent; sign-out forgets it.
+    func testATokenThatArrivesWhileWaitingAsksOnce() throws {
+        let approval = try appSource("Approval.swift")
+        let arrived = try slice(approval, from: "    func tokenArrived(_ token: String, store: LedgerStore = .defaultStore()) {", to: "\n    }\n")
+        inOrder(arrived, ["guard let uid = InstallSession.owned(uid: Account.shared.uid, owner: Account.storedOwner(store)),",
+                          "Self.tokenAsks(Self.cached(store, uid: uid), token: token, sent: tokenSent) else { return }",
+                          "tokenSent = token", "await Approval.shared.ask(uid: uid, store: store, fresh: true)"])
+        let ask = try slice(approval, from: "    func ask(uid: String, store: LedgerStore = .defaultStore(), fresh: Bool = false) async -> ApprovalState {", to: "\n    }\n")
+        inOrder(ask, ["pushToken: Approval.knownPushToken())",
+                      "if let carried = data[\"pushToken\"] as? String { Approval.shared.tokenSent = carried }",
+                      "CloudFunctions.call(\"requestApproval\", data)"])
+        XCTAssertTrue(try slice(approval, from: "    func signedOut(store: LedgerStore = .defaultStore()) {", to: "\n    }\n").contains("tokenSent = nil"))
+    }
+
+    /// D-264 task 3b (the twin of Android's `a_waiting_phone_never_registers_its_token`): the front starts the waiting
+    /// only for the vault's owner while a token is wanted (no account or no configure: the front returns first); the
+    /// waiting registers with APNs and hands FCM's token to the approval ask, never to a device document; approval's
+    /// start ends it and keeps the token; sign-out deletes it at FCM like any other.
+    func testAWaitingPhoneNeverRegistersItsToken() throws {
+        let approval = try appSource("Approval.swift")
+        let front = try slice(approval, from: "    func front(uid: String?, store: LedgerStore = .defaultStore()) {", to: "\n    }\n")
+        inOrder(front, ["guard LaunchWork.startsCloud(), FirebaseGate.isConfigured,",
+                        "let uid = InstallSession.owned(uid: uid, owner: Account.storedOwner(store)) else { return }",
+                        "listen(uid: uid, store: store)", "if Self.tokenWanted(state) { Self.startWaitingPush(store) }"])
+        XCTAssertTrue(approval.contains("        if CloudSync.syncEnabled(store) { Push.shared.startWaiting() }\n"))
+        let push = try appSource("Push.swift")
+        let waiting = try slice(push, from: "    func startWaiting() {", to: "\n    }\n")
+        inOrder(waiting, ["guard !Cloud.emulator, FirebaseGate.isConfigured, !running, !waiting else { return }", "waiting = true",
+                          "Messaging.messaging().delegate = self", "UIApplication.shared.registerForRemoteNotifications()"])
+        for never in ["saveToken", "device(", "updateData", "requestAuthorization", "running = true"] {
+            XCTAssertFalse(waiting.contains(never), "the waiting never \(never)")
+        }
+        let received = try slice(push, from: "    nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {", to: "\n    }\n")
+        let branch = try slice(received, from: "if !self.running, self.waiting {", to: "\n            }\n")
+        inOrder(branch, ["self.waitingToken = fcmToken", "Push.tokenWhileWaiting(fcmToken)", "return"])
+        XCTAssertFalse(branch.contains("saveToken"), "never saved while waiting")
+        inOrder(received, ["if !self.running, self.waiting {", "guard self.running else { return }", "self.saveToken()"])
+        XCTAssertTrue(push.contains("static var tokenWhileWaiting: @MainActor (String) -> Void = { Approval.shared.tokenArrived($0) }"))
+        XCTAssertTrue(try slice(push, from: "    func apnsToken(_ token: Data) {", to: "\n    }\n").contains("guard running || waiting else { return }"))
+        inOrder(try slice(push, from: "    func start() {", to: "\n    }\n"),
+                ["running = true", "waiting = false", "if let held = waitingToken { token = held; savedFor = nil }", "waitingToken = nil",
+                 "UIApplication.shared.registerForRemoteNotifications()", "saveToken()"])
+        inOrder(try slice(push, from: "    func stop(inCloud: Bool, store: LedgerStore = .defaultStore()) async {", to: "\n    }\n"),
+                ["wasRunning: running || waiting", "waiting = false", "waitingToken = nil", "if plan.deleteAtFcm { await deleteAtFcm(store) }"])
     }
 }
