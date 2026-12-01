@@ -2,7 +2,8 @@ import Foundation
 import UIKit
 
 /// D-244 (ADR-0043): with an account, a phone's plain preferences follow the account: theme, light or dark, text size,
-/// Less motion, Haptics, the app icon choice and the default currency. Each is a personal `setting` record in the
+/// Less motion, Haptics, the app icon choice and the default currency (and since D-265 the Groups tab's order, pins and
+/// sort). Each is a personal `setting` record in the
 /// account's own log (core's `GroupOpIn.setting`, latest write per key); every phone applies the latest on arrival, at
 /// launch, and at its first sign-in, where the account's values win and this phone fills only what the account lacks.
 /// Without an account nothing is written (GUARANTEES #5); with sync off a record waits on this phone (`push` is gated by
@@ -21,6 +22,9 @@ enum SettingsSync {
         case step
         /// A switch, kept as a Bool, written `true` or `false`.
         case flag
+        /// D-265: a list of group ids (32 lowercase hex each, no separator), kept as a string; empty is a value (nothing
+        /// pinned, no order of your own), never "unset".
+        case ids
     }
 
     /// The settings that follow the account, in this order: the wire key (permanent from D-244; the same word as this
@@ -34,6 +38,9 @@ enum SettingsSync {
         ("appearance.haptics", .flag),
         ("appearance.icon", .word),
         ("money.default-currency", .word),
+        ("groups.order", .ids),
+        ("groups.pins", .ids),
+        ("groups.sort", .word),
     ]
 
     /// Kept per phone, never synced, and ignored if one ever arrives: the app lock's timeout and screen privacy
@@ -66,6 +73,9 @@ enum SettingsSync {
         case MotionSetting.storageKey, HapticsSetting.storageKey: return value == "true" || value == "false"
         case AppIconChoice.storageKey: return AppIconChoice(rawValue: value) != nil
         case DefaultCurrency.storageKey: return DefaultCurrency.all.contains(value)
+        // D-265: core's own rule for these three (an id list's shape and cap, a sort word), asked of core's encoder.
+        case GroupOrderPrefs.orderKey, GroupOrderPrefs.pinsKey, GroupOrderPrefs.sortKey:
+            return (try? ffiEncodeGroupOp(op: .setting(key: key, value: value))) != nil
         default: return false
         }
     }
@@ -76,7 +86,7 @@ enum SettingsSync {
     /// The value this phone holds for `key`, as the wire writes it; nil when nothing is stored (never chosen).
     static func local(_ key: String, defaults: UserDefaults) -> String? {
         switch kind(of: key) {
-        case .word?: return defaults.string(forKey: key)
+        case .word?, .ids?: return defaults.string(forKey: key)
         case .step?: return (defaults.object(forKey: key) as? Int).map(encode)
         case .flag?: return (defaults.object(forKey: key) as? Bool).map(encode)
         case nil: return nil
@@ -87,7 +97,7 @@ enum SettingsSync {
     /// so an arrival shows at once). Never a record. A key outside `synced` writes nothing.
     static func applyFromAccount(_ key: String, _ value: String, defaults: UserDefaults) {
         switch kind(of: key) {
-        case .word?: defaults.set(value, forKey: key)
+        case .word?, .ids?: defaults.set(value, forKey: key)
         case .step?: if let step = Int(value) { defaults.set(step, forKey: key) }
         case .flag?: defaults.set(value == "true", forKey: key)
         case nil: return

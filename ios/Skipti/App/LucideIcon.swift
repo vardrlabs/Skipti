@@ -254,7 +254,7 @@ enum LucideStroke {
     static let plus: CGFloat = 2.8
 }
 
-/// The Lucide drawings SKIPTI ships (NOTICE: twenty-one since D-249). Path data is copied
+/// The Lucide drawings SKIPTI ships (NOTICE: twenty-two since D-265). Path data is copied
 /// VERBATIM from `android/app/src/main/java/com/vardrlabs/skipti/TabIcons.kt`.
 /// If these strings ever differ from Android's, one shell is drawing a
 /// different icon, and the D-128 test pins them.
@@ -292,6 +292,8 @@ enum LucideGlyph: String, CaseIterable {
     case sparkles
     /// D-249 (decision 163): the Spending on Home row's icon tile on Appearance.
     case chartPie = "chart-pie"
+    /// D-265 (decisions 333, 349): a pinned group's card on the Groups tab.
+    case pin
 
     var pathData: [String] {
         switch self {
@@ -408,6 +410,14 @@ enum LucideGlyph: String, CaseIterable {
             return [
                 "M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z",
                 "M21.21 15.89A10 10 0 1 1 8 2.83",
+            ]
+        // D-265: read 2026-12-01 from upstream (lucide-static v1.59.0 icons/pin.svg; v1.85.0 draws the same), its two
+        // paths verbatim, in upstream's order. Not on Lucide's Feather-derived list (Feather has no pin): ISC only
+        // (NOTICE). Android's TabIcons.kt carries the same bytes (ThemeArtTest compares).
+        case .pin:
+            return [
+                "M12 17v5",
+                "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z",
             ]
         }
     }

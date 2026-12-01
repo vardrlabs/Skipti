@@ -41,6 +41,7 @@ IOS_PROOF_SYMBOLS = {
     "GroupsProofScreen": "`--groups-proof` (D-179, GroupsScreen.swift)",
     "GroupsProof": "the groups proof's seed",
     "SettleLook": "`--settle-look`, a look's states on the groups proof (D-247)",
+    "GroupOrderLook": "`--order-look`, five groups for the Groups tab's order look (D-265)",
     "AuthEmulatorProofScreen": "`--auth-emulator-proof` (D-191, Account.swift)",
     "SyncEmulatorProofScreen": "`--sync-emulator-proof` (D-194)",
     "TwoAccountProofScreen": "`--two-account-proof` (D-195)",

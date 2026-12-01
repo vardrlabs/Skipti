@@ -119,19 +119,11 @@ enum HomeOverview {
     static func load(_ store: LedgerStore) throws
         -> (named: [NamedGroupWire], overview: OverviewOut, progress: [String: [SettledProgressOut]]) {
         let named = try store.namedGroups()
-        let removed = try store.removedPeople()
         let expenses = try store.loadExpenses()
         let settlements = try store.loadSettlements().map(\.asInput)
         let redistributions = try store.loadRedistributions()
-        let overview = try ffiOverview(
-            groups: named.map {
-                OverviewGroupIn(groupId: $0.group.id, viewer: $0.selfId, members: $0.members,
-                                removed: removed[$0.group.id] ?? [])
-            },
-            expenses: expenses.map(\.asInput),
-            settlements: settlements,
-            redistributions: redistributions
-        )
+        let overview = try overview(named: named, removed: try store.removedPeople(), expenses: expenses,
+                                    settlements: settlements, redistributions: redistributions)
         var progress: [String: [SettledProgressOut]] = [:]
         let overflowed = Set(overview.groups.filter(\.overflowed).map(\.groupId))
         for n in named where !overflowed.contains(n.group.id) {
@@ -144,6 +136,27 @@ enum HomeOverview {
                 settlementCurrency: n.group.settlementCurrency)
         }
         return (named, overview, progress)
+    }
+
+    /// The one `ffiOverview` call Home makes: the viewer's nets per group.
+    private static func overview(named: [NamedGroupWire], removed: [String: [MemberWire]], expenses: [LedgerStore.ExpenseDTO],
+                                 settlements: [SettlementInput], redistributions: [RedistributionInput]) throws -> OverviewOut {
+        try ffiOverview(
+            groups: named.map {
+                OverviewGroupIn(groupId: $0.group.id, viewer: $0.selfId, members: $0.members,
+                                removed: removed[$0.group.id] ?? [])
+            },
+            expenses: expenses.map(\.asInput),
+            settlements: settlements,
+            redistributions: redistributions
+        )
+    }
+
+    /// D-265: the same overview for the Groups tab's amount sort (its own vault read). Android's twin is
+    /// `HomeOverview.overviewOf(store, named)`.
+    static func overview(_ store: LedgerStore, named: [NamedGroupWire]) throws -> OverviewOut {
+        try overview(named: named, removed: try store.removedPeople(), expenses: try store.loadExpenses(),
+                     settlements: try store.loadSettlements().map(\.asInput), redistributions: try store.loadRedistributions())
     }
 
     /// D-259: one group's settled blocks, or none (no meter) when core says its sums are out of range (`Overflow`);
@@ -211,6 +224,13 @@ struct OverviewScreen: View {
     var onSettle: () -> Void
 
     @State private var groups: [NamedGroupWire] = []
+    /// D-265: core's ordering inputs, read with Home, and the Groups tab's three settings: "Your ledgers" shows the
+    /// Groups tab's order (pins, then the sort), and follows a tap or an arrival at once.
+    @State private var orderInputs: [GroupOrderIn] = []
+    @AppStorage(GroupOrderPrefs.orderKey) private var storedOrder = ""
+    @AppStorage(GroupOrderPrefs.pinsKey) private var storedPins = ""
+    @AppStorage(GroupOrderPrefs.sortKey) private var storedSort = ""
+    @AppStorage(DefaultCurrency.storageKey) private var currencyRaw: String?
     @State private var overview: OverviewOut?
     /// D-223: each group's settled blocks (the cards' meters) and Lately's read, both from `load()`.
     @State private var progress: [String: [SettledProgressOut]] = [:]
@@ -303,7 +323,10 @@ struct OverviewScreen: View {
                         // D-223 (Design 1, L52): "Your ledgers" and the grid; the old per-group scroller went (L55).
                         if !groups.isEmpty {
                             section(LedgerCopy.title)
-                            LedgerGrid(count: groups.count) { i in AnyView(ledgerCard(groups[i])) }
+                            let ledgers = GroupOrdering.ordered(groups, GroupOrdering.layout(
+                                orderInputs, order: storedOrder, pins: storedPins, sort: storedSort,
+                                currency: DefaultCurrency.current(stored: currencyRaw)))
+                            LedgerGrid(count: ledgers.count) { i in AnyView(ledgerCard(ledgers[i])) }
                         }
                         // D-249 (decision 163): Your spending, full width under the ledgers; Spending on Home hides it.
                         if loaded && spendingOnHome {
@@ -420,8 +443,10 @@ struct OverviewScreen: View {
             // with groups (Android's condition): every entry is a group's, and the read reaches `ensureSelf`, which
             // would write the self record on a fresh phone.
             let feed = home.named.isEmpty ? ActivityFeed.Loaded() : try ActivityFeed.load(store, group: nil)
+            let order = try GroupOrdering.read(store, named: home.named, overview: home.overview)
             overview = home.overview
             groups = home.named
+            orderInputs = order
             progress = home.progress
             lately = feed
             nowMs = RelativeWhen.nowMs
