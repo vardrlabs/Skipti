@@ -1941,7 +1941,7 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   lock timeout wait in memory until the unlock; turning the lock on or off re-protects the key; existing installs
   migrate once; tests on real devices; Fable reviews it.
 
-### Session 15 (2026-12-01), 339 to 352: the opening pop-up (339 to 346), the mock-ups and D-264's calls
+### Session 15 (2026-12-01), 339 to 356: the opening pop-up (339 to 346), the mock-ups and D-264's calls
 
 - **339 (yours):** the admin side tells you of a waiting sign-up by a Cloud Monitoring log-based alert, emailed:
   requestApproval logs one structured line with no name or email, the alert matches it; no new code dependency, no
@@ -2005,6 +2005,32 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   phone that signs out or turns sync off while waiting leaves a dead address until the decision or the purge. All
   three are inert addresses in a collection no app can read. The approved push also needs the phone's notification
   permission (decision 336's step, a later unit); without it the approval shows at the next open.
+- **353 (yours, pop-up):** the approval mock-up v1 is approved as drawn (private Artifact VNA482P3qcKQgHyMkrXYiC,
+  `.drafts/052/approval/mockup-v1.html`): a one-time "Turn on notifications?" step right after sign-in or sign-up
+  (after the username step, before "You're signed in"; skipped when the phone already decided or needs no
+  permission), replacing D-196's ask after an invite or a join; "Ask for approval" (secondary button) in the waiting
+  Sync card and on the invite and join pages, opening the phone's mail app with decision 341's email; no-mail-app
+  fallback "No email app is set up on this phone. Write to skipti@vardrlabs.com and give your account ending XXXXXX.";
+  the privacy page gains one line. Built in D-266.
+- **354 (yours, pop-up, 2026-12-01):** the gate's new advisories are fixed by upgrading before anything merges, with
+  no ignore: rusqlite 0.40 to 0.43 (libsqlite3-sys 0.40, SQLCipher 4.21 / SQLite 3.54.1 from the new crate
+  `sqlcipher-src`; RUSTSEC-2026-0459, CVE-2026-119375), and (mine, applying "no ignore" to the others) ed25519-dalek
+  to a release on curve25519-dalek >= 5.1 (RUSTSEC-2026-0620, unreachable on stable but upgraded) and websocket-driver
+  relocked within range (npm, critical). Read before build, a fixture vault from the old build opened by the new one,
+  an upgrade over the old build on both phones. In D-264 as part 5.
+- **355 (D-264, mine):** the first D-264 gate's `make android-test` and licence legs failed on Gradle dependency
+  verification: the build classpath resolved five BOM/POM files the verification file never listed. My first reading
+  was a transient resolution (a re-resolution minutes later passed), and I chose not to add checksums on one sighting.
+  (Corrected D-264, the same day: that reading was wrong. The advisories' implementer showed the plugin classpath
+  (AGP, Kotlin, google-services: UTP, gRPC, Netty, protobuf, BOMs) had NEVER been pinned since decision 115 wrote the
+  file; Gradle had reused a classpath cached before then, and once it resolved it again every build refused it; main
+  at 58bb95dd fails the same way. My "pass" was a `--dry-run`, which did not resolve that configuration. See 356.)
+- **356 (D-264, mine):** the build's plugin classpath is checksum-pinned: `android/gradle/verification-metadata.xml`
+  gains 134 components, 244 artifacts, additions only (CLAUDE.md 7's writer command), each artifact's SHA-256 matching
+  the cached file and its SHA-1 matching the repository's own published `.sha1` (55 Google Maven, 189 Central, 0
+  mismatches). Why: it closes a gap decision 115 left open; without it no Android build of this tree can pass. Risk
+  if wrong: it trusts what the two repositories served on 2026-12-01. Overturn: revert 714e7318 and pin again from a
+  second network. Status: in D-264.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
