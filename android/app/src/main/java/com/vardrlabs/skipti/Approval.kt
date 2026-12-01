@@ -1,5 +1,6 @@
 package com.vardrlabs.skipti
 
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -167,6 +169,13 @@ object Approval {
     /** Tests only; production never reassigns. Look fix 2: `approvals/{uid}` read from the server (a READ, never a
      *  write; unknown with no answer). iOS's `serverRead`. */
     @Volatile var serverRead: suspend (String) -> ApprovalState = { CloudSync.serverApproval(it) }
+    /** Tests only; production never reassigns. D-264: the FCM token this process already holds ([Push.knownToken]),
+     *  never fetched or waited for. iOS's `knownPushToken`. */
+    @Volatile var knownPushToken: () -> String? = { Push.knownToken() }
+    /** Tests only; production never reassigns. D-264: this phone's [TEST_LAB_SETTING] (null when it cannot be read). */
+    @Volatile var testLabSetting: () -> String? = {
+        runCatching { Settings.System.getString(VaultGate.appContextRef.contentResolver, TEST_LAB_SETTING) }.getOrNull()
+    }
 
     // ---- The pure parts ----
 
@@ -175,6 +184,24 @@ object Approval {
     val EXEMPT: Set<String> = setOf(
         "signOutDevice", "signOutEverywhere", "requestDeletion", "cancelDeletion", "requestApproval", "adminApprovals",
     )
+
+    /** D-264: the system setting a Firebase Test Lab phone answers with "true" (Google Play's pre-launch test robots
+     *  run there). */
+    const val TEST_LAB_SETTING = "firebase.test.lab"
+
+    /** D-264: a Test Lab robot is a phone whose [TEST_LAB_SETTING] reads exactly "true"; anything else is a person. */
+    fun isTestLab(setting: String?): Boolean = setting == "true"
+
+    /** D-264 (iOS's `payload(name:pushToken:)`): `requestApproval`'s data. The platform; the name people see, when set;
+     *  `pushToken`, this phone's FCM token when it already has one (so approving can send it one push); and
+     *  `testLab: true` only on a Test Lab robot, the field left out otherwise. */
+    fun payload(name: String?, pushToken: String?, testLab: Boolean): JsonObject {
+        val data = mutableMapOf<String, JsonElement>("platform" to JsonPrimitive("android"))
+        name?.let { data["name"] = JsonPrimitive(it) }
+        pushToken?.takeIf { it.isNotBlank() }?.let { data["pushToken"] = JsonPrimitive(it) }
+        if (testLab) data["testLab"] = JsonPrimitive(true)
+        return JsonObject(data)
+    }
 
     /** The cloud runs only for an approved account. */
     fun allowsCloud(approval: ApprovalState): Boolean = approval == ApprovalState.APPROVED
@@ -347,15 +374,15 @@ object Approval {
     suspend fun answerWithin(ms: Long, uid: String, store: LedgerStore): ApprovalState? =
         withTimeoutOrNull(ms) { asking(uid, store).await() }
 
-    /** `requestApproval({ name?, platform })`: the name people see (the person's own name on this phone, if set) and
-     *  this platform. Its answer is heard like the listener's, and returned; a failure (offline) changes nothing and
-     *  is null. Through [asking], never alone. */
+    /** `requestApproval({ name?, platform, pushToken?, testLab? })` ([payload]): the name people see (the person's own
+     *  name on this phone, if set), this platform, D-264's push token when this process already holds one and the robot
+     *  flag. Its answer is heard like the listener's, and returned; a failure (offline) changes nothing and is null.
+     *  Through [asking], never alone. */
     private suspend fun ask(uid: String, store: LedgerStore): ApprovalState? {
-        val data = mutableMapOf<String, kotlinx.serialization.json.JsonElement>("platform" to JsonPrimitive("android"))
-        withContext(Dispatchers.IO) { CloudProfile.cloudName(runCatching { store.loadSelf()?.name }.getOrNull()) }
-            ?.let { data["name"] = JsonPrimitive(it) }
+        val name = withContext(Dispatchers.IO) { CloudProfile.cloudName(runCatching { store.loadSelf()?.name }.getOrNull()) }
+        val data = payload(name, knownPushToken(), isTestLab(testLabSetting()))
         val result = try {
-            request(JsonObject(data))
+            request(data)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -365,6 +392,19 @@ object Approval {
         answered = uid to answer
         withContext(Dispatchers.Main) { heard(answer, uid, store) }
         return answer
+    }
+
+    /** D-264: an approved push arrived while SKIPTI is in front ([SkiptiMessagingService]; iOS's
+     *  `approvedPushArrived`). For the vault's owner signed in and not approved, the server's word is read once through
+     *  the front's bounded read ([frontRecheck], a read, never a write) and [heard], so the phone opens up at once
+     *  rather than at its next front event. Call it off the main thread (it reads the vault). */
+    fun approvedPushArrived(store: LedgerStore? = defaultStore()) {
+        val s = store ?: return
+        val owned = CloudGate.owned(signedInAs(), runCatching { Account.storedOwner(s) }.getOrNull()) ?: return
+        val now = cached(s, owned)
+        scope.launch {
+            frontRecheck(now) { serverRead(owned) }?.let { withContext(Dispatchers.Main) { heard(it, owned, s) } }
+        }
     }
 
     /** [asking] off the caller's path, for the vault's account (a call the server refused for approval). */

@@ -166,6 +166,10 @@ object PushRoute {
 
     fun isDevice(intent: Intent?): Boolean = intent?.extras?.let { extras -> isDevice { extras.getString(it) } } ?: false
 
+    /** D-264: "You're approved" (adminApprovals) carries only its kind: no group, no expense. It routes nowhere (a tap
+     *  opens the app to its main screen), and arriving in front re-reads the approval ([Approval.approvedPushArrived]). */
+    fun isApproved(data: (String) -> String?): Boolean = data("kind") == "approved"
+
     /** D-210: a group's own push (a removal request, a decision, a role, a
      *  deletion) names its group and nothing else. */
     fun groupId(data: (String) -> String?): String? {
@@ -218,6 +222,10 @@ object Push {
     @Volatile private var running = false
     @Volatile private var token: String? = null
     @Volatile private var savedFor: String? = null
+
+    /** D-264: the FCM token this process already holds, or null; never fetched (requestApproval sends it when there is
+     *  one, [Approval.payload]). */
+    fun knownToken(): String? = token
 
     /** Signed in with sync on (CloudSync): FCM starts and its token is saved
      *  for this phone. The emulator runs (`--emulators`, proofs) never reach
@@ -416,6 +424,8 @@ class SkiptiMessagingService : FirebaseMessagingService() {
             PushRoute.target { message.data[it] }, invite = PushRoute.isInvite { message.data[it] },
             device = PushRoute.isDevice { message.data[it] }, group = PushRoute.groupId { message.data[it] },
         )
+        // D-264: approval arrived while SKIPTI is in front: read it now (the tap, or the next front event, reads it too).
+        if (PushRoute.isApproved { message.data[it] }) Approval.approvedPushArrived(store())
     }
 }
 

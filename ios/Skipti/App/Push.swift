@@ -138,6 +138,10 @@ enum PushRoute {
     /// D-198: a "Was this you?" push (onDeviceCreated).
     static func isDevice(_ info: [AnyHashable: Any]) -> Bool { info["kind"] as? String == "device" }
 
+    /// D-264: "You're approved" (adminApprovals) carries only its kind: no group, no expense. It routes nowhere (a tap
+    /// opens the app to its main screen), and arriving in front re-reads the approval (`Approval.approvedPushArrived`).
+    static func isApproved(_ info: [AnyHashable: Any]) -> Bool { info["kind"] as? String == "approved" }
+
     /// D-210: a group's own push (a removal request, a decision, a role, a
     /// deletion) names its group and nothing else.
     static func groupID(_ info: [AnyHashable: Any]) -> String? {
@@ -188,6 +192,9 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
     private var running = false
     private var token: String?
     private var savedFor: String?
+    /// D-264: the FCM token this process already holds, or nil; never fetched (requestApproval sends it when there is
+    /// one, `Approval.payload`).
+    var knownToken: String? { token }
     /// An owed delete in flight (`settleOwed`).
     private var settling = false
 
@@ -348,11 +355,14 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
 
     // MARK: - UNUserNotificationCenterDelegate
 
-    /// In front, a push still shows (another group, or this one).
+    /// In front, a push still shows (another group, or this one). D-264: an approved push also re-reads the approval.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        if PushRoute.isApproved(notification.request.content.userInfo) {
+            await MainActor.run { Approval.shared.approvedPushArrived() }
+        }
+        return [.banner, .list, .sound]
     }
 
     nonisolated func userNotificationCenter(

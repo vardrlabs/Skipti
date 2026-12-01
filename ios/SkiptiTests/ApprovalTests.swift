@@ -378,7 +378,8 @@ final class ApprovalTests: XCTestCase {
         let approval = try appSource("Approval.swift")
         // D-254 look fix (item 3): `ask` gained `fresh` (a saved name never joins an ask in flight).
         let ask = try slice(approval, from: "    func ask(uid: String, store: LedgerStore = .defaultStore(), fresh: Bool = false) async -> ApprovalState {", to: "\n    }\n")
-        inOrder(ask, ["[\"platform\": \"ios\"]", "CloudProfile.cloudName((try? store.loadSelf())?.name)",
+        inOrder(ask, ["Self.payload(name: CloudProfile.cloudName((try? store.loadSelf())?.name)",
+                      "pushToken: Approval.knownPushToken())",
                       "CloudFunctions.call(\"requestApproval\", data)",
                       "let answer = ApprovalState.server(result[\"state\"] as? String)", "shared.heard(answer, uid: uid, store: store)",
                       "return answer"])
@@ -881,5 +882,76 @@ final class ApprovalTests: XCTestCase {
             }
         }
         XCTAssertEqual(calls, 5, "the four Account proofs and the group-end proof")
+    }
+
+    // MARK: - D-264: the push token and the approved push
+
+    /// D-264 (the twin of Android's `the_ask_sends_the_push_token_and_the_robot_flag`): requestApproval's data, written
+    /// out by hand. The push token only when this phone already has one (blank is none); iOS never sends `testLab`.
+    func testTheAskSendsThePushTokenWhenThePhoneHasOne() throws {
+        func same(_ got: [String: Any], _ want: [String: Any], file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(got as NSDictionary, want as NSDictionary, file: file, line: line)
+        }
+        same(Approval.payload(name: nil, pushToken: nil), ["platform": "ios"])
+        same(Approval.payload(name: "Asha", pushToken: nil), ["platform": "ios", "name": "Asha"])
+        same(Approval.payload(name: "Asha", pushToken: "fcm-token-1"),
+             ["platform": "ios", "name": "Asha", "pushToken": "fcm-token-1"])
+        for none in ["", "   "] { same(Approval.payload(name: nil, pushToken: none), ["platform": "ios"]) }
+        same(Approval.payload(name: nil, pushToken: "fcm-token-1"), ["platform": "ios", "pushToken": "fcm-token-1"])
+        for token in [nil, "fcm-token-1"] {
+            XCTAssertNil(Approval.payload(name: "Asha", pushToken: token)["testLab"], "iOS never sends the robot flag")
+        }
+        let approval = try appSource("Approval.swift")
+        let ask = try slice(approval, from: "    func ask(uid: String, store: LedgerStore = .defaultStore(), fresh: Bool = false) async -> ApprovalState {", to: "\n    }\n")
+        inOrder(ask, ["let data = Self.payload(name: CloudProfile.cloudName((try? store.loadSelf())?.name),",
+                      "pushToken: Approval.knownPushToken())", "CloudFunctions.call(\"requestApproval\", data)"])
+        XCTAssertFalse(approval.contains("\"testLab\""), "no robot flag anywhere on iOS")
+        XCTAssertTrue(approval.contains("static var knownPushToken: @MainActor () -> String? = { Push.shared.knownToken }"))
+        // Never waited for: the token is what Push already holds, never FCM's fetch.
+        XCTAssertTrue(try appSource("Push.swift").contains("    var knownToken: String? { token }\n"))
+    }
+
+    /// D-264 (the twin of Android's `the_approved_push_needs_no_group_and_routes_nowhere`): "You're approved" carries
+    /// only its kind. It opens no expense, group, invitation or phone (a tap opens the main screen), shows in front like
+    /// any push, and arriving in front re-reads the approval. An unknown kind with no group id routes nowhere and reads
+    /// nothing; nothing crashes.
+    func testTheApprovedPushNeedsNoGroupAndRoutesNowhere() throws {
+        let approved: [AnyHashable: Any] = ["kind": "approved"]
+        XCTAssertTrue(PushRoute.isApproved(approved))
+        XCTAssertNil(PushRoute.target(approved))
+        XCTAssertNil(PushRoute.groupID(approved))
+        XCTAssertFalse(PushRoute.isGroup(approved))
+        XCTAssertFalse(PushRoute.isInvite(approved))
+        XCTAssertFalse(PushRoute.isDevice(approved))
+        XCTAssertNil(PushRoute.groupID(["kind": "approved", "groupId": String(repeating: "0", count: 32)]),
+                     "a group id beside it opens no group")
+        let others: [[AnyHashable: Any]] = [["kind": "mystery"], [:], ["kind": "Approved"], ["kind": "record"],
+                                            ["kind": "group"], ["kind": 1]]
+        for other in others {
+            XCTAssertFalse(PushRoute.isApproved(other))
+            XCTAssertNil(PushRoute.target(other))
+            XCTAssertNil(PushRoute.groupID(other))
+            XCTAssertFalse(PushRoute.isInvite(other) || PushRoute.isDevice(other))
+        }
+        let push = try appSource("Push.swift")
+        let present = try slice(push, from: "        _ center: UNUserNotificationCenter, willPresent notification: UNNotification", to: "\n    }\n")
+        inOrder(present, ["if PushRoute.isApproved(notification.request.content.userInfo) {",
+                          "await MainActor.run { Approval.shared.approvedPushArrived() }",
+                          "return [.banner, .list, .sound]"])
+    }
+
+    /// D-264 (Android's `an_approved_push_reads_the_approval_for_the_owner_only` runs it; the test host starts no cloud
+    /// work, so here it is read from the source): an approved push arriving in front reads the server's word once for
+    /// the vault's owner while not approved (the front's bounded read, never a write), and acts on it.
+    func testAnApprovedPushReadsTheApprovalForTheOwnerOnly() throws {
+        let arrived = try slice(try appSource("Approval.swift"), from: "    func approvedPushArrived(store: LedgerStore = .defaultStore()) {", to: "\n    }\n")
+        inOrder(arrived, ["guard LaunchWork.startsCloud(), FirebaseGate.isConfigured,",
+                          "let uid = InstallSession.owned(uid: Account.shared.uid, owner: Account.storedOwner(store)) else { return }",
+                          "let current = Self.cached(store, uid: uid)",
+                          "await Self.frontRecheck(state: current, read: { await Approval.serverRead(uid) })",
+                          "Approval.shared.heard(heard, uid: uid, store: store)"])
+        XCTAssertNil(InstallSession.owned(uid: "uid-someone-else", owner: uid))
+        XCTAssertNil(InstallSession.owned(uid: nil, owner: uid))
+        XCTAssertEqual(InstallSession.owned(uid: uid, owner: uid), uid)
     }
 }

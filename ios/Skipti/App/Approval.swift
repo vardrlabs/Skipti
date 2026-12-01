@@ -152,6 +152,20 @@ final class Approval {
         "signOutDevice", "signOutEverywhere", "requestDeletion", "cancelDeletion", "requestApproval", "adminApprovals",
     ]
 
+    /// D-264 (Android's `Approval.payload`): `requestApproval`'s data. The platform; the name people see, when set; and
+    /// `pushToken`, this phone's FCM token when it already has one (so approving can send it one push). iOS never sends
+    /// `testLab`: Google Play's pre-launch test robots are Android phones.
+    nonisolated static func payload(name: String?, pushToken: String?) -> [String: Any] {
+        var data: [String: Any] = ["platform": "ios"]
+        if let name { data["name"] = name }
+        if let pushToken, !pushToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { data["pushToken"] = pushToken }
+        return data
+    }
+
+    /// D-264: the FCM token this process already holds (`Push.knownToken`), never fetched or waited for; a seam for the
+    /// tests. Android's `knownPushToken`.
+    static var knownPushToken: @MainActor () -> String? = { Push.shared.knownToken }
+
     /// The cloud runs only for an approved account.
     nonisolated static func allowsCloud(_ state: ApprovalState) -> Bool { state == .approved }
 
@@ -305,16 +319,16 @@ final class Approval {
         Task { await Approval.shared.ask(uid: uid, store: store) }
     }
 
-    /// `requestApproval({ name?, platform })`: the name people see (the person's own name on this phone, if set) and
-    /// this platform. Its answer is heard like the listener's, and returned (D-254 fix wave I2: the call gate resolves
-    /// an unknown state with it); a failure (offline) changes nothing and returns unknown. One at a time: a second ask
+    /// `requestApproval({ name?, platform, pushToken? })` (`payload`): the name people see (the person's own name on this
+    /// phone, if set), this platform and D-264's push token when this process already holds one. Its answer is heard
+    /// like the listener's, and returned (D-254 fix wave I2: the call gate resolves an unknown state with it); a failure (offline) changes nothing and returns unknown. One at a time: a second ask
     /// while one runs gets its answer.
     /// `fresh` (D-254 look fix, item 3): never join an ask in flight (it may carry an old name); wait for it, then ask.
     @discardableResult
     func ask(uid: String, store: LedgerStore = .defaultStore(), fresh: Bool = false) async -> ApprovalState {
         await asks.run(uid, fresh: fresh) {
-            var data: [String: Any] = ["platform": "ios"]
-            if let name = CloudProfile.cloudName((try? store.loadSelf())?.name) { data["name"] = name }
+            let data = Self.payload(name: CloudProfile.cloudName((try? store.loadSelf())?.name),
+                                    pushToken: Approval.knownPushToken())
             guard let result = try? await CloudFunctions.call("requestApproval", data) else { return .unknown }
             let answer = ApprovalState.server(result["state"] as? String)
             let shared = Approval.shared
@@ -334,6 +348,21 @@ final class Approval {
         guard Self.nameAsks(uid: current, owner: Account.storedOwner(store), state: Self.cached(store, uid: current)),
               let uid = current else { return }
         Task { await Approval.shared.ask(uid: uid, store: store, fresh: true) }
+    }
+
+    /// D-264: an approved push arrived while SKIPTI is in front (`Push`'s `willPresent`; Android's
+    /// `approvedPushArrived`). For the vault's owner signed in and not approved, the server's word is read once through
+    /// the front's bounded read (`frontRecheck`, a read, never a write) and heard, so the phone opens up at once rather
+    /// than at its next front event.
+    func approvedPushArrived(store: LedgerStore = .defaultStore()) {
+        guard LaunchWork.startsCloud(), FirebaseGate.isConfigured,
+              let uid = InstallSession.owned(uid: Account.shared.uid, owner: Account.storedOwner(store)) else { return }
+        let current = Self.cached(store, uid: uid)
+        Task {
+            if let heard = await Self.frontRecheck(state: current, read: { await Approval.serverRead(uid) }) {
+                Approval.shared.heard(heard, uid: uid, store: store)
+            }
+        }
     }
 
     /// D-254 fix wave (I2): the live call gate (`callRefusal`) for `name`, with the vault's state for `uid`.

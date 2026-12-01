@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -513,7 +514,7 @@ class ApprovalTest {
         val approval = main("Approval.kt")
         inOrder(
             slice(approval, "    private suspend fun ask(uid: String, store: LedgerStore): ApprovalState? {", "\n    }\n"),
-            "\"platform\" to JsonPrimitive(\"android\")", "CloudProfile.cloudName(", "request(JsonObject(data))",
+            "CloudProfile.cloudName(", "payload(name, knownPushToken(), isTestLab(testLabSetting()))", "request(data)",
             "heard(answer, uid, store)", "return answer",
         )
         assertTrue("@Volatile var request: suspend (JsonObject) -> JsonObject = { CloudFunctions.callJson(\"requestApproval\", it) }" in approval)
@@ -887,6 +888,129 @@ class ApprovalTest {
         assertEquals(
             PushCleanup.Plan(clearCloud = true, deleteAtFcm = true),
             PushCleanup.plan(inCloud = true, uid = uid, inMemory = false, registeredFor = uid, wasRunning = true, deleteOwed = false),
+        )
+    }
+
+    // ---- D-264: the robot flag, the push token and the approved push ----
+
+    /** D-264 (the twin of iOS's `testTheAskSendsThePushTokenWhenThePhoneHasOne`): requestApproval's data, written out by
+     *  hand. The push token only when this phone already has one (blank is none); `testLab: true`, a boolean, only on a
+     *  phone whose `firebase.test.lab` reads exactly "true", and the field left out otherwise. */
+    @Test
+    fun the_ask_sends_the_push_token_and_the_robot_flag() = runBlocking {
+        fun obj(vararg pairs: Pair<String, kotlinx.serialization.json.JsonElement>) = JsonObject(pairs.toMap())
+        val android = "platform" to JsonPrimitive("android")
+        assertEquals(obj(android), Approval.payload(null, null, false))
+        assertEquals(obj(android, "name" to JsonPrimitive("Asha")), Approval.payload("Asha", null, false))
+        assertEquals(
+            obj(android, "name" to JsonPrimitive("Asha"), "pushToken" to JsonPrimitive("fcm-token-1")),
+            Approval.payload("Asha", "fcm-token-1", false),
+        )
+        for (none in listOf("", "   ")) assertEquals("blank is no token", obj(android), Approval.payload(null, none, false))
+        assertEquals(obj(android, "testLab" to JsonPrimitive(true)), Approval.payload(null, null, true))
+        assertEquals(
+            obj(android, "pushToken" to JsonPrimitive("fcm-token-1"), "testLab" to JsonPrimitive(true)),
+            Approval.payload(null, "fcm-token-1", true),
+        )
+        assertFalse("never a string", Approval.payload(null, null, true)["testLab"]!!.let { it is JsonPrimitive && it.isString })
+        assertEquals("firebase.test.lab", Approval.TEST_LAB_SETTING)
+        assertTrue(Approval.isTestLab("true"))
+        for (person in listOf(null, "", "false", "TRUE", "True", "1", "true ", " true", "yes")) {
+            assertFalse("not a robot: $person", Approval.isTestLab(person))
+        }
+        // The ask sends exactly that, with the token this process holds and the phone's setting.
+        val sent = java.util.Collections.synchronizedList(mutableListOf<JsonObject>())
+        val request = Approval.request
+        val token = Approval.knownPushToken
+        val setting = Approval.testLabSetting
+        try {
+            Approval.request = { sent += it; throw java.io.IOException("offline") }
+            Approval.knownPushToken = { "fcm-token-2" }
+            Approval.testLabSetting = { "true" }
+            assertNull(Approval.answerWithin(5_000, "uid-robot-${System.nanoTime()}", tempStore(owner = uid)))
+            Approval.knownPushToken = { null }
+            Approval.testLabSetting = { "false" }
+            assertNull(Approval.answerWithin(5_000, "uid-person-${System.nanoTime()}", tempStore(owner = uid)))
+        } finally {
+            Approval.request = request
+            Approval.knownPushToken = token
+            Approval.testLabSetting = setting
+        }
+        assertEquals(
+            listOf(
+                obj(android, "pushToken" to JsonPrimitive("fcm-token-2"), "testLab" to JsonPrimitive(true)),
+                obj(android),
+            ),
+            sent.toList(),
+        )
+        val approval = main("Approval.kt")
+        assertTrue("@Volatile var knownPushToken: () -> String? = { Push.knownToken() }" in approval)
+        assertTrue("Settings.System.getString(VaultGate.appContextRef.contentResolver, TEST_LAB_SETTING)" in approval)
+        // Never waited for: the token is what Push already holds, never FCM's fetch.
+        assertTrue("    fun knownToken(): String? = token\n" in main("Push.kt"))
+    }
+
+    /** D-264 (the twin of iOS's `testTheApprovedPushNeedsNoGroupAndRoutesNowhere`): "You're approved" carries only its
+     *  kind. It opens no expense, group, invitation or phone (a tap opens the main screen), and arriving in front re-reads
+     *  the approval. An unknown kind with no group id routes nowhere and reads nothing; nothing crashes. */
+    @Test
+    fun the_approved_push_needs_no_group_and_routes_nowhere() {
+        fun data(vararg pairs: Pair<String, String>): (String) -> String? = { key -> pairs.toMap()[key] }
+        val approved = data("kind" to "approved")
+        assertTrue(PushRoute.isApproved(approved))
+        assertNull(PushRoute.target(approved))
+        assertNull(PushRoute.groupId(approved))
+        assertFalse(PushRoute.isGroup(approved))
+        assertFalse(PushRoute.isInvite(approved))
+        assertFalse(PushRoute.isDevice(approved))
+        assertNull("a group id beside it opens no group", PushRoute.groupId(data("kind" to "approved", "groupId" to "0".repeat(32))))
+        for (other in listOf(data("kind" to "mystery"), data(), data("kind" to "Approved"), data("kind" to "record"), data("kind" to "group"))) {
+            assertFalse(PushRoute.isApproved(other))
+            assertNull(PushRoute.target(other))
+            assertNull(PushRoute.groupId(other))
+            assertFalse(PushRoute.isInvite(other) || PushRoute.isDevice(other))
+        }
+        val service = slice(main("Push.kt"), "    override fun onMessageReceived(message: RemoteMessage) {", "\n    }\n")
+        inOrder(service, "Push.show(", "if (PushRoute.isApproved { message.data[it] }) Approval.approvedPushArrived(store())")
+        // In front, an approved push is drawn like any other, opening MainActivity with no route.
+        val show = slice(main("Push.kt"), "    fun show(", "\n    }\n")
+        inOrder(show, "Intent(context, MainActivity::class.java)", "if (target != null) {", "} else if (group != null) {", ".setContentTitle(title)", ".setContentText(body)")
+    }
+
+    /** D-264: an approved push arriving in front reads the server's word once for the vault's owner while not approved
+     *  (the front's bounded read, never a write); approved already, another account or nobody signed in reads nothing. */
+    @Test
+    fun an_approved_push_reads_the_approval_for_the_owner_only() = runBlocking {
+        val signedInAs = Approval.signedInAs
+        val serverRead = Approval.serverRead
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        var read = CompletableDeferred<Unit>()
+        Approval.serverRead = { reads.incrementAndGet(); read.complete(Unit); ApprovalState.UNKNOWN }
+        try {
+            Approval.signedInAs = { uid }
+            val pending = tempStore(owner = uid)
+            Approval.setCached(pending, uid, ApprovalState.PENDING)
+            Approval.approvedPushArrived(pending)
+            assertNotNull("the owner, waiting: read", kotlinx.coroutines.withTimeoutOrNull(5_000) { read.await() })
+            assertEquals(1, reads.get())
+            val approved = tempStore(owner = uid)
+            Approval.setCached(approved, uid, ApprovalState.APPROVED)
+            read = CompletableDeferred()
+            Approval.approvedPushArrived(approved)
+            Approval.signedInAs = { "uid-someone-else" }
+            Approval.approvedPushArrived(pending)
+            Approval.signedInAs = { null }
+            Approval.approvedPushArrived(pending)
+            kotlinx.coroutines.delay(300)
+            assertEquals("approved, another account, nobody: nothing read", 1, reads.get())
+        } finally {
+            Approval.signedInAs = signedInAs
+            Approval.serverRead = serverRead
+        }
+        inOrder(
+            slice(main("Approval.kt"), "    fun approvedPushArrived(store: LedgerStore? = defaultStore()) {", "\n    }\n"),
+            "CloudGate.owned(signedInAs(), runCatching { Account.storedOwner(s) }.getOrNull()) ?: return",
+            "val now = cached(s, owned)", "frontRecheck(now) { serverRead(owned) }", "heard(it, owned, s)",
         )
     }
 }
