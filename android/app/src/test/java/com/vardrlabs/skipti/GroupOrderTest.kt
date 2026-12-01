@@ -352,6 +352,53 @@ class GroupOrderTest {
         assertEquals("164 + 120 = 284 is past 278", 2, lift.target)
     }
 
+    /** Wave 2: a hold survives only the list it was lifted from (the same cards, the lifted one in its place); a read or
+     *  a sync arrival that changes the list mid-hold cancels it (no drop, no menu). The same cases as iOS's
+     *  testAHoldEndsWhenTheListChangesUnderIt. */
+    @Test
+    fun a_hold_ends_when_the_list_changes_under_it() {
+        assertTrue(GroupOrdering.holdSurvives(b, 1, 3, listOf(a, b, c)))
+        assertFalse("moved", GroupOrdering.holdSurvives(b, 1, 3, listOf(b, a, c)))
+        assertFalse("one left", GroupOrdering.holdSurvives(b, 1, 3, listOf(a, b)))
+        assertFalse("one came", GroupOrdering.holdSurvives(b, 1, 3, listOf(a, b, c, d)))
+        assertFalse("out of range", GroupOrdering.holdSurvives(b, 3, 3, listOf(a, b, c)))
+        assertFalse("no index", GroupOrdering.holdSurvives(b, -1, 3, listOf(a, b, c)))
+        val tab = main("GroupsTab.kt")
+        assertTrue("LaunchedEffect(visible) {\n        val l = lift\n        if (l != null && !GroupOrdering.holdSurvives(l.id, l.from, l.tops.size, visible)) {\n            lift = null\n            holding = null" in tab)
+        assertTrue("a gesture restarted by the change is no release", "if (visibleNow != visible) return@detectDragGesturesAfterLongPress" in tab)
+    }
+
+    /** Wave 2: the menu's frame is the anchor's (window coordinates from the screen's top): the status bar's bottom to the
+     *  tab bar's top in the edge-to-edge root view, less the gap; never the popup's visible display frame. The pixel_5
+     *  look: root 2340, status 63, bar 330, gap 22 gives 63 to 1988 (the display frame gave about 1717 and put a menu
+     *  above a card with room below). The window holds the shadow's reach around the panel, placed from the panel. */
+    @Test
+    fun a_menu_is_placed_in_the_anchors_frame() {
+        assertEquals(63f to 1988f, GroupOrdering.menuBounds(2340f, 63f, 330f, 22f))
+        val tab = main("GroupsTab.kt")
+        val provider = tab.substringAfter("override fun calculatePosition(").substringBefore("\n    Popup(")
+        assertTrue("val (upper, lower) = GroupOrdering.menuBounds(root.height.toFloat(), top.toFloat(), bar, GroupMenu.GAP * px)" in provider)
+        assertFalse("never the display frame", "windowSize.height" in provider || "windowSize.width" in provider)
+        assertTrue("popupContentSize.width - 2 * reach, popupContentSize.height - 2 * reach, root.width.toFloat()," in provider)
+        assertTrue("return IntOffset((x - reach).roundToInt(), (y - reach).roundToInt())" in provider)
+        assertTrue("SkiptiWindowLocals { Box(Modifier.padding(GroupMenu.SHADOW_REACH.dp)) { GroupMenuPanel(width, rows, dark, onClose) } }" in tab)
+        assertTrue(".shadow(GroupMenu.SHADOW.dp, shape)" in tab)
+        assertTrue("the shadow fits its room", GroupMenu.SHADOW * 2 <= GroupMenu.SHADOW_REACH * 2)
+    }
+
+    /** Wave 2: a card lifts after 0.5 s on both phones (iOS's `GroupLift.holdSeconds`), not the platform's timeout: the
+     *  list's gestures read a view configuration with that timeout. */
+    @Test
+    fun a_card_lifts_after_half_a_second() {
+        assertEquals(500L, GroupMenu.HOLD_MILLIS)
+        val ios = java.io.File("../../ios/Skipti/App/GroupOrder.swift").readText()
+        val seconds = Regex("""static let holdSeconds = ([0-9.]+)""").find(ios)!!.groupValues[1].toDouble()
+        assertEquals("iOS's hold", GroupMenu.HOLD_MILLIS, (seconds * 1000).toLong())
+        val tab = main("GroupsTab.kt")
+        assertTrue("override val longPressTimeoutMillis: Long get() = GroupMenu.HOLD_MILLIS" in tab)
+        assertTrue("if (groups.isNotEmpty()) CompositionLocalProvider(LocalViewConfiguration provides holdConfig) {" in tab)
+    }
+
     /** The twins: iOS's GroupOrderTests holds the same goldens table line for line, and its `GroupMenu` the same menu
      *  values as this shell's (the project's parity style: this test reads the Swift files). */
     @Test

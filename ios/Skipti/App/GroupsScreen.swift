@@ -102,6 +102,8 @@ struct GroupsScreen: View {
     @State private var waiting: [LedgerStore.WaitingGroup] = []
     @State private var selectedID: String?
     @State private var needsYourName = false
+    /// Wave 2: the first read has landed (the reads run off the main thread): the empty words wait for it, as Android's.
+    @State private var loaded = false
     @State private var creating = false
     @State private var error: String?
     /// D-210: the groups that are read-only copies: their People link is absent.
@@ -168,7 +170,7 @@ struct GroupsScreen: View {
                 }
                 // D-197: invitations sent to this account.
                 InvitationsList(joined: Set(groups.map(\.group.id) + waiting.map(\.id)), joining: $joiningInvite)
-                if groups.isEmpty && waiting.isEmpty && error == nil {
+                if loaded && groups.isEmpty && waiting.isEmpty && error == nil {
                     Text(verbatim: GroupsCopy.empty)
                         .font(TypeRole.body())
                         .foregroundStyle(Tokens.textDim)
@@ -202,6 +204,12 @@ struct GroupsScreen: View {
         }
         // D-265 fix wave: a lifted card moves, the list does not.
         .scrollDisabled(holding != nil)
+        // Wave 2: a list that changes under a lifted card (a sync arrival, a read landing) cancels the hold.
+        .onChange(of: GroupOrdering.visible(layout)) { _, now in
+            if let l = lift, !GroupOrdering.holdSurvives(id: l.id, from: l.from, count: l.tops.count, visible: now) {
+                cancelHold()
+            }
+        }
         .navigationDestination(item: $openedGroup) { opened in GroupPageScreen(groupID: opened.id) }
         .navigationDestination(item: $peopleGroup) { opened in
             PeopleScreen(store: store, groupID: opened.id) { reload(); OverviewActions.changed() }
@@ -293,6 +301,9 @@ struct GroupsScreen: View {
                 if lift == nil { slots[id] = frame }
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors[id] = $0 }
+            // Wave 2: the held card's view torn down mid-hold (moved to another section, the list swapped): its gesture
+            // never ends, so the hold ends here, or the list would stay unscrollable and every later hold refused.
+            .onDisappear { if holding == id { cancelHold() } }
             .scaleEffect(lifted ? 1.03 : 1)
             .rotationEffect(.degrees(lifted ? -0.6 : 0))
             .shadow(color: Color.black.opacity(lifted ? 0.45 : 0), radius: 18, x: 0, y: 12)
@@ -304,6 +315,12 @@ struct GroupsScreen: View {
             // card, and the release drops it or, unmoved, opens its menu.
             .modifier(GroupHold(tap: { open(id) }, began: { began(id, index: index, visible: visible) },
                                 moved: { moved(id, $0) }, ended: { released(id) }))
+    }
+
+    /// Wave 2: a hold ended without a release (no drop, no menu).
+    private func cancelHold() {
+        holding = nil
+        lift = nil
     }
 
     private func moved(_ id: String, _ dy: CGFloat) {
@@ -533,15 +550,24 @@ struct GroupsScreen: View {
     /// that a newer one overtook is dropped. Android's twin reads on `Dispatchers.IO`.
     private func reload() {
         let store = self.store
+        // Wave 2: your own record is read (and on a fresh phone written) here, on the main thread, before the read
+        // goes off it: two reads at once never mint two, and New group's name step is known before any tap.
+        do {
+            needsYourName = try store.ensureSelf().name == nil
+        } catch {
+            self.error = String(localized: "Could not load groups. \(String(describing: error))")
+            loaded = true
+            return
+        }
         readGeneration += 1
         let generation = readGeneration
         DispatchQueue.global(qos: .userInitiated).async {
             let read = Result { try GroupsRead.read(store) }
             DispatchQueue.main.async {
                 guard generation == readGeneration else { return }
+                loaded = true
                 switch read {
                 case .success(let r):
-                    needsYourName = r.needsYourName
                     copies = r.copies
                     inputs = r.inputs
                     tooLarge = r.tooLarge
@@ -565,7 +591,6 @@ struct GroupsScreen: View {
 
 /// D-265 fix wave: everything the Groups tab reads, in one pass off the main thread.
 struct GroupsRead {
-    let needsYourName: Bool
     let copies: Set<String>
     let named: [NamedGroupWire]
     let inputs: [GroupOrderIn]
@@ -573,14 +598,14 @@ struct GroupsRead {
     let waiting: [LedgerStore.WaitingGroup]
     let selectedID: String?
 
+    /// Never `ensureSelf` (Wave 2): the screen reads you on the main thread first.
     static func read(_ store: LedgerStore) throws -> GroupsRead {
-        let me = try store.ensureSelf()
         let copies = Set(try store.readOnlyChecked().keys)
         let named = try store.namedGroups()
         // D-265: the nets Home draws (one ffiOverview); a group's amounts past i64 leave its nets empty. An overview
         // that fails leaves every net empty: the order still reads.
         let overview = try? HomeOverview.overview(store, named: named)
-        return GroupsRead(needsYourName: me.name == nil, copies: copies, named: named,
+        return GroupsRead(copies: copies, named: named,
                           inputs: GroupOrdering.read(store, named: named, overview: overview),
                           tooLarge: Set(overview?.groups.filter(\.overflowed).map(\.groupId) ?? []),
                           waiting: try store.waitingGroups(), selectedID: try store.currentGroup()?.group.id)

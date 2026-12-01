@@ -344,6 +344,58 @@ final class GroupOrderTests: XCTestCase {
         XCTAssertEqual(lift.target, 2, "164 + 120 = 284 is past 278")
     }
 
+    /// Wave 2: a hold survives only the list it was lifted from (the same cards, the lifted one in its place); a list
+    /// that changes under it, or the held card's view torn down, ends it (no drop, no menu), so the list never stays
+    /// unscrollable. The same cases as Android's `a_hold_ends_when_the_list_changes_under_it`.
+    func testAHoldEndsWhenTheListChangesUnderIt() throws {
+        XCTAssertTrue(GroupOrdering.holdSurvives(id: b, from: 1, count: 3, visible: [a, b, c]))
+        XCTAssertFalse(GroupOrdering.holdSurvives(id: b, from: 1, count: 3, visible: [b, a, c]), "moved")
+        XCTAssertFalse(GroupOrdering.holdSurvives(id: b, from: 1, count: 3, visible: [a, b]), "one left")
+        XCTAssertFalse(GroupOrdering.holdSurvives(id: b, from: 1, count: 3, visible: [a, b, c, d]), "one came")
+        XCTAssertFalse(GroupOrdering.holdSurvives(id: b, from: 3, count: 3, visible: [a, b, c]), "out of range")
+        XCTAssertFalse(GroupOrdering.holdSurvives(id: b, from: -1, count: 3, visible: [a, b, c]), "no index")
+        let screen = try appSource("GroupsScreen.swift")
+        XCTAssertTrue(screen.contains(".onChange(of: GroupOrdering.visible(layout)) { _, now in"))
+        XCTAssertTrue(screen.contains(
+            "if let l = lift, !GroupOrdering.holdSurvives(id: l.id, from: l.from, count: l.tops.count, visible: now) {\n                cancelHold()"),
+            "a changed list cancels the hold")
+        XCTAssertTrue(screen.contains(".onDisappear { if holding == id { cancelHold() } }"), "a torn-down card ends its hold")
+        let cancel = try XCTUnwrap(screen.components(separatedBy: "private func cancelHold() {").dropFirst().first?
+            .components(separatedBy: "\n    }\n").first)
+        XCTAssertTrue(cancel.contains("holding = nil") && cancel.contains("lift = nil"))
+    }
+
+    /// Wave 2 (the controller's decision, a recorded asymmetry): iOS 17 holds a card only to open its menu; there is no
+    /// drag (its Move items reorder), because a SwiftUI drag after a long press stops the list scrolling. iOS 18 keeps
+    /// UIKit's recogniser.
+    func testIOS17HoldsWithoutADrag() throws {
+        let order = try appSource("GroupOrder.swift")
+        let hold = try XCTUnwrap(order.components(separatedBy: "struct GroupHold: ViewModifier {").dropFirst().first?
+            .components(separatedBy: "\n}\n").first)
+        let seventeen = try XCTUnwrap(hold.components(separatedBy: "} else {").dropFirst().first)
+        XCTAssertFalse(seventeen.contains("DragGesture"), "no drag on iOS 17")
+        XCTAssertTrue(seventeen.contains(".onLongPressGesture(minimumDuration: GroupLift.holdSeconds) {"))
+        XCTAssertTrue(hold.contains("if #available(iOS 18, *) {") && hold.contains(".gesture(GroupHoldRecognizer("))
+        XCTAssertEqual(GroupLift.holdSeconds, 0.5, "Android's 500 ms")
+    }
+
+    /// Wave 2: the Groups tab's empty words wait for its first read (which runs off the main thread), and your own record
+    /// is read on the main thread before the read leaves it: two reads never mint two, and New group's name step is known
+    /// before any tap.
+    func testTheFirstReadDecidesTheEmptyWordsAndTheNameStep() throws {
+        let screen = try appSource("GroupsScreen.swift")
+        XCTAssertTrue(screen.contains("if loaded && groups.isEmpty && waiting.isEmpty && error == nil {"))
+        let reload = try XCTUnwrap(screen.components(separatedBy: "    private func reload() {").dropFirst().first?
+            .components(separatedBy: "\n    }\n").first)
+        let ensure = try XCTUnwrap(reload.range(of: "needsYourName = try store.ensureSelf().name == nil"))
+        let away = try XCTUnwrap(reload.range(of: "DispatchQueue.global(qos: .userInitiated).async {"))
+        XCTAssertLessThan(ensure.lowerBound, away.lowerBound, "you are read on the main thread first")
+        XCTAssertTrue(reload.contains("                loaded = true\n                switch read {"), "the landing marks the read")
+        let read = try XCTUnwrap(screen.components(separatedBy: "static func read(_ store: LedgerStore) throws -> GroupsRead {")
+            .dropFirst().first?.components(separatedBy: "\n    }\n").first)
+        XCTAssertFalse(read.contains("ensureSelf"), "never off the main thread")
+    }
+
     /// D-265 fix wave (Minor 7): the list asks core once per change of what it reads (the layout: inputs, the three
     /// settings, the currency; the filing: inputs, the currency), not once per body evaluation; a change asks again.
     func testTheListAsksCoreOncePerChange() throws {

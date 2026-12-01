@@ -309,6 +309,14 @@ enum GroupOrdering {
         return 0
     }
 
+    /// Wave 2: whether a lifted card's hold still holds for the list now shown: the same cards in the same places (the
+    /// lift's tops and heights, and its index, are of the list it was lifted from). A sync arrival or a read that lands
+    /// mid-hold and changes the list cancels the hold, so a card never lands where the person did not see it. Android's
+    /// twin is the same function in GroupOrder.kt.
+    static func holdSurvives(id: String, from: Int, count: Int, visible: [String]) -> Bool {
+        visible.count == count && from >= 0 && from < visible.count && visible[from] == id
+    }
+
     /// Where a menu opens for an anchor (the Sort button, or a held card), in window coordinates: its trailing edge on
     /// the anchor's, kept `margin` inside the screen; below the anchor by `gap` when it fits above `bottom`, else above it
     /// when that fits below `top`, else as low as it fits. Android's twin is the same function in GroupOrder.kt.
@@ -691,17 +699,15 @@ struct GroupMenuTitleHint: Layout {
 /// D-265 fix wave: a card's tap and its press and hold, hand-rolled (no system drag and drop): `began` once the press
 /// has been held `GroupLift.holdSeconds`, `moved` with the finger's travel down from there, `ended` on the release (or a
 /// cancel); a press let go sooner is the card's tap. Measured in the fix wave's look on iOS 27: a SwiftUI drag sequenced
-/// after a long press keeps the list from scrolling (attached with `.gesture` or `.simultaneousGesture`), and a long
-/// press beside a Button never begins (the Button takes the touch). So from iOS 18 the hold is UIKit's long-press
-/// recogniser, which leaves scrolling alone until it begins, and the tap is a tap gesture, not a Button; before 18 (no
-/// 17 runtime to look on here) SwiftUI's long press sequenced before a drag, exclusive of the tap.
+/// after a long press keeps the list from scrolling, and a long press beside a Button never begins. So from iOS 18 the
+/// hold is UIKit's long-press recogniser, which leaves scrolling alone until it begins, and the tap is a tap gesture.
+/// Wave 2 (the controller's decision): on iOS 17 there is NO drag, only the hold that opens the menu (its Move up, Move
+/// down and Move to top reorder); a recorded asymmetry with iOS 18 and Android.
 struct GroupHold: ViewModifier {
     let tap: () -> Void
     let began: () -> Void
     let moved: (CGFloat) -> Void
     let ended: () -> Void
-    @State private var started = false
-    @GestureState private var pressing = false
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
@@ -709,25 +715,12 @@ struct GroupHold: ViewModifier {
                 .onTapGesture { tap() }
                 .gesture(GroupHoldRecognizer(began: began, moved: moved, ended: ended))
         } else {
+            // iOS 17: held, the card is released where it was (its menu opens); never dragged.
             content
-                .gesture(
-                    LongPressGesture(minimumDuration: GroupLift.holdSeconds)
-                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
-                        .updating($pressing) { value, state, _ in if case .second(true, _) = value { state = true } }
-                        .onChanged { value in
-                            guard case .second(true, let drag) = value else { return }
-                            if !started { started = true; began() }
-                            if let drag { moved(drag.translation.height) }
-                        }
-                        .onEnded { _ in
-                            started = false
-                            ended()
-                        }
-                        .exclusively(before: TapGesture().onEnded { tap() })
-                )
-                // A hold the system cancelled still ends.
-                .onChange(of: pressing) { _, now in
-                    if !now, started { started = false; ended() }
+                .onTapGesture { tap() }
+                .onLongPressGesture(minimumDuration: GroupLift.holdSeconds) {
+                    began()
+                    ended()
                 }
         }
     }

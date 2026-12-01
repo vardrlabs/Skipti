@@ -285,6 +285,20 @@ object GroupOrdering {
         else -> 0f
     }
 
+    /** Wave 2: whether a lifted card's hold still holds for the list now shown: the same cards in the same places (the
+     *  lift's tops and heights, and its index, are of the list it was lifted from). A read or a sync arrival that changes
+     *  the list mid-hold cancels the hold, so a card never lands where the person did not see it. iOS's twin is the same
+     *  function in GroupOrder.swift. */
+    fun holdSurvives(id: String, from: Int, count: Int, visible: List<String>): Boolean =
+        visible.size == count && from >= 0 && from < visible.size && visible[from] == id
+
+    /** Wave 2: the top and bottom a menu is placed between, in the anchor's frame (window coordinates from the screen's
+     *  top; the app runs edge to edge): the status bar's bottom, and the tab bar's top in the root view less the gap.
+     *  Never the popup's visible display frame, which starts below the status bar and ends above the navigation bar
+     *  (measured: it put a menu above a card that had room below it). */
+    fun menuBounds(rootHeight: Float, statusTop: Float, barInset: Float, gap: Float): Pair<Float, Float> =
+        statusTop to rootHeight - barInset - gap
+
     /** Where a menu opens for an anchor (the Sort button, or a held card), in window coordinates: its trailing edge on
      *  the anchor's, kept [margin] inside the screen; below the anchor by [gap] when it fits above [bottom], else above
      *  it when that fits below [top], else as low as it fits. iOS's twin is the same function in GroupOrder.swift. */
@@ -322,6 +336,13 @@ object GroupMenu {
     const val MARGIN = 16
     /** The Sort button's distance from the account glyph's circle: iOS 27's bar, measured (the fix wave's look). */
     const val BAR_GAP = 12
+    /** Wave 2: how long a press is held before a card lifts, iOS's 0.5 s (`GroupLift.holdSeconds`), not the platform's
+     *  long-press timeout. */
+    const val HOLD_MILLIS = 500L
+    /** Wave 2: the menu window's room around its panel for the shadow (a shadow past a popup window's edge is cut into a
+     *  hard band), and the shadow's elevation inside it. */
+    const val SHADOW_REACH = 24
+    const val SHADOW = 12
     /** The space between a title and its hint when the hint drops under it. */
     const val HINT_UNDER = 2
 

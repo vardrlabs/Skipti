@@ -69,6 +69,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -280,6 +282,23 @@ fun GroupsTab(
     val reduce = rememberMotionState().reduce
     val density = LocalDensity.current
     val slopPx = LocalViewConfiguration.current.touchSlop
+    // Wave 2: a card lifts after iOS's 0.5 s, not the platform's long-press timeout.
+    val baseConfig = LocalViewConfiguration.current
+    val holdConfig = remember(baseConfig) {
+        object : ViewConfiguration by baseConfig {
+            override val longPressTimeoutMillis: Long get() = GroupMenu.HOLD_MILLIS
+        }
+    }
+    // Wave 2: a list that changes under a lifted card (a read landing, a sync arrival) cancels the hold: its tops and
+    // index are of the list it was lifted from. iOS's twin cancels in its `.onChange(of:)`.
+    val visibleNow by rememberUpdatedState(visible)
+    LaunchedEffect(visible) {
+        val l = lift
+        if (l != null && !GroupOrdering.holdSurvives(l.id, l.from, l.tops.size, visible)) {
+            lift = null
+            holding = null
+        }
+    }
     val cardShape = ThemeArt.cardShape(Appearance.theme)
     val accent = Tok.accent(dark)
 
@@ -306,7 +325,7 @@ fun GroupsTab(
         if (loaded && groups.isEmpty() && waiting.isEmpty() && error == null) {
             Text(GroupsCopy.EMPTY, style = Type.bodyDim(dark), modifier = Modifier.glassCard(dark))
         }
-        if (groups.isNotEmpty()) {
+        if (groups.isNotEmpty()) CompositionLocalProvider(LocalViewConfiguration provides holdConfig) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -406,6 +425,8 @@ fun GroupsTab(
                                                 if (holding != id) return@detectDragGesturesAfterLongPress
                                                 holding = null
                                                 lift = null
+                                                // Wave 2: restarted because the list changed under it: cancelled, no menu.
+                                                if (visibleNow != visible) return@detectDragGesturesAfterLongPress
                                                 if (held == null || !held.moved) menuFor = id
                                                 scope.launch { delay(300); swallow.remove(id) }
                                             },
@@ -525,21 +546,26 @@ private fun GroupMenuPopup(width: Int, rows: List<GroupMenuRow>, dark: Boolean, 
     val density = LocalDensity.current
     val top = WindowInsets.statusBars.getTop(density)
     val bar = with(density) { LocalShellBarInset.current.toPx() }
-    val provider = remember(top, bar, density) {
+    // Wave 2: the anchor's frame is the window from the screen's top; the root view runs edge to edge in it.
+    val root = LocalView.current.rootView
+    val provider = remember(top, bar, density, root) {
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
                 val px = density.density
+                val reach = GroupMenu.SHADOW_REACH * px
+                val (upper, lower) = GroupOrdering.menuBounds(root.height.toFloat(), top.toFloat(), bar, GroupMenu.GAP * px)
                 val (x, y) = GroupOrdering.menuOrigin(
                     anchorBounds.top.toFloat(), anchorBounds.bottom.toFloat(), anchorBounds.right.toFloat(),
-                    popupContentSize.width.toFloat(), popupContentSize.height.toFloat(), windowSize.width.toFloat(),
-                    top.toFloat(), windowSize.height - bar - GroupMenu.GAP * px, GroupMenu.GAP * px, GroupMenu.MARGIN * px,
+                    popupContentSize.width - 2 * reach, popupContentSize.height - 2 * reach, root.width.toFloat(),
+                    upper, lower, GroupMenu.GAP * px, GroupMenu.MARGIN * px,
                 )
-                return IntOffset(x.roundToInt(), y.roundToInt())
+                // The panel lands at the origin; the window around it holds the shadow's reach.
+                return IntOffset((x - reach).roundToInt(), (y - reach).roundToInt())
             }
         }
     }
     Popup(popupPositionProvider = provider, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
-        SkiptiWindowLocals { GroupMenuPanel(width, rows, dark, onClose) }
+        SkiptiWindowLocals { Box(Modifier.padding(GroupMenu.SHADOW_REACH.dp)) { GroupMenuPanel(width, rows, dark, onClose) } }
     }
 }
 
@@ -554,7 +580,7 @@ private fun GroupMenuPanel(width: Int, rows: List<GroupMenuRow>, dark: Boolean, 
     Column(
         Modifier
             .width(width.dp)
-            .shadow(16.dp, shape)
+            .shadow(GroupMenu.SHADOW.dp, shape)
             .background(Tok.surfaceRaised(dark), shape)
             .border(1.dp, Tok.hairline(dark), shape)
             .padding(GroupMenu.PAD.dp),
