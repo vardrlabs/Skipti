@@ -745,7 +745,9 @@ final class DoneMomentsTests: XCTestCase {
             let plays = calls(#"Haptics\.play\("#, in: try appSource(file))
             if !plays.isEmpty { doors[file] = plays.sorted() }
         }
-        XCTAssertEqual(doors, ["DoneMoments.swift": [".warning", "kind", "kind"], "HomeShell.swift": [".light"]],
+        // D-265 fix wave: the Groups tab's card lift, a light tap (Android's twin plays `HapticKind.LIGHT` there too).
+        XCTAssertEqual(doors, ["DoneMoments.swift": [".warning", "kind", "kind"], "HomeShell.swift": [".light"],
+                               "GroupsScreen.swift": [".light"]],
                        "the only direct haptics")
     }
 
@@ -1135,6 +1137,13 @@ final class DoneMomentsTests: XCTestCase {
         return text.size().width
     }
 
+    /// D-265 fix wave: `text` in `theme`'s body face at `size`, at the default text size (`TypeRole.body`'s 400): a Group
+    /// menu row's words.
+    private func menuWidth(_ text: String, theme: AppTheme, size: CGFloat) -> CGFloat {
+        let font = TypeRole.base(TypeRole.face(.body, theme: theme), size: size, weight: 400, tabular: false)
+        return NSAttributedString(string: text, attributes: [.font: font]).size().width
+    }
+
     /// D-234 T1 (decision 82): every summary in every theme fits its row's text column, with `slack` in hand, on the
     /// narrowest iPhone the app supports (375 pt) and on a 360 dp Android phone (the same TTFs and advances; sp is dp at
     /// the default scale): a one-line summary by its width, a two-line one by its greedy lines. `ListRow` ends a summary
@@ -1160,6 +1169,28 @@ final class DoneMomentsTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(measured, 100, "the table is not empty")
+        // D-265 fix wave: the Groups tab's two menus, in their fixed widths: every Sort row's title and hint side by side
+        // (`GroupMenu.beside`, the layout's one decision: a row that failed would drop its hint under its title), and every
+        // press-and-hold item on its line, in every theme at the default text size; each menu fits the narrowest phones
+        // inside its margins. Android's twin measures the same rows.
+        for theme in AppTheme.allCases {
+            let sortRoom = GroupMenu.room(GroupMenu.sortWidth) - SummaryWidth.slack
+            for sort in GroupSort.allCases {
+                let title = menuWidth(sort.title, theme: theme, size: 16)
+                let hint = menuWidth(sort.hint, theme: theme, size: TypeScale.footnote)
+                XCTAssertTrue(GroupMenu.beside(title: title, hint: hint, room: sortRoom),
+                              "\(theme) \(sort.title) \(title) + \(GroupMenu.hintGap) + \(sort.hint) \(hint) in \(sortRoom)")
+            }
+            for action in GroupAction.allCases {
+                let drawn = menuWidth(action.word, theme: theme, size: 16)
+                XCTAssertLessThanOrEqual(drawn, GroupMenu.room(GroupMenu.holdWidth) - SummaryWidth.slack, "\(theme) \(action.word)")
+            }
+        }
+        XCTAssertLessThanOrEqual(GroupMenu.sortWidth, 360 - 2 * GroupMenu.margin, "the Sort menu fits a 360 dp phone")
+        // Its negative: the widest Sort row does not fit a menu 60 narrower (the instrument sees a wrap).
+        XCTAssertFalse(GroupMenu.beside(title: menuWidth("Amount outstanding", theme: .vardr, size: 16),
+                                        hint: menuWidth("per currency", theme: .vardr, size: TypeScale.footnote),
+                                        room: GroupMenu.room(GroupMenu.sortWidth - 60) - SummaryWidth.slack))
         // The negative: the instrument sees what the old height test could not. The old Haptics words do not fit a 360 dp
         // phone's switch row in Aurora (188.5 wide in 178).
         let haptics = SummaryRow(label: "Haptics", parts: ["A tap when something is done"], tile: true, trailing: ThemeArt.m("switchWidth"))

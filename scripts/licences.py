@@ -702,7 +702,9 @@ def spdx_text(ident):
 # v1.59.0): `inbox` is not (ISC only); D-224 (read 2026-10-17, lucide-static
 # v1.59.0): `vibrate` is not (ISC only); D-225 (read 2026-10-17, lucide-static
 # v1.59.0): `x` and `lock` are (ISC and MIT); D-231 (read 2026-10-19, lucide-static
-# v1.59.0): `sparkles` is not (ISC only; Feather has no sparkles).
+# v1.59.0): `sparkles` is not (ISC only; Feather has no sparkles); D-249 (read
+# 2026-10-21, lucide-static v1.59.0): `chart-pie` is not (ISC only); D-265 (read
+# 2026-12-01, lucide-static v1.59.0): `pin` is not (ISC only; Feather has no pin).
 LUCIDE_ISC = """ISC License
 
 Copyright (c) 2026 Lucide Icons and Contributors
@@ -973,9 +975,9 @@ def fixed_components(texts):
             "version": "",
             "licence": "ISC AND MIT",
             "shells": all_shells,
-            "notice": "Twenty drawings: wallet, users, receipt, plus, circle-check, "
+            "notice": "Twenty-two drawings: wallet, users, receipt, plus, circle-check, "
                       "user-round, user-plus, chevron-left, chevron-right, search, check, sun, shield, download, "
-                      "info, inbox, vibrate, x, lock and sparkles. Lucide's plus, chevron-left, chevron-right, search, check, download, "
+                      "info, inbox, vibrate, x, lock, sparkles, chart-pie and pin. Lucide's plus, chevron-left, chevron-right, search, check, download, "
                       "info, x and lock come from Feather, under the MIT License.",
             "texts": [texts.add(LUCIDE_ISC), texts.add(FEATHER_MIT)],
         },

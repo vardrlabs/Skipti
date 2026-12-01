@@ -2754,6 +2754,181 @@ public func FfiConverterTypeGroupOpRecordIn_lower(_ value: GroupOpRecordIn) -> R
 
 
 /**
+ * One group as the order reads it.
+ */
+public struct GroupOrderIn: Equatable, Hashable {
+    /**
+     * The group's id (32 lowercase hex).
+     */
+    public var id: String
+    /**
+     * The group's name. No sort reads it today; it travels with the group so
+     * a later sort by name needs no new input shape.
+     */
+    public var name: String
+    /**
+     * The group's settlement currency: the amount sort files a group under it
+     * whenever the viewer's net there is not zero.
+     */
+    public var settlementCurrency: String
+    /**
+     * When the group was made, in milliseconds (its create record's clock).
+     */
+    public var createdMs: Int64
+    /**
+     * The latest expense or payment in the group, in milliseconds; None when
+     * it has none.
+     */
+    public var lastActivityMs: Int64?
+    /**
+     * The viewer's signed net per currency, as `ffiOverview` gives them
+     * (positive = money comes to you). A zero net is ignored.
+     */
+    public var nets: [CurrencyAmountOut]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The group's id (32 lowercase hex).
+         */id: String, 
+        /**
+         * The group's name. No sort reads it today; it travels with the group so
+         * a later sort by name needs no new input shape.
+         */name: String, 
+        /**
+         * The group's settlement currency: the amount sort files a group under it
+         * whenever the viewer's net there is not zero.
+         */settlementCurrency: String, 
+        /**
+         * When the group was made, in milliseconds (its create record's clock).
+         */createdMs: Int64, 
+        /**
+         * The latest expense or payment in the group, in milliseconds; None when
+         * it has none.
+         */lastActivityMs: Int64?, 
+        /**
+         * The viewer's signed net per currency, as `ffiOverview` gives them
+         * (positive = money comes to you). A zero net is ignored.
+         */nets: [CurrencyAmountOut]) {
+        self.id = id
+        self.name = name
+        self.settlementCurrency = settlementCurrency
+        self.createdMs = createdMs
+        self.lastActivityMs = lastActivityMs
+        self.nets = nets
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension GroupOrderIn: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGroupOrderIn: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GroupOrderIn {
+        return
+            try GroupOrderIn(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                settlementCurrency: FfiConverterString.read(from: &buf), 
+                createdMs: FfiConverterInt64.read(from: &buf), 
+                lastActivityMs: FfiConverterOptionInt64.read(from: &buf), 
+                nets: FfiConverterSequenceTypeCurrencyAmountOut.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: GroupOrderIn, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.settlementCurrency, into: &buf)
+        FfiConverterInt64.write(value.createdMs, into: &buf)
+        FfiConverterOptionInt64.write(value.lastActivityMs, into: &buf)
+        FfiConverterSequenceTypeCurrencyAmountOut.write(value.nets, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupOrderIn_lift(_ buf: RustBuffer) throws -> GroupOrderIn {
+    return try FfiConverterTypeGroupOrderIn.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupOrderIn_lower(_ value: GroupOrderIn) -> RustBuffer {
+    return FfiConverterTypeGroupOrderIn.lower(value)
+}
+
+
+/**
+ * The list, top to bottom: the pinned groups, then each section. Every group
+ * given appears exactly once; a section with no group is left out.
+ */
+public struct GroupOrderOut: Equatable, Hashable {
+    public var pinned: [String]
+    public var sections: [GroupSectionOut]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(pinned: [String], sections: [GroupSectionOut]) {
+        self.pinned = pinned
+        self.sections = sections
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension GroupOrderOut: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGroupOrderOut: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GroupOrderOut {
+        return
+            try GroupOrderOut(
+                pinned: FfiConverterSequenceString.read(from: &buf), 
+                sections: FfiConverterSequenceTypeGroupSectionOut.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: GroupOrderOut, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.pinned, into: &buf)
+        FfiConverterSequenceTypeGroupSectionOut.write(value.sections, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupOrderOut_lift(_ buf: RustBuffer) throws -> GroupOrderOut {
+    return try FfiConverterTypeGroupOrderOut.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupOrderOut_lower(_ value: GroupOrderOut) -> RustBuffer {
+    return FfiConverterTypeGroupOrderOut.lower(value)
+}
+
+
+/**
  * D-187: a group's picture: an emoji or a JPEG as lowercase hex.
  */
 public struct GroupPictureOut: Equatable, Hashable {
@@ -2807,6 +2982,60 @@ public func FfiConverterTypeGroupPictureOut_lift(_ buf: RustBuffer) throws -> Gr
 #endif
 public func FfiConverterTypeGroupPictureOut_lower(_ value: GroupPictureOut) -> RustBuffer {
     return FfiConverterTypeGroupPictureOut.lower(value)
+}
+
+
+public struct GroupSectionOut: Equatable, Hashable {
+    public var kind: GroupSectionKind
+    public var ids: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: GroupSectionKind, ids: [String]) {
+        self.kind = kind
+        self.ids = ids
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension GroupSectionOut: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGroupSectionOut: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GroupSectionOut {
+        return
+            try GroupSectionOut(
+                kind: FfiConverterTypeGroupSectionKind.read(from: &buf), 
+                ids: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: GroupSectionOut, into buf: inout [UInt8]) {
+        FfiConverterTypeGroupSectionKind.write(value.kind, into: &buf)
+        FfiConverterSequenceString.write(value.ids, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupSectionOut_lift(_ buf: RustBuffer) throws -> GroupSectionOut {
+    return try FfiConverterTypeGroupSectionOut.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupSectionOut_lower(_ value: GroupSectionOut) -> RustBuffer {
+    return FfiConverterTypeGroupSectionOut.lower(value)
 }
 
 
@@ -7154,6 +7383,104 @@ public func FfiConverterTypeDuplicateAgainst_lower(_ value: DuplicateAgainst) ->
 
 
 /**
+ * Where a move takes a group.
+ */
+
+public enum GroupMove: Equatable, Hashable {
+    
+    /**
+     * One place up (none at the top).
+     */
+    case up
+    /**
+     * One place down (none at the bottom).
+     */
+    case down
+    /**
+     * To the top.
+     */
+    case top
+    /**
+     * To this index in the result (past the end means last).
+     */
+    case to(index: UInt32
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension GroupMove: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGroupMove: FfiConverterRustBuffer {
+    typealias SwiftType = GroupMove
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GroupMove {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .up
+        
+        case 2: return .down
+        
+        case 3: return .top
+        
+        case 4: return .to(index: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: GroupMove, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .up:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .down:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .top:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .to(index):
+            writeInt(&buf, Int32(4))
+            FfiConverterUInt32.write(index, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupMove_lift(_ buf: RustBuffer) throws -> GroupMove {
+    return try FfiConverterTypeGroupMove.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupMove_lower(_ value: GroupMove) -> RustBuffer {
+    return FfiConverterTypeGroupMove.lower(value)
+}
+
+
+
+/**
  * One group operation, as a shell asks for it.
  */
 
@@ -7438,6 +7765,95 @@ public func FfiConverterTypeGroupOpIn_lift(_ buf: RustBuffer) throws -> GroupOpI
 #endif
 public func FfiConverterTypeGroupOpIn_lower(_ value: GroupOpIn) -> RustBuffer {
     return FfiConverterTypeGroupOpIn.lower(value)
+}
+
+
+
+/**
+ * What heads a section of the list.
+ */
+
+public enum GroupSectionKind: Equatable, Hashable {
+    
+    /**
+     * Every unpinned group ("All groups"): the custom, newest, oldest and
+     * activity sorts.
+     */
+    case all
+    /**
+     * The amount sort: the groups filed under one currency (its ISO code).
+     */
+    case currency(code: String
+    )
+    /**
+     * The amount sort: the groups with nothing outstanding ("Settled").
+     */
+    case settled
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension GroupSectionKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGroupSectionKind: FfiConverterRustBuffer {
+    typealias SwiftType = GroupSectionKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GroupSectionKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .all
+        
+        case 2: return .currency(code: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .settled
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: GroupSectionKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .all:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .currency(code):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(code, into: &buf)
+            
+        
+        case .settled:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupSectionKind_lift(_ buf: RustBuffer) throws -> GroupSectionKind {
+    return try FfiConverterTypeGroupSectionKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupSectionKind_lower(_ value: GroupSectionKind) -> RustBuffer {
+    return FfiConverterTypeGroupSectionKind.lower(value)
 }
 
 
@@ -9415,6 +9831,56 @@ fileprivate struct FfiConverterSequenceTypeGroupOpRecordIn: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeGroupOrderIn: FfiConverterRustBuffer {
+    typealias SwiftType = [GroupOrderIn]
+
+    public static func write(_ value: [GroupOrderIn], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeGroupOrderIn.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [GroupOrderIn] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [GroupOrderIn]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeGroupOrderIn.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeGroupSectionOut: FfiConverterRustBuffer {
+    typealias SwiftType = [GroupSectionOut]
+
+    public static func write(_ value: [GroupSectionOut], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeGroupSectionOut.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [GroupSectionOut] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [GroupSectionOut]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeGroupSectionOut.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeHeldPlaceOut: FfiConverterRustBuffer {
     typealias SwiftType = [HeldPlaceOut]
 
@@ -10852,6 +11318,23 @@ public func ffiMoneyTypedDigits(minorUnits: Int64, currencyCode: String, decimal
     )
 })
 }
+/**
+ * The new `groups.order` after moving `group_id` within `visible` (the
+ * unpinned groups in the order the list shows them now, whatever the sort),
+ * cut to the first 256. The shell writes it as `groups.order` AND writes
+ * `custom` as `groups.sort`: a move is what switches the list to the custom
+ * order.
+ */
+public func ffiMoveGroup(visible: [String], groupId: String, to: GroupMove) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_skipti_core_fn_func_ffi_move_group(
+        FfiConverterSequenceString.lower(visible),
+        FfiConverterString.lower(groupId),
+        FfiConverterTypeGroupMove_lower(to),uniffiCallStatus
+    )
+})
+}
 public func ffiNamedGroup(group: GroupWire, selfId: String, members: [MemberWire])throws  -> NamedGroupWire  {
     return try  FfiConverterTypeNamedGroupWire_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
@@ -10866,6 +11349,38 @@ public func ffiNewParticipantId() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_skipti_core_fn_func_ffi_new_participant_id(uniffiCallStatus
+    )
+})
+}
+/**
+ * The Groups tab's list: pinned groups, then sections. `order`, `pins` and
+ * `sort` are the account's `groups.order`, `groups.pins` and `groups.sort`
+ * settings (empty when unset; an unreadable list reads as empty, an unknown
+ * sort as `custom`); `default_currency` is the phone's default currency (may
+ * be empty). See `group_order::order_groups` for each sort's rule.
+ */
+public func ffiOrderGroups(groups: [GroupOrderIn], order: String, pins: String, sort: String, defaultCurrency: String) -> GroupOrderOut  {
+    return try!  FfiConverterTypeGroupOrderOut_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_skipti_core_fn_func_ffi_order_groups(
+        FfiConverterSequenceTypeGroupOrderIn.lower(groups),
+        FfiConverterString.lower(order),
+        FfiConverterString.lower(pins),
+        FfiConverterString.lower(sort),
+        FfiConverterString.lower(defaultCurrency),uniffiCallStatus
+    )
+})
+}
+/**
+ * The new `groups.pins` with `group_id` pinned last; `pins` unchanged when it
+ * is already pinned, is not a group id, or 64 groups are pinned already.
+ */
+public func ffiPinGroup(pins: String, groupId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_skipti_core_fn_func_ffi_pin_group(
+        FfiConverterString.lower(pins),
+        FfiConverterString.lower(groupId),uniffiCallStatus
     )
 })
 }
@@ -11069,6 +11584,18 @@ public func ffiSyncKeyGenerate() -> Data  {
     return try!  FfiConverterData.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_skipti_core_fn_func_ffi_sync_key_generate(uniffiCallStatus
+    )
+})
+}
+/**
+ * The new `groups.pins` without `group_id`; the rest keep their order.
+ */
+public func ffiUnpinGroup(pins: String, groupId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_skipti_core_fn_func_ffi_unpin_group(
+        FfiConverterString.lower(pins),
+        FfiConverterString.lower(groupId),uniffiCallStatus
     )
 })
 }
@@ -11345,10 +11872,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_skipti_core_checksum_func_ffi_money_typed_digits() != 50111) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_skipti_core_checksum_func_ffi_move_group() != 24881) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_skipti_core_checksum_func_ffi_named_group() != 62596) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_skipti_core_checksum_func_ffi_new_participant_id() != 35701) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_skipti_core_checksum_func_ffi_order_groups() != 32710) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_skipti_core_checksum_func_ffi_pin_group() != 22081) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_skipti_core_checksum_func_ffi_plan_import() != 24418) {
@@ -11400,6 +11936,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_skipti_core_checksum_func_ffi_sync_key_generate() != 11587) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_skipti_core_checksum_func_ffi_unpin_group() != 54083) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_skipti_core_checksum_func_ffi_write_as_expense() != 37948) {

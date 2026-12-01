@@ -174,6 +174,8 @@ class MainActivity : ComponentActivity() {
         // D-249 fix wave (M6): Your spending's view and Spending on Home, before the first frame (no flip from the
         // defaults on Home or the page).
         SpendingPrefs.load(applicationContext)
+        // D-265: the Groups tab's order, pins and sort (they follow the account), before the first frame.
+        GroupOrderPrefs.load(applicationContext)
         setContent {
             // The phone's configuration with the chosen mode's night bit, so
             // every screen's `isSystemInDarkTheme()` follows the setting, and

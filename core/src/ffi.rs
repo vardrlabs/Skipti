@@ -3019,6 +3019,55 @@ pub struct SettingOut {
     pub device_id: String,
 }
 
+// ---------------------------------------------------------------------------
+// D-265 (ADR-0043, amended): the Groups tab's order, pins and sort. The rules
+// live in `group_order`; the shells call these and never order groups
+// themselves.
+// ---------------------------------------------------------------------------
+
+/// The Groups tab's list: pinned groups, then sections. `order`, `pins` and
+/// `sort` are the account's `groups.order`, `groups.pins` and `groups.sort`
+/// settings (empty when unset; an unreadable list reads as empty, an unknown
+/// sort as `custom`); `default_currency` is the phone's default currency (may
+/// be empty). See `group_order::order_groups` for each sort's rule.
+#[uniffi::export]
+pub fn ffi_order_groups(
+    groups: Vec<crate::group_order::GroupOrderIn>,
+    order: String,
+    pins: String,
+    sort: String,
+    default_currency: String,
+) -> crate::group_order::GroupOrderOut {
+    crate::group_order::order_groups(&groups, &order, &pins, &sort, &default_currency)
+}
+
+/// The new `groups.pins` with `group_id` pinned last; `pins` unchanged when it
+/// is already pinned, is not a group id, or 64 groups are pinned already.
+#[uniffi::export]
+pub fn ffi_pin_group(pins: String, group_id: String) -> String {
+    crate::group_order::pin_group(&pins, &group_id)
+}
+
+/// The new `groups.pins` without `group_id`; the rest keep their order.
+#[uniffi::export]
+pub fn ffi_unpin_group(pins: String, group_id: String) -> String {
+    crate::group_order::unpin_group(&pins, &group_id)
+}
+
+/// The new `groups.order` after moving `group_id` within `visible` (the
+/// unpinned groups in the order the list shows them now, whatever the sort),
+/// cut to the first 256. The shell writes it as `groups.order` AND writes
+/// `custom` as `groups.sort`: a move is what switches the list to the custom
+/// order.
+#[uniffi::export]
+pub fn ffi_move_group(
+    visible: Vec<String>,
+    group_id: String,
+    to: crate::group_order::GroupMove,
+) -> String {
+    crate::group_order::move_group(&visible, &group_id, to)
+}
+
 /// D-185: one phone's name.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct DeviceNameOut {

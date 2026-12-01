@@ -1870,10 +1870,12 @@ final class ThemeArtTests: XCTestCase {
             try files.reduce(0) { $0 + (try appSource($1).components(separatedBy: needle).count - 1) }
         }
         // D-249: 42, Your spending's total card kicker, its where card and its Expenses label.
-        XCTAssertEqual(try count(".sectionLabel("), 43) // D-254: 43, the Sync card's label while not approved. // D-241: the currency list's Suggested label. D-223: Lately's label, inside its card. D-234: App icon's label went (its header row says it).
+        // D-265: 44, the Groups tab's section header (Pinned, All groups, a currency code, Settled), one call for all.
+        XCTAssertEqual(try count(".sectionLabel("), 44) // D-254: 43, the Sync card's label while not approved. // D-241: the currency list's Suggested label. D-223: Lately's label, inside its card. D-234: App icon's label went (its header row says it).
         // D-221: a block's currency when there are several. D-225 Task 6: 21, Add expense's split hint (A6, A8).
         // D-249: 23, the spending card's "This month" and the table's column heads.
-        XCTAssertEqual(try count(".microLabelFont("), 24) // D-254: 24, that card's value (Waiting, Off).
+        // D-265: 25, the Groups tab's section header's count ("Pinned  2").
+        XCTAssertEqual(try count(".microLabelFont("), 25) // D-254: 24, that card's value (Waiting, Off).
     }
 
     /// D-217: the Norse ornament's row holds its rune; Android's twin pins `ROW_HEIGHT`. D-226 (art.py section 46): 20
@@ -2049,11 +2051,13 @@ final class ThemeArtTests: XCTestCase {
     /// D-220 fix wave (I1): each "People in X" link on a Groups card (the photo card's and the plain card's) is at
     /// least 44 pt tall with its whole frame the tap; a text-only label is hit only on its line, about 17 pt.
     func testThePeopleLinksAreFortyFourPointsTall() throws {
-        let links = try appSource("GroupsScreen.swift")
-            .components(separatedBy: "PeopleScreen(store: store, groupID: named.group.id) { reload(); OverviewActions.changed() }").dropFirst()
+        // D-265 fix wave: each link pushes from the screen (`open(_:people:)`), so a hold's release never also opens it.
+        let screen = try appSource("GroupsScreen.swift")
+        XCTAssertTrue(screen.contains("PeopleScreen(store: store, groupID: opened.id) { reload(); OverviewActions.changed() }"))
+        let links = screen.components(separatedBy: "Button { open(named.group.id, people: true) } label: {").dropFirst()
         XCTAssertEqual(links.count, 2, "the photo card's link and the plain card's")
         for link in links {
-            let label = try slice(link, from: "} label: {", to: "\n                }\n")
+            let label = try slice("} label: {" + link, from: "} label: {", to: "\n                }\n")
             XCTAssertTrue(label.contains("GroupsCopy.people(named.group.name)"), label)
             XCTAssertTrue(label.contains(".frame(minHeight: 44, alignment: .leading)"), label)
             XCTAssertTrue(label.contains(".contentShape(Rectangle())"), label)

@@ -14,10 +14,12 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import uniffi.skipti_core.GroupOpIn
 import uniffi.skipti_core.SettingOut
+import uniffi.skipti_core.ffiEncodeGroupOp
 
 /**
  * D-244 (ADR-0043): with an account, a phone's plain preferences follow the account: theme, light or dark, text size,
- * Less motion, Haptics, the app icon choice and the default currency. Each is a personal `setting` record in the
+ * Less motion, Haptics, the app icon choice and the default currency (and since D-265 the Groups tab's order, pins and
+ * sort). Each is a personal `setting` record in the
  * account's own log (core's `GroupOpIn.Setting`, latest write per key); every phone applies the latest on arrival, at
  * launch, and at its first sign-in, where the account's values win and this phone fills only what the account lacks.
  * Without an account nothing is written (GUARANTEES #5); with sync off a record waits on this phone (`push` is gated by
@@ -40,6 +42,10 @@ object SettingsSync {
 
         /** A switch, kept as a Boolean, written `true` or `false`. */
         FLAG,
+
+        /** D-265: a list of group ids (32 lowercase hex each, no separator), kept as a string; empty is a value (nothing
+         *  pinned, no order of your own), never "unset". */
+        IDS,
     }
 
     // The wire keys: iOS's storage keys, permanent from D-244. Named once, here.
@@ -50,6 +56,13 @@ object SettingsSync {
     const val HAPTICS = "appearance.haptics"
     const val ICON = "appearance.icon"
     const val CURRENCY = "money.default-currency"
+    // D-265 (ADR-0043 amended): the Groups tab's order, pins and sort.
+    const val GROUPS_ORDER = "groups.order"
+    const val GROUPS_PINS = "groups.pins"
+    const val GROUPS_SORT = "groups.sort"
+
+    /** D-265: the three keys GroupOrderPrefs reads. */
+    val GROUPS_KEYS: Set<String> = setOf(GROUPS_ORDER, GROUPS_PINS, GROUPS_SORT)
 
     /** A synced setting: its wire key, how its value is kept, and where THIS phone keeps it (the preferences file and
      *  the key in it). The one map between the wire's names and Android's. */
@@ -66,6 +79,9 @@ object SettingsSync {
         Synced(HAPTICS, Kind.FLAG, Appearance.PREFS, HapticsSetting.STORAGE_KEY),
         Synced(ICON, Kind.WORD, Appearance.PREFS, AppIconChoice.STORAGE_KEY),
         Synced(CURRENCY, Kind.WORD, DefaultCurrency.PREFS, DefaultCurrency.KEY),
+        Synced(GROUPS_ORDER, Kind.IDS, GroupOrderPrefs.PREFS, GroupOrderPrefs.ORDER),
+        Synced(GROUPS_PINS, Kind.IDS, GroupOrderPrefs.PREFS, GroupOrderPrefs.PINS),
+        Synced(GROUPS_SORT, Kind.WORD, GroupOrderPrefs.PREFS, GroupOrderPrefs.SORT),
     )
 
     /** Kept per phone, never synced, and ignored if one ever arrives (iOS's names, the wire's): the app lock's timeout
@@ -102,6 +118,8 @@ object SettingsSync {
         LESS_MOTION, HAPTICS -> value == "true" || value == "false"
         ICON -> AppIconChoice.entries.any { it.stored == value }
         CURRENCY -> value in DefaultCurrency.all
+        // D-265: core's own rule for these three (an id list's shape and cap, a sort word), asked of core's encoder.
+        GROUPS_ORDER, GROUPS_PINS, GROUPS_SORT -> runCatching { ffiEncodeGroupOp(GroupOpIn.Setting(key, value)) }.isSuccess
         else -> false
     }
 
@@ -115,7 +133,7 @@ object SettingsSync {
         val p = prefs(e.file)
         if (!p.contains(e.pref)) return null
         return when (e.kind) {
-            Kind.WORD -> p.getString(e.pref, null)
+            Kind.WORD, Kind.IDS -> p.getString(e.pref, null)
             Kind.STEP -> encode(p.getInt(e.pref, 0))
             Kind.FLAG -> encode(p.getBoolean(e.pref, false))
         }
@@ -127,7 +145,7 @@ object SettingsSync {
         val e = entry(key) ?: return
         val edit = prefs(e.file).edit()
         when (e.kind) {
-            Kind.WORD -> edit.putString(e.pref, value)
+            Kind.WORD, Kind.IDS -> edit.putString(e.pref, value)
             Kind.STEP -> edit.putInt(e.pref, value.toIntOrNull() ?: return)
             Kind.FLAG -> edit.putBoolean(e.pref, value == "true")
         }
@@ -209,6 +227,8 @@ object SettingsSync {
         if (keys.isEmpty()) return
         if (keys.any { entry(it)?.file == Appearance.PREFS }) Appearance.reload(context, keys)
         if (CURRENCY in keys) DefaultCurrency.load(context)
+        // D-265: the Groups tab and Home's ledgers re-order at once, a tap's or an arrival's.
+        if (keys.any { it in GROUPS_KEYS }) GroupOrderPrefs.load(context)
     }
 
     // ---- The apply path ----

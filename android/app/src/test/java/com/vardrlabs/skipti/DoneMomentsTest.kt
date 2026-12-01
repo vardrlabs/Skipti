@@ -1234,6 +1234,15 @@ class DoneMomentsTest {
         return if (Type.face(Role.BODY, theme) == Face.GROTESK) drawn * vardrWeightBound else drawn
     }
 
+    /** D-265 fix wave: [text] in [theme]'s body face at [size] sp, kerned, from the bundled TTFs (Vardr Labs' width times
+     *  the bound iOS proves): a Group menu row's words. */
+    private fun menuWidth(text: String, theme: AppTheme, size: Float): Double {
+        val styled = java.text.AttributedString(text)
+        styled.addAttribute(java.awt.font.TextAttribute.FONT, bodyFont(theme).deriveFont(size))
+        val drawn = java.awt.font.TextLayout(styled.iterator, java.awt.font.FontRenderContext(null, true, true)).advance.toDouble()
+        return if (Type.face(Role.BODY, theme) == Face.GROTESK) drawn * vardrWeightBound else drawn
+    }
+
     /** As many words on a line as fit (Android's line breaker), the twin of iOS's `GreedyWrap.lines`. */
     private fun greedy(text: String, room: Double, measure: (String) -> Double): List<String> {
         val lines = mutableListOf<String>()
@@ -1265,6 +1274,27 @@ class DoneMomentsTest {
             measured++
         }
         assertTrue("the table is not empty: $measured", measured > 50)
+        // D-265 fix wave: the Groups tab's two menus, in their fixed widths: every Sort row's title and hint side by
+        // side (`GroupMenu.beside`, the layout's one decision: a row that failed would drop its hint under its title),
+        // and every press-and-hold item on its line, in every theme at the default text size; each menu fits the
+        // narrowest phone inside its margins.
+        for (theme in AppTheme.entries) {
+            val sortRoom = GroupMenu.room(GroupMenu.SORT_WIDTH) - slack
+            for (sort in GroupSort.entries) {
+                val title = menuWidth(sort.title, theme, 16f)
+                val hint = menuWidth(sort.hint, theme, TypeScale.footnote)
+                assertTrue("$theme ${sort.title} $title + ${GroupMenu.HINT_GAP} + ${sort.hint} $hint in $sortRoom",
+                    GroupMenu.beside(title.toFloat(), hint.toFloat(), sortRoom.toFloat()))
+            }
+            for (action in GroupAction.entries) {
+                val drawn = menuWidth(action.word, theme, 16f)
+                assertTrue("$theme ${action.word} is $drawn wide", drawn <= GroupMenu.room(GroupMenu.HOLD_WIDTH) - slack)
+            }
+        }
+        assertTrue("the Sort menu fits a 360 dp phone", GroupMenu.SORT_WIDTH <= 360 - 2 * GroupMenu.MARGIN)
+        // Its negative: the widest Sort row does not fit a menu 60 narrower (the instrument sees a wrap).
+        assertFalse(GroupMenu.beside(menuWidth("Amount outstanding", AppTheme.VARDR, 16f).toFloat(),
+            menuWidth("per currency", AppTheme.VARDR, TypeScale.footnote).toFloat(), (GroupMenu.room(GroupMenu.SORT_WIDTH - 60) - slack).toFloat()))
         // The negative: the old Haptics words do not fit a 360 dp switch row in Aurora.
         val haptics = SummaryRow("Haptics", listOf("A tap when something is done"), tile = true, trailing = ThemeArt.m("switchWidth").toDouble())
         assertTrue("the instrument sees truncation", summaryWidth(haptics.parts, AppTheme.AURORA) > column(360.0, haptics) - slack)

@@ -769,7 +769,8 @@ final class ThemeMotionTests: XCTestCase {
         }
         // D-217 final fix: 21, the two Join sheets' Cancels are now one conditional item in JoinScreen.
         // D-249: 22, Your spending's Export Just me.
-        XCTAssertEqual(items, 22, "a new toolbar item takes .barTint() and moves this count on purpose")
+        // D-265: 24, the Groups tab's Sort button (one item, written twice for iOS 26's hidden glass behind its own pill).
+        XCTAssertEqual(items, 24, "a new toolbar item takes .barTint() and moves this count on purpose")
     }
 
     /// D-224 (E3): the done moments' motion, goldens re-typed from .drafts/d224/motion.py part 6 (never read back from
@@ -1071,7 +1072,9 @@ final class ThemeMotionTests: XCTestCase {
         XCTAssertEqual(readers, ["AccountHubScreen.swift": 1, "DoneMoments.swift": 4, "HomeShell.swift": 1, "ListRows.swift": 1,
                                  "OverviewScreen.swift": 1, "Settled.swift": 1, "SkiptiTabBar.swift": 2, "ThemeMotion.swift": 7,
                                  // D-245: the welcome's step change and its progress (a moment) read the door.
-                                 "Welcome.swift": 2],
+                                 "Welcome.swift": 2,
+                                 // D-265: the Groups tab's drop gap opening (a moment) reads the door.
+                                 "GroupsScreen.swift": 1],
                        "every reader reads the door")
         let applier = try XCTUnwrap(try appSource("Appearance.swift").components(separatedBy: "struct AppearanceApplier: ViewModifier {").last)
         XCTAssertTrue(applier.contains("@Environment(\\.accessibilityReduceMotion) private var systemReduceMotion"))

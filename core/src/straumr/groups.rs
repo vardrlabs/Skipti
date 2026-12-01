@@ -307,6 +307,23 @@ pub const SETTING_KEY_DEFAULT_CURRENCY: &str = "money.default-currency";
 /// already drop such a key; core refuses one too, so no account record can
 /// carry one to a build that forgets. Compared ignoring ASCII case.
 pub const SETTING_PER_PHONE_PREFIXES: [&str; 2] = ["applock.", "privacy."];
+/// D-265 (ADR-0043, amended): the Groups tab's own order, synced: distinct
+/// group ids, 32 lowercase hex each, joined with no separator, at most
+/// `GROUPS_ORDER_MAX_IDS`. This key and `SETTING_KEY_GROUPS_PINS` take the
+/// id list rule INSTEAD of the 64-character value cap (64 characters hold
+/// two ids); an empty list is a valid value.
+pub const SETTING_KEY_GROUPS_ORDER: &str = "groups.order";
+/// D-265: the pinned groups, in pin order, as an id list (at most
+/// `GROUPS_PINS_MAX_IDS`).
+pub const SETTING_KEY_GROUPS_PINS: &str = "groups.pins";
+/// D-265: how the Groups tab sorts: one of `GROUP_SORTS`.
+pub const SETTING_KEY_GROUPS_SORT: &str = "groups.sort";
+/// D-265: the most ids `groups.order` holds (8,192 characters).
+pub const GROUPS_ORDER_MAX_IDS: usize = 256;
+/// D-265: the most ids `groups.pins` holds (2,048 characters).
+pub const GROUPS_PINS_MAX_IDS: usize = 64;
+/// D-265: the sort words `groups.sort` may hold; `custom` is the default.
+pub const GROUP_SORTS: [&str; 5] = ["custom", "newest", "oldest", "amount", "activity"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GroupOpError {
@@ -325,10 +342,35 @@ impl fmt::Display for GroupOpError {
     }
 }
 
-fn is_id(s: &str) -> bool {
+pub(crate) fn is_id(s: &str) -> bool {
     s.len() == 32
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// D-265: a stored id list (`groups.order`, `groups.pins`) as its ids, or
+/// None when it breaks the rule: a length that is a multiple of 32, every
+/// character lowercase hex, no id twice, at most `max` ids. Empty is an
+/// empty list.
+pub(crate) fn id_list(value: &str, max: usize) -> Option<Vec<&str>> {
+    if !value.len().is_multiple_of(32) || value.len() / 32 > max {
+        return None;
+    }
+    if !value
+        .bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return None;
+    }
+    // ASCII from here, so every 32-byte cut is on a character boundary.
+    let ids: Vec<&str> = (0..value.len() / 32)
+        .map(|i| &value[i * 32..(i + 1) * 32])
+        .collect();
+    let mut seen = BTreeSet::new();
+    if !ids.iter().all(|id| seen.insert(*id)) {
+        return None;
+    }
+    Some(ids)
 }
 
 fn check_id(what: &str, s: &str) -> Result<(), GroupOpError> {
@@ -365,7 +407,8 @@ fn check_group_name(name: &str) -> Result<(), GroupOpError> {
 
 /// D-244: a setting as a shell may write it. The key is 1 to 48 characters of
 /// `A-Z a-z 0-9 . -` and (D-259) not a per-phone key; the value is trimmed, 1 to 64 characters, no control
-/// characters (the member name rule); a default currency is a code core knows.
+/// characters (the member name rule); a default currency is a code core knows. D-265: `groups.order` and
+/// `groups.pins` take the id list rule (`id_list`) instead of the value rule, and `groups.sort` is a sort word.
 fn check_setting(key: &str, value: &str) -> Result<(), GroupOpError> {
     let key_ok = !key.is_empty()
         && key.len() <= SETTING_KEY_MAX_CHARS
@@ -384,6 +427,20 @@ fn check_setting(key: &str, value: &str) -> Result<(), GroupOpError> {
             "setting key {key:?} is kept on each phone and never synced"
         )));
     }
+    let id_cap = match key {
+        SETTING_KEY_GROUPS_ORDER => Some(GROUPS_ORDER_MAX_IDS),
+        SETTING_KEY_GROUPS_PINS => Some(GROUPS_PINS_MAX_IDS),
+        _ => None,
+    };
+    if let Some(cap) = id_cap {
+        return match id_list(value, cap) {
+            Some(_) => Ok(()),
+            None => Err(GroupOpError::Invalid(format!(
+                "setting {key:?}: {} characters are not a list of at most {cap} distinct group ids",
+                value.chars().count()
+            ))),
+        };
+    }
     if value.is_empty()
         || value.trim() != value
         || value.chars().count() > SETTING_VALUE_MAX_CHARS
@@ -393,6 +450,9 @@ fn check_setting(key: &str, value: &str) -> Result<(), GroupOpError> {
     }
     if key == SETTING_KEY_DEFAULT_CURRENCY {
         Currency::parse(value).map_err(|_| GroupOpError::Invalid(format!("currency {value:?}")))?;
+    }
+    if key == SETTING_KEY_GROUPS_SORT && !GROUP_SORTS.contains(&value) {
+        return Err(GroupOpError::Invalid(format!("group sort {value:?}")));
     }
     Ok(())
 }
@@ -5517,5 +5577,128 @@ mod tests {
             ]
         );
         assert!(p.pending.is_empty() && p.contested.is_empty());
+    }
+
+    // ---- D-265 (ADR-0043, amended): the Groups tab's order, pins and sort ----
+
+    fn ids(ns: impl IntoIterator<Item = u8>) -> String {
+        ns.into_iter().map(hex).collect()
+    }
+
+    fn refused(key: &str, value: &str) -> bool {
+        let raw = format!(r#"{{"op":"setting","key":"{key}","value":"{value}"}}"#);
+        let at_encode = matches!(encode(&setting(key, value)), Err(GroupOpError::Invalid(_)));
+        let at_decode = matches!(decode(raw.as_bytes()), Err(GroupOpError::Invalid(_)));
+        assert_eq!(at_encode, at_decode, "{key} {value:?}");
+        at_encode
+    }
+
+    /// `groups.order` and `groups.pins` hold distinct 32-hex ids with no
+    /// separator, past the 64-character cap and up to their own caps (256 and
+    /// 64 ids), empty included; every other key keeps the 64-character cap.
+    #[test]
+    fn the_groups_id_lists_take_their_own_rule() {
+        assert_eq!(SETTING_KEY_GROUPS_ORDER, "groups.order");
+        assert_eq!(SETTING_KEY_GROUPS_PINS, "groups.pins");
+        assert_eq!((GROUPS_ORDER_MAX_IDS, GROUPS_PINS_MAX_IDS), (256, 64));
+        let order_cap: String = (0..=255u8).map(hex).collect();
+        let pins_cap = ids(0..64);
+        assert_eq!((order_cap.len(), pins_cap.len()), (8192, 2048));
+        for (key, value) in [
+            (SETTING_KEY_GROUPS_ORDER, String::new()),
+            (SETTING_KEY_GROUPS_ORDER, ids([7])),
+            (SETTING_KEY_GROUPS_ORDER, ids([7, 1, 0xab])),
+            (SETTING_KEY_GROUPS_ORDER, ids(0..65)),
+            (SETTING_KEY_GROUPS_ORDER, order_cap.clone()),
+            (SETTING_KEY_GROUPS_PINS, String::new()),
+            (SETTING_KEY_GROUPS_PINS, ids([0xab, 7, 1])),
+            (SETTING_KEY_GROUPS_PINS, pins_cap.clone()),
+        ] {
+            assert!(!refused(key, &value), "{key} {} chars", value.len());
+        }
+        let upper = ids([7]) + &hex(0xab).to_uppercase();
+        for key in [SETTING_KEY_GROUPS_ORDER, SETTING_KEY_GROUPS_PINS] {
+            for value in [
+                ids([7]) + "0",                 // not a multiple of 32
+                ids([7])[..31].to_string(),     // one short
+                upper.clone(),                  // uppercase hex
+                ids([7, 1, 7]),                 // an id twice
+                ids([7]).replace('7', "g"),     // not hex
+                format!(" {}", &ids([7])[1..]), // a space
+            ] {
+                assert!(refused(key, &value), "{key} {value:?}");
+            }
+        }
+        // One id too many for each.
+        let mut too_many = order_cap.clone();
+        too_many.push_str(&"f".repeat(32));
+        assert!(refused(SETTING_KEY_GROUPS_ORDER, &too_many));
+        assert!(refused(SETTING_KEY_GROUPS_PINS, &ids(0..65)));
+        // Every other key still refuses 65 characters, even a valid id list,
+        // and an empty value.
+        for key in ["groups.orders", "groups", "appearance.theme", "k"] {
+            assert!(!refused(key, &ids([7, 1])), "{key}");
+            assert!(refused(key, &(ids([7, 1]) + "0")), "{key}");
+            assert!(refused(key, &ids([7, 1, 2])), "{key}");
+            assert!(refused(key, ""), "{key}");
+        }
+        assert!(encode(&setting(SETTING_KEY_GROUPS_ORDER, &ids([7, 7])))
+            .unwrap_err()
+            .to_string()
+            .contains("not a list of at most 256 distinct group ids"));
+    }
+
+    /// `groups.sort` is one of the five sort words, exactly; the same words
+    /// under another key are only text.
+    #[test]
+    fn the_groups_sort_is_a_sort_word() {
+        assert_eq!(SETTING_KEY_GROUPS_SORT, "groups.sort");
+        assert_eq!(
+            GROUP_SORTS,
+            ["custom", "newest", "oldest", "amount", "activity"]
+        );
+        for word in GROUP_SORTS {
+            assert!(!refused(SETTING_KEY_GROUPS_SORT, word), "{word}");
+        }
+        for word in [
+            "Custom",
+            "NEWEST",
+            "alphabetical",
+            "name",
+            "custom.",
+            "x",
+            "",
+        ] {
+            assert!(refused(SETTING_KEY_GROUPS_SORT, word), "{word}");
+        }
+        assert!(!refused("groups.sorts", "alphabetical"));
+    }
+
+    /// A long id list is projected like any setting; a broken one lands in
+    /// rejected and the valid write before it stands.
+    #[test]
+    fn a_groups_id_list_projects_and_a_broken_one_is_rejected() {
+        let order = ids(0..10);
+        let recs = vec![
+            rec(vid(1000, 0, 1), &setting(SETTING_KEY_GROUPS_ORDER, &order)),
+            OpRecord {
+                id: vid(2000, 0, 1),
+                bytes: format!(
+                    r#"{{"op":"setting","key":"groups.order","value":"{}"}}"#,
+                    ids([1, 1])
+                )
+                .into_bytes(),
+            },
+            rec(vid(1500, 0, 2), &setting(SETTING_KEY_GROUPS_SORT, "amount")),
+        ];
+        let p = project(&recs);
+        assert_eq!(
+            p.settings,
+            vec![
+                held_setting("groups.order", &order, vid(1000, 0, 1)),
+                held_setting("groups.sort", "amount", vid(1500, 0, 2)),
+            ]
+        );
+        assert_eq!(p.rejected, vec![vid(2000, 0, 1).render()]);
     }
 }

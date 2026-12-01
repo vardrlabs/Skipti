@@ -119,19 +119,11 @@ enum HomeOverview {
     static func load(_ store: LedgerStore) throws
         -> (named: [NamedGroupWire], overview: OverviewOut, progress: [String: [SettledProgressOut]]) {
         let named = try store.namedGroups()
-        let removed = try store.removedPeople()
         let expenses = try store.loadExpenses()
         let settlements = try store.loadSettlements().map(\.asInput)
         let redistributions = try store.loadRedistributions()
-        let overview = try ffiOverview(
-            groups: named.map {
-                OverviewGroupIn(groupId: $0.group.id, viewer: $0.selfId, members: $0.members,
-                                removed: removed[$0.group.id] ?? [])
-            },
-            expenses: expenses.map(\.asInput),
-            settlements: settlements,
-            redistributions: redistributions
-        )
+        let overview = try overview(named: named, removed: try store.removedPeople(), expenses: expenses,
+                                    settlements: settlements, redistributions: redistributions)
         var progress: [String: [SettledProgressOut]] = [:]
         let overflowed = Set(overview.groups.filter(\.overflowed).map(\.groupId))
         for n in named where !overflowed.contains(n.group.id) {
@@ -144,6 +136,27 @@ enum HomeOverview {
                 settlementCurrency: n.group.settlementCurrency)
         }
         return (named, overview, progress)
+    }
+
+    /// The one `ffiOverview` call Home makes: the viewer's nets per group.
+    private static func overview(named: [NamedGroupWire], removed: [String: [MemberWire]], expenses: [LedgerStore.ExpenseDTO],
+                                 settlements: [SettlementInput], redistributions: [RedistributionInput]) throws -> OverviewOut {
+        try ffiOverview(
+            groups: named.map {
+                OverviewGroupIn(groupId: $0.group.id, viewer: $0.selfId, members: $0.members,
+                                removed: removed[$0.group.id] ?? [])
+            },
+            expenses: expenses.map(\.asInput),
+            settlements: settlements,
+            redistributions: redistributions
+        )
+    }
+
+    /// D-265: the same overview for the Groups tab's amount sort (its own vault read). Android's twin is
+    /// `HomeOverview.overviewOf(store, named)`.
+    static func overview(_ store: LedgerStore, named: [NamedGroupWire]) throws -> OverviewOut {
+        try overview(named: named, removed: try store.removedPeople(), expenses: try store.loadExpenses(),
+                     settlements: try store.loadSettlements().map(\.asInput), redistributions: try store.loadRedistributions())
     }
 
     /// D-259: one group's settled blocks, or none (no meter) when core says its sums are out of range (`Overflow`);
@@ -200,6 +213,15 @@ final class GroupOpening {
 }
 
 /// The group page Home pushes for `GroupOpening`.
+/// D-265 fix wave (Minor 5): what Home reads in one pass off the main thread.
+struct HomeRead {
+    let named: [NamedGroupWire]
+    let overview: OverviewOut
+    let progress: [String: [SettledProgressOut]]
+    let feed: ActivityFeed.Loaded
+    let order: [GroupOrderIn]
+}
+
 struct OpenedGroup: Hashable, Identifiable {
     let id: String
 }
@@ -211,6 +233,17 @@ struct OverviewScreen: View {
     var onSettle: () -> Void
 
     @State private var groups: [NamedGroupWire] = []
+    /// D-265: core's ordering inputs, read with Home, and the Groups tab's three settings: "Your ledgers" shows the
+    /// Groups tab's order (pins, then the sort), and follows a tap or an arrival at once.
+    @State private var orderInputs: [GroupOrderIn] = []
+    /// D-265 fix wave (Minor 7): core's layout once per change of what it reads, not once per body evaluation.
+    @State private var orderMemo = GroupLayoutMemo()
+    /// D-265 fix wave (Minor 5): the newest read; an older one that lands after it is dropped.
+    @State private var homeGeneration = 0
+    @AppStorage(GroupOrderPrefs.orderKey) private var storedOrder = ""
+    @AppStorage(GroupOrderPrefs.pinsKey) private var storedPins = ""
+    @AppStorage(GroupOrderPrefs.sortKey) private var storedSort = ""
+    @AppStorage(DefaultCurrency.storageKey) private var currencyRaw: String?
     @State private var overview: OverviewOut?
     /// D-223: each group's settled blocks (the cards' meters) and Lately's read, both from `load()`.
     @State private var progress: [String: [SettledProgressOut]] = [:]
@@ -303,7 +336,10 @@ struct OverviewScreen: View {
                         // D-223 (Design 1, L52): "Your ledgers" and the grid; the old per-group scroller went (L55).
                         if !groups.isEmpty {
                             section(LedgerCopy.title)
-                            LedgerGrid(count: groups.count) { i in AnyView(ledgerCard(groups[i])) }
+                            let ledgers = GroupOrdering.ordered(groups, orderMemo.layout(
+                                orderInputs, order: storedOrder, pins: storedPins, sort: storedSort,
+                                currency: DefaultCurrency.current(stored: currencyRaw)))
+                            LedgerGrid(count: ledgers.count) { i in AnyView(ledgerCard(ledgers[i])) }
                         }
                         // D-249 (decision 163): Your spending, full width under the ledgers; Spending on Home hides it.
                         if loaded && spendingOnHome {
@@ -412,28 +448,49 @@ struct OverviewScreen: View {
         usernameState = UsernameState.merge(known: usernameState, read: read, signedIn: Account.shared.isSignedIn)
     }
 
+    /// D-265 fix wave (Minor 5): Home's reads run off the main thread (measured on a 3,000-record vault, the fix wave's
+    /// report: about 190 ms on the simulator's main thread, 785 ms the first time), then land on it together; a read
+    /// that a newer one overtook is dropped. Android's twin reads on `Dispatchers.IO`.
     private func load() {
-        do {
-            let home = try HomeOverview.load(store)
-            // Views-extra 2: Lately is read here, inside Home's own catch: a failed read is the error line (the last
-            // good Home stays, as Android's), never an empty feed. Home only reads it; Activity marks it seen. Only
-            // with groups (Android's condition): every entry is a group's, and the read reaches `ensureSelf`, which
-            // would write the self record on a fresh phone.
-            let feed = home.named.isEmpty ? ActivityFeed.Loaded() : try ActivityFeed.load(store, group: nil)
-            overview = home.overview
-            groups = home.named
-            progress = home.progress
-            lately = feed
-            nowMs = RelativeWhen.nowMs
-            needsYourName = false
-            error = nil
-            loadSpending()
-        } catch LedgerStore.GroupStoreError.needsYourName {
-            needsYourName = true
-        } catch {
-            self.error = String(localized: "Could not load the ledger. \(String(describing: error))")
+        let store = self.store
+        homeGeneration += 1
+        let generation = homeGeneration
+        DispatchQueue.global(qos: .userInitiated).async {
+            let read: Result<HomeRead, Error>
+            do {
+                let home = try HomeOverview.load(store)
+                // Views-extra 2: Lately is read here, inside Home's own catch: a failed read is the error line (the last
+                // good Home stays, as Android's), never an empty feed. Home only reads it; Activity marks it seen. Only
+                // with groups (Android's condition): every entry is a group's, and the read reaches `ensureSelf`, which
+                // would write the self record on a fresh phone.
+                let feed = home.named.isEmpty ? ActivityFeed.Loaded() : try ActivityFeed.load(store, group: nil)
+                let order = GroupOrdering.read(store, named: home.named, overview: home.overview)
+                read = .success(HomeRead(named: home.named, overview: home.overview, progress: home.progress, feed: feed,
+                                         order: order))
+            } catch {
+                read = .failure(error)
+            }
+            DispatchQueue.main.async {
+                guard generation == homeGeneration else { return }
+                switch read {
+                case .success(let home):
+                    overview = home.overview
+                    groups = home.named
+                    orderInputs = home.order
+                    progress = home.progress
+                    lately = home.feed
+                    nowMs = RelativeWhen.nowMs
+                    needsYourName = false
+                    error = nil
+                    loadSpending()
+                case .failure(LedgerStore.GroupStoreError.needsYourName):
+                    needsYourName = true
+                case .failure(let error):
+                    self.error = String(localized: "Could not load the ledger. \(String(describing: error))")
+                }
+                loaded = true
+            }
         }
-        loaded = true
     }
 
     /// D-249: this month's Your spending in the card's view, your name and picture for its tile. A failed read says so on

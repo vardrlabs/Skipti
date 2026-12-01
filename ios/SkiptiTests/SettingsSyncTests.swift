@@ -59,17 +59,19 @@ final class SettingsSyncTests: XCTestCase {
     // MARK: - The table
 
     /// Design section 3: seven keys, the wire key the iOS storage key (permanent), in this order; Less motion and the
-    /// default currency only once chosen. The per-phone keys are none of them.
-    func testTheSyncedKeysAreTheSevenStorageKeys() {
+    /// default currency only once chosen. D-265 adds three: the Groups tab's order and pins (id lists, their own kind)
+    /// and its sort (a word). The per-phone keys are none of them.
+    func testTheSyncedKeysAreTheTenStorageKeys() {
         XCTAssertEqual(SettingsSync.synced.map { $0.key }, [
             "appearance.theme", "appearance.mode", "appearance.textSize", "appearance.lessMotion", "appearance.haptics",
-            "appearance.icon", "money.default-currency",
+            "appearance.icon", "money.default-currency", "groups.order", "groups.pins", "groups.sort",
         ])
         XCTAssertEqual(SettingsSync.synced.map { $0.key }, [
             AppTheme.storageKey, AppearanceMode.storageKey, TextSize.storageKey, MotionSetting.storageKey,
-            HapticsSetting.storageKey, AppIconChoice.storageKey, DefaultCurrency.storageKey,
+            HapticsSetting.storageKey, AppIconChoice.storageKey, DefaultCurrency.storageKey, GroupOrderPrefs.Order.storageKey,
+            GroupOrderPrefs.Pins.storageKey, GroupOrderPrefs.Sort.storageKey,
         ], "the wire key is the phone's own key")
-        XCTAssertEqual(SettingsSync.synced.map { $0.kind }, [.word, .word, .step, .flag, .flag, .word, .word])
+        XCTAssertEqual(SettingsSync.synced.map { $0.kind }, [.word, .word, .step, .flag, .flag, .word, .word, .ids, .ids, .word])
         XCTAssertEqual(SettingsSync.perPhone, [
             LockTimeout.storageKey, ScreenPrivacy.storageKey, CloudSync.syncEnabledKey, AppearanceMode.settledKey,
             AppearanceMode.migratedKey,
@@ -106,9 +108,51 @@ final class SettingsSyncTests: XCTestCase {
             ("money.default-currency", "eur", false), ("money.default-currency", "ZZZ", false),
             ("applock.timeout", "never", false), ("privacy.hide-when-captured", "true", false), ("sync/enabled", "1", false),
         ]
-        for (key, value, known) in table {
-            XCTAssertEqual(SettingsSync.accepts(key, value), known, "\(key) = \(value)")
+        // D-265: core's own rule for the three Groups keys (asked of core): an id list is distinct 32-lowercase-hex ids
+        // with no separator, empty allowed, at most 256 (order) or 64 (pins); the sort is one of five words. Android's
+        // twin table is the same, row for row.
+        let ids = (0..<300).map { String(format: "%032x", $0 + 4096) }
+        let a = String(repeating: "a", count: 32)
+        let b = String(repeating: "0123456789abcdef", count: 2)
+        let groups: [(String, String, Bool)] = [
+            ("groups.order", "", true), ("groups.order", a, true), ("groups.order", a + b, true),
+            ("groups.order", ids.prefix(256).joined(), true), ("groups.order", ids.prefix(257).joined(), false),
+            ("groups.order", a + a, false), ("groups.order", String(a.dropLast()), false),
+            ("groups.order", String(repeating: "A", count: 32), false), ("groups.order", a + "," + b, false),
+            ("groups.order", String(repeating: "g", count: 32), false),
+            ("groups.pins", "", true), ("groups.pins", ids.prefix(64).joined(), true),
+            ("groups.pins", ids.prefix(65).joined(), false), ("groups.pins", a + " ", false),
+            ("groups.sort", "custom", true), ("groups.sort", "newest", true), ("groups.sort", "oldest", true),
+            ("groups.sort", "amount", true), ("groups.sort", "activity", true), ("groups.sort", "Custom", false),
+            ("groups.sort", "", false), ("groups.sort", "name", false), ("groups.other", "custom", false),
+        ]
+        for (key, value, known) in table + groups {
+            XCTAssertEqual(SettingsSync.accepts(key, value), known, "\(key) = \(value.prefix(70))")
         }
+    }
+
+    /// D-265: an id list is kept as a string, and EMPTY is a value (the last pin taken off): stored, read back as "", and
+    /// recorded, never mistaken for "never chosen". A sort word the rules refuse is stored on the phone but never
+    /// recorded. An arrival of an empty list is applied (a value this build knows).
+    func testTheGroupsListsAreKeptAndRecordedEmptyToo() throws {
+        let store = try tempStore(owner: uid)
+        let defaults = tempDefaults()
+        let a = String(repeating: "a", count: 32)
+        XCTAssertNil(SettingsSync.local(GroupOrderPrefs.pinsKey, defaults: defaults), "never chosen")
+        XCTAssertTrue(SettingsSync.write(GroupOrderPrefs.pinsKey, a, store: store, defaults: defaults, uid: uid))
+        XCTAssertTrue(SettingsSync.write(GroupOrderPrefs.pinsKey, "", store: store, defaults: defaults, uid: uid))
+        XCTAssertTrue(SettingsSync.write(GroupOrderPrefs.sortKey, "amount", store: store, defaults: defaults, uid: uid))
+        XCTAssertFalse(SettingsSync.write(GroupOrderPrefs.sortKey, "name", store: store, defaults: defaults, uid: uid),
+                       "not a sort word: no record")
+        XCTAssertEqual(defaults.string(forKey: GroupOrderPrefs.pinsKey), "")
+        XCTAssertEqual(SettingsSync.local(GroupOrderPrefs.pinsKey, defaults: defaults), "")
+        XCTAssertEqual(defaults.string(forKey: GroupOrderPrefs.sortKey), "name", "the phone keeps the value")
+        XCTAssertEqual(try settingRecords(store).map { "\($0.key)=\($0.value)" },
+                       ["groups.pins=\(a)", "groups.pins=", "groups.sort=amount"])
+        let pass = SettingsSync.toApply([setting("groups.pins", "", id: "9:0:\(other)", device: other),
+                                         setting("groups.order", a, id: "9:1:\(other)", device: other)],
+                                        applied: [:], device: "self-device")
+        XCTAssertEqual(pass.apply, [SettingsSync.Change(key: "groups.pins", value: ""), SettingsSync.Change(key: "groups.order", value: a)])
     }
 
     // MARK: - The funnel
@@ -544,6 +588,9 @@ final class SettingsSyncTests: XCTestCase {
     private static let keyExpressions = [
         "AppTheme.storageKey", "AppearanceMode.storageKey", "TextSize.storageKey", "MotionSetting.storageKey",
         "HapticsSetting.storageKey", "AppIconChoice.storageKey", "DefaultCurrency.storageKey",
+        // D-265: the Groups tab's three, by either name.
+        "GroupOrderPrefs.Order.storageKey", "GroupOrderPrefs.Pins.storageKey", "GroupOrderPrefs.Sort.storageKey",
+        "GroupOrderPrefs.orderKey", "GroupOrderPrefs.pinsKey", "GroupOrderPrefs.sortKey",
     ]
 
     /// Every write of a synced key outside the funnel in `text`: a UserDefaults write naming one, an assignment to (or a
@@ -644,9 +691,11 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(callers("settingsFrontMoment()"), ["SkiptiApp.swift": 3], "the helper, the scene's return and the unlock")
         // D-245 (U9, decision 160): the welcome's Pick a look writes the theme through the same funnel and its close is
         // Appearance's close (`WelcomeLook.choose` / `WelcomeLook.closed`), one site each.
-        XCTAssertEqual(callers("SettingsSync.pageClosed()"), ["AccountHubScreen.swift": 1, "Welcome.swift": 1])
-        XCTAssertEqual(callers("SettingsSync.set("), ["AccountHubScreen.swift": 8, "Welcome.swift": 1],
-                       "theme, mode, text size, Haptics, Less motion, the icon's switch and rows, the currency, and the welcome's theme tile")
+        // D-265: an act on the Groups tab (`GroupOrderPrefs.write`: pin, unpin, a move, a drop, a sort) is finished at
+        // once, so it sends what waits as a page's close does.
+        XCTAssertEqual(callers("SettingsSync.pageClosed()"), ["AccountHubScreen.swift": 1, "Welcome.swift": 1, "GroupOrder.swift": 1])
+        XCTAssertEqual(callers("SettingsSync.set("), ["AccountHubScreen.swift": 8, "Welcome.swift": 1, "GroupOrder.swift": 1],
+                       "theme, mode, text size, Haptics, Less motion, the icon's switch and rows, the currency, the welcome's theme tile, and the Groups tab's acts")
         let app = try XCTUnwrap(text["SkiptiApp.swift"])
         let gate = try XCTUnwrap(app.components(separatedBy: "private func loadGate(retry: Bool = false) {").dropFirst().first)
         let start = try XCTUnwrap(gate.range(of: "LaunchFirebase.run("))

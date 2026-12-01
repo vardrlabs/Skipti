@@ -563,6 +563,11 @@ RustBuffer uniffi_skipti_core_fn_func_ffi_money_spoken(int64_t minor_units, Rust
 RustBuffer uniffi_skipti_core_fn_func_ffi_money_typed_digits(int64_t minor_units, RustBuffer currency_code, RustBuffer decimal_mark, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_MOVE_GROUP
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_MOVE_GROUP
+RustBuffer uniffi_skipti_core_fn_func_ffi_move_group(RustBuffer visible, RustBuffer group_id, RustBuffer to, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_NAMED_GROUP
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_NAMED_GROUP
 RustBuffer uniffi_skipti_core_fn_func_ffi_named_group(RustBuffer group, RustBuffer self_id, RustBuffer members, RustCallStatus *_Nonnull out_status
@@ -572,6 +577,16 @@ RustBuffer uniffi_skipti_core_fn_func_ffi_named_group(RustBuffer group, RustBuff
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_NEW_PARTICIPANT_ID
 RustBuffer uniffi_skipti_core_fn_func_ffi_new_participant_id(RustCallStatus *_Nonnull out_status
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_ORDER_GROUPS
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_ORDER_GROUPS
+RustBuffer uniffi_skipti_core_fn_func_ffi_order_groups(RustBuffer groups, RustBuffer order, RustBuffer pins, RustBuffer sort, RustBuffer default_currency, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_PIN_GROUP
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_PIN_GROUP
+RustBuffer uniffi_skipti_core_fn_func_ffi_pin_group(RustBuffer pins, RustBuffer group_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_PLAN_IMPORT
@@ -659,6 +674,11 @@ RustBuffer uniffi_skipti_core_fn_func_ffi_split_compute(int64_t total_minor, Rus
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_SYNC_KEY_GENERATE
 RustBuffer uniffi_skipti_core_fn_func_ffi_sync_key_generate(RustCallStatus *_Nonnull out_status
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_UNPIN_GROUP
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_UNPIN_GROUP
+RustBuffer uniffi_skipti_core_fn_func_ffi_unpin_group(RustBuffer pins, RustBuffer group_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_WRITE_AS_EXPENSE
@@ -1237,6 +1257,12 @@ uint16_t uniffi_skipti_core_checksum_func_ffi_money_typed_digits(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_MOVE_GROUP
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_MOVE_GROUP
+uint16_t uniffi_skipti_core_checksum_func_ffi_move_group(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_NAMED_GROUP
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_NAMED_GROUP
 uint16_t uniffi_skipti_core_checksum_func_ffi_named_group(void
@@ -1246,6 +1272,18 @@ uint16_t uniffi_skipti_core_checksum_func_ffi_named_group(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_NEW_PARTICIPANT_ID
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_NEW_PARTICIPANT_ID
 uint16_t uniffi_skipti_core_checksum_func_ffi_new_participant_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_ORDER_GROUPS
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_ORDER_GROUPS
+uint16_t uniffi_skipti_core_checksum_func_ffi_order_groups(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_PIN_GROUP
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_PIN_GROUP
+uint16_t uniffi_skipti_core_checksum_func_ffi_pin_group(void
     
 );
 #endif
@@ -1348,6 +1386,12 @@ uint16_t uniffi_skipti_core_checksum_func_ffi_split_compute(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_SYNC_KEY_GENERATE
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_SYNC_KEY_GENERATE
 uint16_t uniffi_skipti_core_checksum_func_ffi_sync_key_generate(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_UNPIN_GROUP
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_UNPIN_GROUP
+uint16_t uniffi_skipti_core_checksum_func_ffi_unpin_group(void
     
 );
 #endif

@@ -591,8 +591,10 @@ class HomePartsTest {
     @Test
     fun groups_card_spacing() {
         val groups = kt("GroupsTab.kt")
-        val plain = groups.substringAfter("PhotoGroupCard(named, photo, dark,").substringBefore("// D-210 (Task 8 look)")
-        assertTrue("Column(Modifier.glassCard(dark), verticalArrangement = Arrangement.spacedBy(ThemeArt.m(\"groupsCardSpacing\").dp))" in plain)
+        // D-265: the plain card is its own function (it takes the pin, the amount or the grip, and the lifted look).
+        val plain = groups.substringAfter("private fun PlainGroupCard(").substringBefore("\n}\n")
+        // D-265 fix wave: raised while lifted or while its menu is open.
+        assertTrue(".glassCard(dark, tint = if (raised) Tok.surfaceRaised(dark).copy(alpha = 0.9f) else null),\n        verticalArrangement = Arrangement.spacedBy(ThemeArt.m(\"groupsCardSpacing\").dp)," in plain)
         assertFalse("no 8 dp", "spacedBy(8.dp)" in plain)
         assertFalse("no row floor", ".heightIn(min = 48.dp)" in plain)
     }
@@ -613,11 +615,12 @@ class HomePartsTest {
         val icons = kt("TabIcons.kt")
         // D-224: `vibrate` (the Haptics row) makes eighteen; D-225: `x` and `lock` make twenty; D-216 takes the bell
         // away (the cut S is Android's notification icon now): nineteen; D-231: `sparkles` (Less motion) makes twenty;
-        // D-249: `chart-pie` (Spending on Home) makes twenty-one.
-        assertEquals(21, TabIcons.PATHS.size)
+        // D-249: `chart-pie` (Spending on Home) makes twenty-one; D-265: `pin` (a pinned group's card) makes twenty-two.
+        assertEquals(22, TabIcons.PATHS.size)
         assertFalse("four path strings" in icons)
         assertFalse(Regex("(?i)(sixteen|seventeen|eighteen|nineteen|twenty) drawings").containsMatchIn(icons))
-        assertTrue("twenty-one drawings" in icons)
+        assertTrue("twenty-two drawings" in icons)
+        assertFalse("twenty-one drawings" in icons)
     }
 
     // ---- D-223 fix wave (Android) ----

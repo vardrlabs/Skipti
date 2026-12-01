@@ -797,9 +797,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_money_typed_digits(
     ): Int
+    external fun uniffi_skipti_core_checksum_func_ffi_move_group(
+    ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_named_group(
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_new_participant_id(
+    ): Int
+    external fun uniffi_skipti_core_checksum_func_ffi_order_groups(
+    ): Int
+    external fun uniffi_skipti_core_checksum_func_ffi_pin_group(
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_plan_import(
     ): Int
@@ -834,6 +840,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_skipti_core_checksum_func_ffi_split_compute(
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_sync_key_generate(
+    ): Int
+    external fun uniffi_skipti_core_checksum_func_ffi_unpin_group(
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_write_as_expense(
     ): Int
@@ -1010,9 +1018,15 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_money_typed_digits(`minorUnits`: Long,`currencyCode`: RustBuffer.ByValue,`decimalMark`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_skipti_core_fn_func_ffi_move_group(`visible`: RustBuffer.ByValue,`groupId`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_named_group(`group`: RustBuffer.ByValue,`selfId`: RustBuffer.ByValue,`members`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_new_participant_id(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_skipti_core_fn_func_ffi_order_groups(`groups`: RustBuffer.ByValue,`order`: RustBuffer.ByValue,`pins`: RustBuffer.ByValue,`sort`: RustBuffer.ByValue,`defaultCurrency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_skipti_core_fn_func_ffi_pin_group(`pins`: RustBuffer.ByValue,`groupId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_plan_import(`csvText`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`existing`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1047,6 +1061,8 @@ internal object UniffiLib {
     external fun uniffi_skipti_core_fn_func_ffi_split_compute(`totalMinor`: Long,`currencyCode`: RustBuffer.ByValue,`members`: RustBuffer.ByValue,`spec`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_sync_key_generate(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_skipti_core_fn_func_ffi_unpin_group(`pins`: RustBuffer.ByValue,`groupId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_write_as_expense(`expense`: RustBuffer.ByValue,`place`: RustBuffer.ByValue,`mine`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1320,10 +1336,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_skipti_core_checksum_func_ffi_money_typed_digits() != 50111) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_skipti_core_checksum_func_ffi_move_group() != 24881) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_skipti_core_checksum_func_ffi_named_group() != 62596) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_skipti_core_checksum_func_ffi_new_participant_id() != 35701) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_skipti_core_checksum_func_ffi_order_groups() != 32710) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_skipti_core_checksum_func_ffi_pin_group() != 22081) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_skipti_core_checksum_func_ffi_plan_import() != 24418) {
@@ -1375,6 +1400,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_skipti_core_checksum_func_ffi_sync_key_generate() != 11587) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_skipti_core_checksum_func_ffi_unpin_group() != 54083) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_skipti_core_checksum_func_ffi_write_as_expense() != 37948) {
@@ -3673,6 +3701,131 @@ public object FfiConverterTypeGroupOpRecordIn: FfiConverterRustBuffer<GroupOpRec
 
 
 /**
+ * One group as the order reads it.
+ */
+data class GroupOrderIn (
+    /**
+     * The group's id (32 lowercase hex).
+     */
+    var `id`: kotlin.String
+    , 
+    /**
+     * The group's name. No sort reads it today; it travels with the group so
+     * a later sort by name needs no new input shape.
+     */
+    var `name`: kotlin.String
+    , 
+    /**
+     * The group's settlement currency: the amount sort files a group under it
+     * whenever the viewer's net there is not zero.
+     */
+    var `settlementCurrency`: kotlin.String
+    , 
+    /**
+     * When the group was made, in milliseconds (its create record's clock).
+     */
+    var `createdMs`: kotlin.Long
+    , 
+    /**
+     * The latest expense or payment in the group, in milliseconds; None when
+     * it has none.
+     */
+    var `lastActivityMs`: kotlin.Long?
+    , 
+    /**
+     * The viewer's signed net per currency, as `ffiOverview` gives them
+     * (positive = money comes to you). A zero net is ignored.
+     */
+    var `nets`: List<CurrencyAmountOut>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupOrderIn: FfiConverterRustBuffer<GroupOrderIn> {
+    override fun read(buf: ByteBuffer): GroupOrderIn {
+        return GroupOrderIn(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterSequenceTypeCurrencyAmountOut.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupOrderIn) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`settlementCurrency`) +
+            FfiConverterLong.allocationSize(value.`createdMs`) +
+            FfiConverterOptionalLong.allocationSize(value.`lastActivityMs`) +
+            FfiConverterSequenceTypeCurrencyAmountOut.allocationSize(value.`nets`)
+    )
+
+    override fun write(value: GroupOrderIn, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`settlementCurrency`, buf)
+            FfiConverterLong.write(value.`createdMs`, buf)
+            FfiConverterOptionalLong.write(value.`lastActivityMs`, buf)
+            FfiConverterSequenceTypeCurrencyAmountOut.write(value.`nets`, buf)
+    }
+}
+
+
+
+/**
+ * The list, top to bottom: the pinned groups, then each section. Every group
+ * given appears exactly once; a section with no group is left out.
+ */
+data class GroupOrderOut (
+    var `pinned`: List<kotlin.String>
+    , 
+    var `sections`: List<GroupSectionOut>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupOrderOut: FfiConverterRustBuffer<GroupOrderOut> {
+    override fun read(buf: ByteBuffer): GroupOrderOut {
+        return GroupOrderOut(
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeGroupSectionOut.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupOrderOut) = (
+            FfiConverterSequenceString.allocationSize(value.`pinned`) +
+            FfiConverterSequenceTypeGroupSectionOut.allocationSize(value.`sections`)
+    )
+
+    override fun write(value: GroupOrderOut, buf: ByteBuffer) {
+            FfiConverterSequenceString.write(value.`pinned`, buf)
+            FfiConverterSequenceTypeGroupSectionOut.write(value.`sections`, buf)
+    }
+}
+
+
+
+/**
  * D-187: a group's picture: an emoji or a JPEG as lowercase hex.
  */
 data class GroupPictureOut (
@@ -3708,6 +3861,44 @@ public object FfiConverterTypeGroupPictureOut: FfiConverterRustBuffer<GroupPictu
     override fun write(value: GroupPictureOut, buf: ByteBuffer) {
             FfiConverterOptionalString.write(value.`emoji`, buf)
             FfiConverterOptionalString.write(value.`photoHex`, buf)
+    }
+}
+
+
+
+data class GroupSectionOut (
+    var `kind`: GroupSectionKind
+    , 
+    var `ids`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupSectionOut: FfiConverterRustBuffer<GroupSectionOut> {
+    override fun read(buf: ByteBuffer): GroupSectionOut {
+        return GroupSectionOut(
+            FfiConverterTypeGroupSectionKind.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupSectionOut) = (
+            FfiConverterTypeGroupSectionKind.allocationSize(value.`kind`) +
+            FfiConverterSequenceString.allocationSize(value.`ids`)
+    )
+
+    override fun write(value: GroupSectionOut, buf: ByteBuffer) {
+            FfiConverterTypeGroupSectionKind.write(value.`kind`, buf)
+            FfiConverterSequenceString.write(value.`ids`, buf)
     }
 }
 
@@ -7374,6 +7565,122 @@ public object FfiConverterTypeDuplicateAgainst : FfiConverterRustBuffer<Duplicat
 
 
 /**
+ * Where a move takes a group.
+ */
+sealed class GroupMove {
+    
+    /**
+     * One place up (none at the top).
+     */
+    object Up : GroupMove()
+    
+    
+    /**
+     * One place down (none at the bottom).
+     */
+    object Down : GroupMove()
+    
+    
+    /**
+     * To the top.
+     */
+    object Top : GroupMove()
+    
+    
+    /**
+     * To this index in the result (past the end means last).
+     */
+    data class To(
+        val `index`: kotlin.UInt) : GroupMove()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupMove : FfiConverterRustBuffer<GroupMove>{
+    override fun read(buf: ByteBuffer): GroupMove {
+        return when(buf.getInt()) {
+            1 -> GroupMove.Up
+            2 -> GroupMove.Down
+            3 -> GroupMove.Top
+            4 -> GroupMove.To(
+                FfiConverterUInt.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: GroupMove): ULong = when(value) {
+        is GroupMove.Up -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is GroupMove.Down -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is GroupMove.Top -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is GroupMove.To -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+            )
+        }
+    }
+
+    override fun write(value: GroupMove, buf: ByteBuffer) {
+        when(value) {
+            is GroupMove.Up -> {
+                buf.putInt(1)
+                Unit
+            }
+            is GroupMove.Down -> {
+                buf.putInt(2)
+                Unit
+            }
+            is GroupMove.Top -> {
+                buf.putInt(3)
+                Unit
+            }
+            is GroupMove.To -> {
+                buf.putInt(4)
+                FfiConverterUInt.write(value.`index`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
  * One group operation, as a shell asks for it.
  */
 sealed class GroupOpIn {
@@ -7940,6 +8247,106 @@ public object FfiConverterTypeGroupOpIn : FfiConverterRustBuffer<GroupOpIn>{
                 buf.putInt(16)
                 FfiConverterString.write(value.`key`, buf)
                 FfiConverterString.write(value.`value`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * What heads a section of the list.
+ */
+sealed class GroupSectionKind {
+    
+    /**
+     * Every unpinned group ("All groups"): the custom, newest, oldest and
+     * activity sorts.
+     */
+    object All : GroupSectionKind()
+    
+    
+    /**
+     * The amount sort: the groups filed under one currency (its ISO code).
+     */
+    data class Currency(
+        val `code`: kotlin.String) : GroupSectionKind()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * The amount sort: the groups with nothing outstanding ("Settled").
+     */
+    object Settled : GroupSectionKind()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupSectionKind : FfiConverterRustBuffer<GroupSectionKind>{
+    override fun read(buf: ByteBuffer): GroupSectionKind {
+        return when(buf.getInt()) {
+            1 -> GroupSectionKind.All
+            2 -> GroupSectionKind.Currency(
+                FfiConverterString.read(buf),
+                )
+            3 -> GroupSectionKind.Settled
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: GroupSectionKind): ULong = when(value) {
+        is GroupSectionKind.All -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is GroupSectionKind.Currency -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`code`)
+            )
+        }
+        is GroupSectionKind.Settled -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: GroupSectionKind, buf: ByteBuffer) {
+        when(value) {
+            is GroupSectionKind.All -> {
+                buf.putInt(1)
+                Unit
+            }
+            is GroupSectionKind.Currency -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`code`, buf)
+                Unit
+            }
+            is GroupSectionKind.Settled -> {
+                buf.putInt(3)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -10220,6 +10627,62 @@ public object FfiConverterSequenceTypeGroupOpRecordIn: FfiConverterRustBuffer<Li
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeGroupOrderIn: FfiConverterRustBuffer<List<GroupOrderIn>> {
+    override fun read(buf: ByteBuffer): List<GroupOrderIn> {
+        val len = buf.getInt()
+        return List<GroupOrderIn>(len) {
+            FfiConverterTypeGroupOrderIn.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<GroupOrderIn>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeGroupOrderIn.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<GroupOrderIn>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeGroupOrderIn.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeGroupSectionOut: FfiConverterRustBuffer<List<GroupSectionOut>> {
+    override fun read(buf: ByteBuffer): List<GroupSectionOut> {
+        val len = buf.getInt()
+        return List<GroupSectionOut>(len) {
+            FfiConverterTypeGroupSectionOut.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<GroupSectionOut>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeGroupSectionOut.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<GroupSectionOut>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeGroupSectionOut.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeHeldPlaceOut: FfiConverterRustBuffer<List<HeldPlaceOut>> {
     override fun read(buf: ByteBuffer): List<HeldPlaceOut> {
         val len = buf.getInt()
@@ -11936,6 +12399,26 @@ public object FfiConverterSequenceTypeCondition: FfiConverterRustBuffer<List<Con
     }
     
 
+        /**
+         * The new `groups.order` after moving `group_id` within `visible` (the
+         * unpinned groups in the order the list shows them now, whatever the sort),
+         * cut to the first 256. The shell writes it as `groups.order` AND writes
+         * `custom` as `groups.sort`: a move is what switches the list to the custom
+         * order.
+         */ fun `ffiMoveGroup`(`visible`: List<kotlin.String>, `groupId`: kotlin.String, `to`: GroupMove): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_skipti_core_fn_func_ffi_move_group(
+    
+        
+        FfiConverterSequenceString.lower(`visible`),
+        FfiConverterString.lower(`groupId`),
+        FfiConverterTypeGroupMove.lower(`to`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `ffiNamedGroup`(`group`: GroupWire, `selfId`: kotlin.String, `members`: List<MemberWire>): NamedGroupWire {
             return FfiConverterTypeNamedGroupWire.lift(
     uniffiRustCallWithError(CoreException) { _status ->
@@ -11955,6 +12438,44 @@ public object FfiConverterSequenceTypeCondition: FfiConverterRustBuffer<List<Con
     UniffiLib.uniffi_skipti_core_fn_func_ffi_new_participant_id(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * The Groups tab's list: pinned groups, then sections. `order`, `pins` and
+         * `sort` are the account's `groups.order`, `groups.pins` and `groups.sort`
+         * settings (empty when unset; an unreadable list reads as empty, an unknown
+         * sort as `custom`); `default_currency` is the phone's default currency (may
+         * be empty). See `group_order::order_groups` for each sort's rule.
+         */ fun `ffiOrderGroups`(`groups`: List<GroupOrderIn>, `order`: kotlin.String, `pins`: kotlin.String, `sort`: kotlin.String, `defaultCurrency`: kotlin.String): GroupOrderOut {
+            return FfiConverterTypeGroupOrderOut.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_skipti_core_fn_func_ffi_order_groups(
+    
+        
+        FfiConverterSequenceTypeGroupOrderIn.lower(`groups`),
+        FfiConverterString.lower(`order`),
+        FfiConverterString.lower(`pins`),
+        FfiConverterString.lower(`sort`),
+        FfiConverterString.lower(`defaultCurrency`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The new `groups.pins` with `group_id` pinned last; `pins` unchanged when it
+         * is already pinned, is not a group id, or 64 groups are pinned already.
+         */ fun `ffiPinGroup`(`pins`: kotlin.String, `groupId`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_skipti_core_fn_func_ffi_pin_group(
+    
+        
+        FfiConverterString.lower(`pins`),
+        FfiConverterString.lower(`groupId`),_status)
 }
     )
     }
@@ -12221,6 +12742,21 @@ public object FfiConverterSequenceTypeCondition: FfiConverterRustBuffer<List<Con
     UniffiLib.uniffi_skipti_core_fn_func_ffi_sync_key_generate(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * The new `groups.pins` without `group_id`; the rest keep their order.
+         */ fun `ffiUnpinGroup`(`pins`: kotlin.String, `groupId`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_skipti_core_fn_func_ffi_unpin_group(
+    
+        
+        FfiConverterString.lower(`pins`),
+        FfiConverterString.lower(`groupId`),_status)
 }
     )
     }

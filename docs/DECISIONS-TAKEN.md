@@ -2031,6 +2031,43 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   mismatches). Why: it closes a gap decision 115 left open; without it no Android build of this tree can pass. Risk
   if wrong: it trusts what the two repositories served on 2026-12-01. Overturn: revert 714e7318 and pin again from a
   second network. Status: in D-264.
+- **357 (yours, pop-up, 2026-12-01):** Add expense becomes three pages, Version B of the prototype (private Artifact
+  AVJbB244ujPLV1mg2mHK9d, version 3, `.drafts/052/addflow/addflow-v1.html`), with page 1 carrying ONLY Next (your
+  change): page 1 "How much we talking?" (the amount on the phone's own number pad, what it was for); page 2 the amount
+  shrunk into a card, Category, When?, Ledger (with New group: a name now, people later) and Add expense beside Split;
+  page 3 split type chips (Equal, Exact, Shares, More), everyone as their picture (tap to leave out, hold for who
+  paid), Add expense; a tappable summary of what will be saved; Edit opens on the last page. The everyday save becomes
+  amount, Next, Add (one tap more than today). Guarantee 2 read: a page of the form itself, with Add on it, is not an
+  interstitial (no ad, upsell, wait or gate), so the guarantee holds; recorded so the reading is on file.
+- **358 (yours, pop-up):** the new add flow ships in 0.5.2 (after U3, before the key-bound lock); page 2 asks
+  "When?" (Today, Yesterday, Pick a day; Today by default): an expense date becomes its own field, a core and sync
+  change built first; page 2 starts on today's ledger rule.
+- **359 (yours, pop-up, 2026-12-01):** the add flow prototype version 4/5 is approved with changes (Artifact
+  AVJbB244ujPLV1mg2mHK9d, version 5): page 1 holds only the amount, the note and Next (nothing there that leads
+  elsewhere), and tapping the note brings the phone's letter keyboard; Split first appears on page 2, after the
+  details, and the last page is the split only; page 2 arrives filled in (category suggested on the phone from the
+  note by core's categoriser, two recents beside it; today's ledger rule; When? Today); the note is required for a
+  NEW expense, any one character (Next with none stays on page 1 with an amber prompt; editing an old expense without
+  a note never forces one); page 3's control holds Equal, Exact, Shares, with Percent, Adjust, Items and Payer only
+  under More. Built in 0.5.2 (358).
+- **360 (yours, pop-up):** the add flow is approved as version 6 of the prototype (AVJbB244ujPLV1mg2mHK9d): the finish
+  after Add expense is a self-drawing check, "Added", one minimal line (the amount, the category, how it was split) and
+  the ledger, then Go to Balance (primary) and Add another, so nobody stays on the form; it reuses the app's done check
+  (D-239 moments) and Reduce Motion shows it drawn. The Balance sky goes back for depth (version 3: a different
+  approach to the whole screen).
+- **361 (D-265, mine; the twin re-review's Important 4):** on iOS 17 (the deployment target) the Groups tab offers no
+  drag: a press and hold opens our menu, and its Move up, Move down and Move to top reorder; iOS 18 and later drag as
+  Android does (a UIKit long-press recogniser). Why: the SwiftUI long-press-then-drag shape the wave measured as
+  stopping the scroll view could not be seen on an iOS 17 runtime here, and a broken scroll would ship unseen. Risk
+  if wrong: iOS 17 users reorder by menu only. Overturn: look at it on an iOS 17 runtime and enable the drag there.
+  Recorded as a BUILD-LOG section 4 asymmetry.
+- **362 (D-265, mine):** pinned cards carry Move up, Move down and Move to top too, reordering the pins (the approved
+  mock-up shows Unpin with the Move items); dragging stays among unpinned cards. Same actions for VoiceOver and
+  TalkBack.
+- **363 (D-265, mine):** the Groups tab's and Home's reads run off the main thread on iOS (Home took 185 to 785 ms on
+  about 3,000 records on the simulator), with a generation counter so a stale read never lands; `ensureSelf` stays on
+  the main thread before the read; the press-and-hold takes 0.5 s on both phones (Android overrides its platform
+  timeout for this gesture), pinned in the parity test.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 

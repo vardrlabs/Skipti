@@ -85,6 +85,11 @@ struct PictureTile: View {
 /// D-179: the Groups tab (the founder's canvas, 2026-09-26): New group and
 /// Join a group on top, then a card per group. Tapping a group makes it the
 /// one Balance, Expenses, Add and Settle up work on and opens Balance.
+/// D-265 (decisions 333, 334, 349; mock-up v1): the Sort button in the bar, Pinned first, then All groups (or, in the
+/// amount sort, a section per currency and Settled); the order is core's (`GroupOrdering.layout`). Press and hold a card:
+/// release it where it is for the menu (Pin or Unpin, Move up, Move down, Move to top), or drag it to move it (an unpinned
+/// card only; D-265 fix wave: hand-rolled as Android's, the other cards moving aside live). VoiceOver offers the same
+/// actions on each card. Android's twin is GroupsTab.kt.
 struct GroupsScreen: View {
     var store: LedgerStore
     /// Opens Balance on the group just chosen (or joined).
@@ -97,6 +102,8 @@ struct GroupsScreen: View {
     @State private var waiting: [LedgerStore.WaitingGroup] = []
     @State private var selectedID: String?
     @State private var needsYourName = false
+    /// Wave 2: the first read has landed (the reads run off the main thread): the empty words wait for it, as Android's.
+    @State private var loaded = false
     @State private var creating = false
     @State private var error: String?
     /// D-210: the groups that are read-only copies: their People link is absent.
@@ -105,6 +112,41 @@ struct GroupsScreen: View {
     @State private var joiningInvite: IncomingInvites.Item?
     /// D-248 (U30.6): the group the sheet made, opened once it has gone.
     @State private var createdID: String?
+    /// D-265: core's ordering inputs (created, last activity, nets) and the groups core marked too large to add up.
+    @State private var inputs: [GroupOrderIn] = []
+    @State private var tooLarge: Set<String> = []
+    /// D-265: the three settings as this phone holds them (a tap's or an arrival's write re-orders at once).
+    @AppStorage(GroupOrderPrefs.orderKey) private var storedOrder = ""
+    @AppStorage(GroupOrderPrefs.pinsKey) private var storedPins = ""
+    @AppStorage(GroupOrderPrefs.sortKey) private var storedSort = ""
+    @AppStorage(DefaultCurrency.storageKey) private var currencyRaw: String?
+    /// D-265 fix wave: the press and hold (Android's twin in GroupsTab.kt): the lifted card, the card being held from its
+    /// long press to its release, the card whose menu is open (drawn highlighted), the cards whose next tap is the hold's
+    /// release, and where each card sits: in the list's space (the drag's geometry) and in the window (the menu's anchor).
+    @State private var lift: GroupLift?
+    @State private var holding: String?
+    @State private var menuFor: String?
+    @State private var swallowed: Set<String> = []
+    @State private var slots: [String: CGRect] = [:]
+    @State private var anchors: [String: CGRect] = [:]
+    /// D-265 fix wave: a card's tap and its People link push from here, so a hold's release never also opens the group.
+    @State private var openedGroup: OpenedGroup?
+    @State private var peopleGroup: OpenedGroup?
+    /// D-265 fix wave (Minor 7): core's layout and filing once per change of what they read.
+    @State private var memo = GroupLayoutMemo()
+    /// D-265 fix wave (Minor 5): the newest read; an older one that lands after it is dropped.
+    @State private var readGeneration = 0
+    @Environment(\.motionReduced) private var reduceMotion
+
+    private var sort: GroupSort { GroupSort.parse(storedSort) }
+    private var currency: String { DefaultCurrency.current(stored: currencyRaw) }
+
+    /// The list as core orders it.
+    private var layout: GroupOrderOut {
+        memo.layout(inputs, order: storedOrder, pins: storedPins, sort: storedSort, currency: currency)
+    }
+
+    private static let listSpace = "groups.list"
 
     var body: some View {
         ScrollView {
@@ -128,14 +170,22 @@ struct GroupsScreen: View {
                 }
                 // D-197: invitations sent to this account.
                 InvitationsList(joined: Set(groups.map(\.group.id) + waiting.map(\.id)), joining: $joiningInvite)
-                if groups.isEmpty && waiting.isEmpty && error == nil {
+                if loaded && groups.isEmpty && waiting.isEmpty && error == nil {
                     Text(verbatim: GroupsCopy.empty)
                         .font(TypeRole.body())
                         .foregroundStyle(Tokens.textDim)
                         .glassCard()
                 }
-                ForEach(groups, id: \.group.id) { named in
-                    card(named)
+                if !groups.isEmpty {
+                    // The list's own space: the drag's tops and heights, and the dashed slot behind the cards.
+                    VStack(alignment: .leading, spacing: 14) { orderedList(layout) }
+                        .coordinateSpace(.named(Self.listSpace))
+                        .background(alignment: .topLeading) {
+                            if let l = lift, l.moved {
+                                GroupDropGap(height: l.heights[l.from])
+                                    .offset(y: GroupOrdering.slotTop(tops: l.tops, heights: l.heights, from: l.from, to: l.target))
+                            }
+                        }
                 }
                 // A group still arriving: a row, nothing to tap.
                 ForEach(waiting, id: \.id) { group in
@@ -152,6 +202,18 @@ struct GroupsScreen: View {
             .padding(.vertical, 8)
             .shellScrollTop() // D-205
         }
+        // D-265 fix wave: a lifted card moves, the list does not.
+        .scrollDisabled(holding != nil)
+        // Wave 2: a list that changes under a lifted card (a sync arrival, a read landing) cancels the hold.
+        .onChange(of: GroupOrdering.visible(layout)) { _, now in
+            if let l = lift, !GroupOrdering.holdSurvives(id: l.id, from: l.from, count: l.tops.count, visible: now) {
+                cancelHold()
+            }
+        }
+        .navigationDestination(item: $openedGroup) { opened in GroupPageScreen(groupID: opened.id) }
+        .navigationDestination(item: $peopleGroup) { opened in
+            PeopleScreen(store: store, groupID: opened.id) { reload(); OverviewActions.changed() }
+        }
         .joinInvitationSheet($joiningInvite, store: store) {
             reload()
             onOpen()
@@ -159,6 +221,16 @@ struct GroupsScreen: View {
         .auroraBackground()
         .navigationTitle("Groups")
         .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            // D-265: the Sort button, before the account glyph (iOS 27 pins the glyph trailing; on 26 and earlier the two
+            // share the trailing group). Its pill is its own, so the bar's glass is hidden behind it on 26 and later.
+            if #available(iOS 26, *) {
+                ToolbarItem(placement: .topBarTrailing) { sortButton.barTint() }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarTrailing) { sortButton.barTint() }
+            }
+        }
         .sheet(isPresented: $creating, onDismiss: {
             if let id = createdID { createdID = nil; onCreated(id) }
         }) {
@@ -175,27 +247,184 @@ struct GroupsScreen: View {
         .task(id: SyncStatus.shared.revision) { reload() }
     }
 
+    // MARK: - D-265: the order, pins and sort
+
+    private var sortButton: some View {
+        GroupSortButton(sort: sort) { picked in
+            if picked.stored != storedSort {
+                GroupOrderPrefs.write([GroupOrdering.Write(key: GroupOrderPrefs.sortKey, value: picked.stored)])
+            }
+        }
+    }
+
+    /// Pinned first, then core's sections, each under its header with its count.
     @ViewBuilder
-    private func card(_ named: NamedGroupWire) -> some View {
-        if let hex = GroupPictureStore.shared.byId[named.group.id]?.photoHex,
-           let photo = GroupPictureStore.shared.image(hex) {
-            photoCard(named, photo)
+    private func orderedList(_ layout: GroupOrderOut) -> some View {
+        let byId = Dictionary(groups.map { ($0.group.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let visible = GroupOrdering.visible(layout)
+        let at = Dictionary(visible.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        let pinned = Set(layout.pinned)
+        let filing = sort == .amount ? memo.filing(inputs, currency: currency) : [:]
+        let nets = Dictionary(inputs.map { ($0.id, $0.nets) }, uniquingKeysWith: { first, _ in first })
+        let sections: [(label: String, ids: [String])] =
+            (layout.pinned.isEmpty ? [] : [(GroupOrderCopy.pinned, layout.pinned)])
+            + layout.sections.map { (GroupOrderCopy.label($0.kind), $0.ids) }
+        ForEach(sections, id: \.label) { section in
+            GroupSectionHeader(label: section.label, count: section.ids.count)
+            ForEach(section.ids, id: \.self) { id in
+                if let named = byId[id] {
+                    let amount = sort == .amount
+                        ? GroupOrdering.amount(nets[id] ?? [], code: filing[id], tooLarge: tooLarge.contains(id)) : nil
+                    orderedCard(named, pinned: pinned.contains(id), amount: amount,
+                                index: pinned.contains(id) ? nil : at[id], visible: visible, layout: layout)
+                }
+            }
+        }
+    }
+
+    /// One card with its end (the amount, the pin, or the grip while lifted), its press and hold (the menu on a release
+    /// where it was; unpinned, the drag), and its VoiceOver actions: one list, core's `GroupOrdering.actions`.
+    @ViewBuilder
+    private func orderedCard(_ named: NamedGroupWire, pinned: Bool, amount: GroupAmount?, index: Int?, visible: [String],
+                             layout: GroupOrderOut) -> some View {
+        let id = named.group.id
+        let actions = GroupOrdering.actions(id, layout: layout, pins: storedPins)
+        let photo = GroupPictureStore.shared.byId[id]?.photoHex.flatMap { GroupPictureStore.shared.image($0) }
+        let l = lift
+        let lifted = l?.id == id
+        let end = CardEnd(amount: amount, pinned: pinned, onPhoto: photo != nil, grip: lifted)
+        let shift: CGFloat = if let l, let index, !lifted {
+            GroupOrdering.shift(index, from: l.from, to: l.target, tops: l.tops, heights: l.heights)
+        } else { 0 }
+        card(named, photo: photo, end: end, actions: actions, raised: lifted || menuFor == id)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.listSpace)) } action: { frame in
+                if lift == nil { slots[id] = frame }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors[id] = $0 }
+            // Wave 2: the held card's view torn down mid-hold (moved to another section, the list swapped): its gesture
+            // never ends, so the hold ends here, or the list would stay unscrollable and every later hold refused.
+            .onDisappear { if holding == id { cancelHold() } }
+            .scaleEffect(lifted ? 1.03 : 1)
+            .rotationEffect(.degrees(lifted ? -0.6 : 0))
+            .shadow(color: Color.black.opacity(lifted ? 0.45 : 0), radius: 18, x: 0, y: 12)
+            .offset(y: lifted ? (l?.dy ?? 0) : shift)
+            .zIndex(lifted ? 1 : 0)
+            // Only while a card is held: after a drop the list is laid out in its new order at once.
+            .animation(reduceMotion || l == nil ? nil : .easeInOut(duration: 0.15), value: shift)
+            // The press and hold: a long press lifts the card (a pinned one is only held), a drag moves the lifted
+            // card, and the release drops it or, unmoved, opens its menu.
+            .modifier(GroupHold(tap: { open(id) }, began: { began(id, index: index, visible: visible) },
+                                moved: { moved(id, $0) }, ended: { released(id) }))
+    }
+
+    /// Wave 2: a hold ended without a release (no drop, no menu).
+    private func cancelHold() {
+        holding = nil
+        lift = nil
+    }
+
+    private func moved(_ id: String, _ dy: CGFloat) {
+        guard var l = lift, l.id == id else { return }
+        l.dy = dy
+        l.moved = l.moved || abs(dy) > GroupLift.slop
+        lift = l
+    }
+
+    private func began(_ id: String, index: Int?, visible: [String]) {
+        guard holding == nil else { return }
+        holding = id
+        swallowed.insert(id)
+        Haptics.play(.light)
+        guard let index else { lift = nil; return }
+        lift = GroupLift(id: id, from: index, tops: visible.map { slots[$0]?.minY ?? 0 },
+                         heights: visible.map { slots[$0]?.height ?? 0 })
+    }
+
+    /// A hold's end: moved, the card lands where its centre is (core's move); where it was, its menu opens.
+    private func released(_ id: String) {
+        guard holding == id else { return }
+        let held = lift
+        holding = nil
+        lift = nil
+        if let held, held.moved {
+            if held.target != held.from {
+                GroupOrderPrefs.write(GroupOrdering.drop(id, index: held.target, layout: layout, sort: storedSort))
+            }
         } else {
-            plainCard(named)
+            openMenu(id)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            swallowed.remove(id)
+        }
+    }
+
+    /// The press-and-hold menu: the card's actions (one list with VoiceOver's), the Group menu below the card.
+    private func openMenu(_ id: String) {
+        let actions = GroupOrdering.actions(id, layout: layout, pins: storedPins)
+        guard !actions.isEmpty, let anchor = anchors[id] else { return }
+        menuFor = id
+        GroupMenuHost.shared.show(GroupMenuRequest(
+            anchor: anchor, width: GroupMenu.holdWidth,
+            rows: actions.map { action in GroupMenuRow(id: action.rawValue, title: action.word) { act(action, id) } },
+            onClose: { if menuFor == id { menuFor = nil } }
+        ))
+    }
+
+    /// What a card shows at its end: the grip while lifted; in the amount sort its amount (pinned or not); else the pin on
+    /// a pinned card.
+    private struct CardEnd {
+        let amount: GroupAmount?
+        let pinned: Bool
+        let onPhoto: Bool
+        var grip = false
+        var isEmpty: Bool { !grip && amount == nil && !pinned }
+    }
+
+    @ViewBuilder
+    private func endView(_ end: CardEnd) -> some View {
+        if end.grip {
+            GroupGripGlyph()
+        } else if let amount = end.amount {
+            GroupAmountEnd(amount: amount, onPhoto: end.onPhoto)
+        } else if end.pinned {
+            GroupPinGlyph(onPhoto: end.onPhoto)
+        }
+    }
+
+    /// An act from the menu or VoiceOver, on the list as it is now.
+    private func act(_ action: GroupAction, _ id: String) {
+        GroupOrderPrefs.write(GroupOrdering.writes(action, id: id, layout: layout, pins: storedPins, sort: storedSort))
+    }
+
+    /// A card's tap or its People link, unless it is the release of a hold.
+    private func open(_ id: String, people: Bool = false) {
+        guard !swallowed.contains(id) else { return }
+        if people { peopleGroup = OpenedGroup(id: id) } else { openedGroup = OpenedGroup(id: id) }
+    }
+
+    @ViewBuilder
+    private func card(_ named: NamedGroupWire, photo: UIImage?, end: CardEnd, actions: [GroupAction], raised: Bool) -> some View {
+        if let photo {
+            photoCard(named, photo, end: end, actions: actions, raised: raised)
+        } else {
+            plainCard(named, end: end, actions: actions, raised: raised)
         }
     }
 
     /// D-187 (the founder): a group with a photo is the photo, edge to edge,
     /// its words white over `PhotoCard`'s gradient.
-    private func photoCard(_ named: NamedGroupWire, _ photo: UIImage) -> some View {
+    private func photoCard(_ named: NamedGroupWire, _ photo: UIImage, end: CardEnd, actions: [GroupAction],
+                           raised: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            NavigationLink {
-                GroupPageScreen(groupID: named.group.id)
-            } label: {
+            // The card's tap is its press and hold's (`GroupHold`): a Button here would take the hold's touch.
+            Group {
                 VStack(alignment: .leading, spacing: 2) {
                     // The top band holds only the chip, on its own film (the photo pill).
-                    HStack {
+                    HStack(spacing: 10) {
                         Spacer(minLength: 0)
+                        // D-265: the amount or the pin, before the chip.
+                        endView(end)
                         if named.group.id == selectedID {
                             Text(verbatim: GroupsCopy.showing)
                                 .microLabelFont()
@@ -217,12 +446,11 @@ struct GroupsScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(Text(verbatim: GroupsCopy.openHint))
+            .groupCardOpens { open(named.group.id) }
+            // D-265: the press-and-hold menu's actions, for VoiceOver.
+            .groupCardActions(actions) { act($0, named.group.id) }
             if !copies.contains(named.group.id) {
-                NavigationLink {
-                    PeopleScreen(store: store, groupID: named.group.id) { reload(); OverviewActions.changed() }
-                } label: {
+                Button { open(named.group.id, people: true) } label: {
                     // D-220 fix wave (I1): 44 pt tall, the whole frame the tap (Android's 48 dp).
                     Text(verbatim: GroupsCopy.people(named.group.name))
                         .font(TypeRole.label(14))
@@ -231,22 +459,24 @@ struct GroupsScreen: View {
                         .frame(minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: PhotoCard.cardHeight, alignment: .bottomLeading)
         .background { PhotoBackdrop(photo: photo) }
         .photoFrame(radius: nil)
+        // D-265: lifted, or its menu open: the accent edge (Android's twin).
+        .overlay { if raised { ThemeArt.cardShape(AppearanceState.shared.theme).stroke(Tokens.accent, lineWidth: 1) } }
     }
 
-    private func plainCard(_ named: NamedGroupWire) -> some View {
+    private func plainCard(_ named: NamedGroupWire, end: CardEnd, actions: [GroupAction], raised: Bool) -> some View {
         // D-223 (L-D217-1): the stack spacing both shells read (12, iOS's value before).
         VStack(alignment: .leading, spacing: ThemeArt.m("groupsCardSpacing")) {
             // D-180: a group opens its page, which makes it the group Add,
             // Expenses and Settle up use.
-            NavigationLink {
-                GroupPageScreen(groupID: named.group.id)
-            } label: {
+            // The card's tap is its press and hold's (`GroupHold`): a Button here would take the hold's touch.
+            Group {
                 HStack(spacing: 12) {
                     GroupTile(group: named.group)
                     VStack(alignment: .leading, spacing: 2) {
@@ -267,15 +497,18 @@ struct GroupsScreen: View {
                             .padding(.vertical, 5)
                             .themePill(.accent)
                     }
+                    // D-265: the amount, the pin or the grip, at the card's end (12 after the words, Android's too).
+                    if !end.isEmpty {
+                        endView(end)
+                    }
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(Text(verbatim: GroupsCopy.openHint))
+            .groupCardOpens { open(named.group.id) }
+            // D-265: the press-and-hold menu's actions, for VoiceOver.
+            .groupCardActions(actions) { act($0, named.group.id) }
             if !copies.contains(named.group.id) {
-                NavigationLink {
-                    PeopleScreen(store: store, groupID: named.group.id) { reload(); OverviewActions.changed() }
-                } label: {
+                Button { open(named.group.id, people: true) } label: {
                     // D-220 fix wave (I1): 44 pt tall, the whole frame the tap (Android's 48 dp).
                     Text(verbatim: GroupsCopy.people(named.group.name))
                         .font(TypeRole.body(TypeScale.detail))
@@ -283,9 +516,12 @@ struct GroupsScreen: View {
                         .frame(minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
-        .glassCard()
+        // D-265: lifted, or its menu open: the raised fill and the accent edge (the mock-up's; Android's twin).
+        .glassCard(tint: raised ? Tokens.surfaceRaised.opacity(0.9) : nil)
+        .overlay { if raised { ThemeArt.cardShape(AppearanceState.shared.theme).stroke(Tokens.accent, lineWidth: 1) } }
     }
 
     /// A group whose place for this account has not arrived: its tile and
@@ -309,24 +545,71 @@ struct GroupsScreen: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// D-265 fix wave (Minor 5): the reads run off the main thread (measured on a 3,000-record vault, the fix wave's
+    /// report: the tab's reads took more than 50 ms on the simulator's main thread), then land on it together; a read
+    /// that a newer one overtook is dropped. Android's twin reads on `Dispatchers.IO`.
     private func reload() {
+        let store = self.store
+        // Wave 2: your own record is read (and on a fresh phone written) here, on the main thread, before the read
+        // goes off it: two reads at once never mint two, and New group's name step is known before any tap.
         do {
-            let me = try store.ensureSelf()
-            needsYourName = me.name == nil
-            copies = Set(try store.readOnlyChecked().keys)
-            groups = try store.namedGroups()
-            waiting = try store.waitingGroups()
-            selectedID = try store.currentGroup()?.group.id
-            error = nil
-        } catch LedgerStore.GroupStoreError.needsYourName {
-            needsYourName = true
-            groups = []
-            waiting = []
+            needsYourName = try store.ensureSelf().name == nil
         } catch {
             self.error = String(localized: "Could not load groups. \(String(describing: error))")
+            loaded = true
+            return
+        }
+        readGeneration += 1
+        let generation = readGeneration
+        DispatchQueue.global(qos: .userInitiated).async {
+            let read = Result { try GroupsRead.read(store) }
+            DispatchQueue.main.async {
+                guard generation == readGeneration else { return }
+                loaded = true
+                switch read {
+                case .success(let r):
+                    copies = r.copies
+                    inputs = r.inputs
+                    tooLarge = r.tooLarge
+                    groups = r.named
+                    waiting = r.waiting
+                    selectedID = r.selectedID
+                    error = nil
+                case .failure(LedgerStore.GroupStoreError.needsYourName):
+                    needsYourName = true
+                    groups = []
+                    waiting = []
+                    inputs = []
+                case .failure(let error):
+                    self.error = String(localized: "Could not load groups. \(String(describing: error))")
+                }
+            }
         }
     }
 
+}
+
+/// D-265 fix wave: everything the Groups tab reads, in one pass off the main thread.
+struct GroupsRead {
+    let copies: Set<String>
+    let named: [NamedGroupWire]
+    let inputs: [GroupOrderIn]
+    let tooLarge: Set<String>
+    let waiting: [LedgerStore.WaitingGroup]
+    let selectedID: String?
+
+    /// Never `ensureSelf` (Wave 2): the screen reads you on the main thread first.
+    static func read(_ store: LedgerStore) throws -> GroupsRead {
+        let copies = Set(try store.readOnlyChecked().keys)
+        let named = try store.namedGroups()
+        // D-265: the nets Home draws (one ffiOverview); a group's amounts past i64 leave its nets empty. An overview
+        // that fails leaves every net empty: the order still reads.
+        let overview = try? HomeOverview.overview(store, named: named)
+        return GroupsRead(copies: copies, named: named,
+                          inputs: GroupOrdering.read(store, named: named, overview: overview),
+                          tooLarge: Set(overview?.groups.filter(\.overflowed).map(\.groupId) ?? []),
+                          waiting: try store.waitingGroups(), selectedID: try store.currentGroup()?.group.id)
+    }
 }
 
 /// The Groups tab's words, one place; Android's twin is `GroupsCopy` in
@@ -374,6 +657,8 @@ struct GroupsProofScreen: View {
             ProgressView().task {
                 do {
                     try GroupsProof.seed(LedgerStore.defaultStore())
+                    // D-265: `--order-look` adds two groups (five in two currencies) for the Groups tab's order look.
+                    if GroupOrderLook.on { try GroupOrderLook.seed(LedgerStore.defaultStore()) }
                     try SettleLook.apply(LedgerStore.defaultStore())
                     ready = true
                 } catch {
@@ -432,6 +717,32 @@ enum SettleLook {
         opened = true
         return OtherAmountDraft(key: SettleAll.key(named: s.named, currency: line.currencyCode, entry: e), entry: e,
                                 currency: line.currencyCode, named: s.named, other: "Ana")
+    }
+}
+
+/// D-265: `--groups-proof --order-look` (a look's tool, Debug builds only): after the proof's three groups, Lisbon trip (EUR,
+/// where you owe) and Book club (INR, nothing spent: settled), so the Groups tab shows five groups in two currencies, every
+/// sort and both amount captions. Only once, on the proof's own ledger. Android's twin is `GroupOrderLook` in
+/// GroupsProof.kt (the same two groups and expense).
+enum GroupOrderLook {
+    static var on: Bool { ProcessInfo.processInfo.arguments.contains("--order-look") }
+
+    static func seed(_ store: LedgerStore) throws {
+        let have = Set(try store.namedGroups().map(\.group.name))
+        if !have.contains("Lisbon trip") {
+            let lisbon = try store.createGroup(name: "Lisbon trip", settlementCurrency: "EUR", people: ["Ana", "Rui"])
+            let ids = lisbon.members.map(\.id)
+            let each = Int64(31_040) / Int64(ids.count)
+            let now = UInt64(Date().timeIntervalSince1970 * 1000)
+            _ = try store.appendExpense(LedgerStore.ExpenseDTO(
+                payer: ids[1], paidMinor: each * Int64(ids.count), currencyCode: "EUR", group: lisbon.group.id,
+                conversion: nil, shares: ids.map { .init(id: $0, amountMinor: each) }, note: "Apartment",
+                timestampMs: now - 3_600_000, category: nil, addedBy: ids[1]
+            ))
+        }
+        if !have.contains("Book club") {
+            _ = try store.createGroup(name: "Book club", settlementCurrency: "INR", people: ["Meera", "Kiran", "Ana"])
+        }
     }
 }
 
