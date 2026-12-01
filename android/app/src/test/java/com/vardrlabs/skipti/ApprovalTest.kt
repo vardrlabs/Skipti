@@ -805,8 +805,12 @@ class ApprovalTest {
         assertTrue("Approval.nameSaved(store)" in main("ImportFlow.kt"))
         // A fresh ask (never the one in flight, which may carry the old name), only for the owner, only while not approved.
         val saved = slice(main("Approval.kt"), "    fun nameSaved(store: LedgerStore) {", "\n    }\n")
-        inOrder(saved, "if (!nameAsks(uid, runCatching { Account.storedOwner(store) }.getOrNull(), cached(store, uid))) return", "before?.join()", "ask(uid, store)")
+        inOrder(saved, "if (!nameAsks(uid, runCatching { Account.storedOwner(store) }.getOrNull(), cached(store, uid))) return", "askFresh(uid, store)")
         assertFalse("never joins", "asking(" in saved)
+        // D-264 task 3b: the fresh ask moved into askFresh (a token arriving while waiting uses it too).
+        val fresh = slice(main("Approval.kt"), "    private fun askFresh(uid: String, store: LedgerStore) {", "\n    }\n")
+        inOrder(fresh, "before?.join()", "ask(uid, store)")
+        assertFalse("never joins", "asking(" in fresh)
     }
 
     /** Fix wave M4 (the twin of iOS's): approval heard while SKIPTI is not in front is kept, and starts nothing; heard
@@ -947,7 +951,7 @@ class ApprovalTest {
         assertTrue("@Volatile var knownPushToken: () -> String? = { Push.knownToken() }" in approval)
         assertTrue("Settings.System.getString(VaultGate.appContextRef.contentResolver, TEST_LAB_SETTING)" in approval)
         // Never waited for: the token is what Push already holds, never FCM's fetch.
-        assertTrue("    fun knownToken(): String? = token\n" in main("Push.kt"))
+        assertTrue("    fun knownToken(): String? = token ?: waitingToken\n" in main("Push.kt"))
     }
 
     /** D-264 (the twin of iOS's `testTheApprovedPushNeedsNoGroupAndRoutesNowhere`): "You're approved" carries only its
@@ -1012,5 +1016,118 @@ class ApprovalTest {
             "CloudGate.owned(signedInAs(), runCatching { Account.storedOwner(s) }.getOrNull()) ?: return",
             "val now = cached(s, owned)", "frontRecheck(now) { serverRead(owned) }", "heard(it, owned, s)",
         )
+    }
+
+    // ---- D-264 task 3b: a waiting phone obtains a token ----
+
+    /** D-264 task 3b (the twin of iOS's `testAWaitingAccountWantsATokenAndAsksOncePerToken`): waiting or not heard yet
+     *  wants a token; approved and denied do not. A token asks again only when it is new, not blank, and still wanted. */
+    @Test
+    fun a_waiting_account_wants_a_token_and_asks_once_per_token() {
+        assertTrue(Approval.tokenWanted(ApprovalState.PENDING))
+        assertTrue(Approval.tokenWanted(ApprovalState.UNKNOWN))
+        assertFalse(Approval.tokenWanted(ApprovalState.APPROVED))
+        assertFalse(Approval.tokenWanted(ApprovalState.DENIED))
+        assertTrue(Approval.tokenAsks(ApprovalState.PENDING, "t1", null))
+        assertTrue("a new value", Approval.tokenAsks(ApprovalState.PENDING, "t2", "t1"))
+        assertTrue(Approval.tokenAsks(ApprovalState.UNKNOWN, "t1", null))
+        assertFalse("unchanged", Approval.tokenAsks(ApprovalState.PENDING, "t1", "t1"))
+        assertFalse("blank", Approval.tokenAsks(ApprovalState.PENDING, "  ", null))
+        assertFalse("approved", Approval.tokenAsks(ApprovalState.APPROVED, "t1", null))
+        assertFalse("denied", Approval.tokenAsks(ApprovalState.DENIED, "t1", null))
+    }
+
+    /** D-264 task 3b: a token that arrives while the owner waits asks once, carrying it; the same token again, or one
+     *  an ask already carried, asks nothing; a new one asks again; approved, another account or nobody signed in ask
+     *  nothing. */
+    @Test
+    fun a_token_that_arrives_while_waiting_asks_once() = runBlocking {
+        val signedInAs = Approval.signedInAs
+        val request = Approval.request
+        val token = Approval.knownPushToken
+        val sent = java.util.Collections.synchronizedList(mutableListOf<JsonObject>())
+        val a = "tok-a-${System.nanoTime()}"
+        val b = "tok-b-${System.nanoTime()}"
+        var held: String? = null
+        suspend fun asked(n: Int) {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) { while (sent.size < n) kotlinx.coroutines.delay(20) }
+            kotlinx.coroutines.delay(300)
+            assertEquals(n, sent.size)
+        }
+        val pending = tempStore(owner = uid)
+        Approval.signedOut(pending)
+        try {
+            Approval.signedInAs = { uid }
+            Approval.request = { sent += it; throw java.io.IOException("offline") }
+            Approval.knownPushToken = { held }
+            Approval.setCached(pending, uid, ApprovalState.PENDING)
+            // An ask that already carried the token (the front's, the sign-in's): its arrival asks nothing more.
+            val c = "tok-c-${System.nanoTime()}"
+            held = c
+            assertNull(Approval.answerWithin(5_000, uid, pending))
+            assertEquals(JsonPrimitive(c), sent[0]["pushToken"])
+            Approval.tokenArrived(c, pending)
+            asked(1)
+            held = a
+            Approval.tokenArrived(a, pending)
+            asked(2)
+            assertEquals(JsonPrimitive(a), sent[1]["pushToken"])
+            Approval.tokenArrived(a, pending)
+            asked(2)
+            held = b
+            Approval.tokenArrived(b, pending)
+            asked(3)
+            assertEquals(JsonPrimitive(b), sent[2]["pushToken"])
+            val approved = tempStore(owner = uid)
+            Approval.setCached(approved, uid, ApprovalState.APPROVED)
+            Approval.tokenArrived("tok-c-${System.nanoTime()}", approved)
+            Approval.signedInAs = { "uid-someone-else" }
+            Approval.tokenArrived("tok-d-${System.nanoTime()}", pending)
+            Approval.signedInAs = { null }
+            Approval.tokenArrived("tok-e-${System.nanoTime()}", pending)
+            asked(3)
+        } finally {
+            Approval.signedOut(pending)
+            Approval.signedInAs = signedInAs
+            Approval.request = request
+            Approval.knownPushToken = token
+        }
+    }
+
+    /** D-264 task 3b (the twin of iOS's `testAWaitingPhoneNeverRegistersItsToken`): the front starts the waiting only
+     *  for the vault's owner while a token is wanted (no account: the front returns first); the waiting obtains a token
+     *  and hands it to the approval ask, never to a device document; approval's start ends it and keeps the token;
+     *  sign-out deletes it at FCM like any other. */
+    @Test
+    fun a_waiting_phone_never_registers_its_token() {
+        val approval = main("Approval.kt")
+        inOrder(
+            slice(approval, "    fun front(uid: String?, store: LedgerStore) {", "\n    }\n"),
+            "if (uid == null) {", "return", "val owned = CloudGate.owned(uid, Account.storedOwner(store)) ?: return",
+            "listen(owned, store)", "if (tokenWanted(state)) startWaitingPush(store)",
+        )
+        inOrder(
+            slice(approval, "    @Volatile var startWaitingPush: (LedgerStore) -> Unit = { s ->", "\n    }\n"),
+            "if (runCatching { CloudSync.syncEnabled(s) }.getOrDefault(false)) Push.startWaiting(s)",
+        )
+        assertTrue("tokenSent = null" in slice(approval, "    fun signedOut(", "\n    }\n"))
+        val push = main("Push.kt")
+        val waiting = slice(push, "    fun startWaiting(store: LedgerStore) {", "\n    }\n")
+        inOrder(waiting, "if (Cloud.emulator || running || waiting) return", "waiting = true",
+            "messaging.token.addOnSuccessListener { tokenChanged(it, store) }")
+        for (never in listOf("saveToken", "device(", "update(", "POST_NOTIFICATIONS", "running = true")) {
+            assertFalse("the waiting never $never", never in waiting)
+        }
+        val changed = slice(push, "    fun tokenChanged(fcmToken: String, store: LedgerStore) {", "\n    }\n")
+        val branch = slice(changed, "if (!running && waiting) {", "\n        }\n")
+        inOrder(branch, "waitingToken = fcmToken", "tokenWhileWaiting(fcmToken, store)", "return")
+        assertFalse("never saved while waiting", "saveToken" in branch)
+        inOrder(changed, "if (!running && waiting) {", "if (!running) return", "saveToken(store)")
+        assertTrue("@Volatile var tokenWhileWaiting: (String, LedgerStore) -> Unit = { t, s -> Approval.tokenArrived(t, s) }" in push)
+        inOrder(slice(push, "    fun start(store: LedgerStore) {", "\n    }\n"), "running = true", "waiting = false",
+            "waitingToken?.let { token = it }", "waitingToken = null", "messaging.token.addOnSuccessListener { tokenChanged(it, store) }")
+        inOrder(slice(push, "    suspend fun stop(store: LedgerStore, inCloud: Boolean) {", "\n    }\n"),
+            "wasRunning = running || waiting", "waiting = false", "waitingToken = null", "if (plan.deleteAtFcm) deleteAtFcm(store, messaging)")
+        assertTrue("    fun knownToken(): String? = token ?: waitingToken\n" in push)
     }
 }

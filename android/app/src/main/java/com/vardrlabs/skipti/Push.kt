@@ -224,8 +224,28 @@ object Push {
     @Volatile private var savedFor: String? = null
 
     /** D-264: the FCM token this process already holds, or null; never fetched (requestApproval sends it when there is
-     *  one, [Approval.payload]). */
-    fun knownToken(): String? = token
+     *  one, [Approval.payload]). While waiting for approval, the token [startWaiting] obtained. */
+    fun knownToken(): String? = token ?: waitingToken
+
+    /** D-264 (task 3b): the account is signed in and waiting for approval ([Approval.tokenWanted]): FCM runs only far
+     *  enough to hold a token here, for requestApproval to carry. Never saved to a device document (the rules refuse
+     *  an account not approved), and nothing else starts. [start] (approved) takes over and ends it. */
+    @Volatile private var waiting = false
+    @Volatile private var waitingToken: String? = null
+
+    /** Tests only; production never reassigns. D-264: a token that arrived while waiting goes to the approval ask. */
+    @Volatile var tokenWhileWaiting: (String, LedgerStore) -> Unit = { t, s -> Approval.tokenArrived(t, s) }
+
+    /** D-264 (task 3b): obtain FCM's token for an account waiting for approval (CloudSync's front, through
+     *  [Approval.front]). Never in the emulator runs, never while push runs or already waits; no permission is asked
+     *  and no device document is written. */
+    fun startWaiting(store: LedgerStore) {
+        if (Cloud.emulator || running || waiting) return
+        waiting = true
+        val messaging = runCatching { FirebaseMessaging.getInstance() }.getOrNull() ?: return
+        messaging.isAutoInitEnabled = true
+        messaging.token.addOnSuccessListener { tokenChanged(it, store) }
+    }
 
     /** Signed in with sync on (CloudSync): FCM starts and its token is saved
      *  for this phone. The emulator runs (`--emulators`, proofs) never reach
@@ -237,6 +257,10 @@ object Push {
             return
         }
         running = true
+        // D-264 (task 3b): approved, the waiting ends here; its token is this phone's token, saved below.
+        waiting = false
+        waitingToken?.let { token = it }
+        waitingToken = null
         // D-235: the token is wanted again, so a delete still owed must not take it.
         if (runCatching { mark(store, DELETE_OWED_KEY) != null }.getOrDefault(false)) {
             runCatching { store.rawKvSet(DELETE_OWED_KEY, ByteArray(0)) }
@@ -248,6 +272,13 @@ object Push {
 
     /** From the service, or the first fetch: FCM's token for this phone. */
     fun tokenChanged(fcmToken: String, store: LedgerStore) {
+        // D-264 (task 3b): waiting for approval, the token is kept here and goes to the approval ask, never to a device
+        // document.
+        if (!running && waiting) {
+            waitingToken = fcmToken
+            tokenWhileWaiting(fcmToken, store)
+            return
+        }
         if (!running) return
         token = fcmToken
         savedFor = null
@@ -264,9 +295,12 @@ object Push {
         val owed = runCatching { mark(store, DELETE_OWED_KEY) != null }.getOrDefault(false)
         val plan = PushCleanup.plan(
             inCloud = inCloud, uid = uid, inMemory = token != null || savedFor != null,
-            registeredFor = registeredFor, wasRunning = running, deleteOwed = owed,
+            registeredFor = registeredFor, wasRunning = running || waiting, deleteOwed = owed,
         )
         running = false
+        // D-264 (task 3b): a token obtained while waiting is deleted at FCM like any other.
+        waiting = false
+        waitingToken = null
         token = null
         savedFor = null
         // D-235 (M2): each cloud call is bounded: offline, a Firestore write never completes, and Sign out waited on it.

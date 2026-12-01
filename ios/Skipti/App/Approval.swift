@@ -138,6 +138,8 @@ final class Approval {
     /// when either differs (`frontAsks`). Cleared at sign-out.
     @ObservationIgnored private var answered: (uid: String, state: ApprovalState)?
     @ObservationIgnored private let asks = SingleFlight<ApprovalState>()
+    /// D-264 (task 3b): the last push token an ask carried, this process (cleared at sign-out).
+    @ObservationIgnored private var tokenSent: String?
     /// D-254 fix wave (M4): SKIPTI is in front (the scene phase, and `CloudSync.appIsActive`). Approval heard while it is
     /// not is kept, and the next front event starts the cloud.
     @ObservationIgnored var inFront = false
@@ -165,6 +167,23 @@ final class Approval {
     /// D-264: the FCM token this process already holds (`Push.knownToken`), never fetched or waited for; a seam for the
     /// tests. Android's `knownPushToken`.
     static var knownPushToken: @MainActor () -> String? = { Push.shared.knownToken }
+
+    /// D-264 (task 3b): FCM started far enough to hold a token, with sync on (push comes with sync); a seam for the
+    /// tests. Android's `startWaitingPush`.
+    static var startWaitingPush: @MainActor (LedgerStore) -> Void = { store in
+        if CloudSync.syncEnabled(store) { Push.shared.startWaiting() }
+    }
+
+    /// D-264 (task 3b, Android's `tokenWanted`): an account waiting for approval, or not heard yet, obtains an FCM token
+    /// so requestApproval can carry it (the server sends one "You're approved" push to it). Approved: push starts the
+    /// usual way; denied: nothing to tell it.
+    nonisolated static func tokenWanted(_ state: ApprovalState) -> Bool { state == .pending || state == .unknown }
+
+    /// D-264 (task 3b, Android's `tokenAsks`): a token that arrived while waiting asks again only when it is new: not
+    /// blank, not the last one an ask carried (`sent`), and the account still wants one. At most one ask per value.
+    nonisolated static func tokenAsks(_ state: ApprovalState, token: String, sent: String?) -> Bool {
+        tokenWanted(state) && !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && token != sent
+    }
 
     /// The cloud runs only for an approved account.
     nonisolated static func allowsCloud(_ state: ApprovalState) -> Bool { state == .approved }
@@ -304,6 +323,8 @@ final class Approval {
               let uid = InstallSession.owned(uid: uid, owner: Account.storedOwner(store)) else { return }
         if loadedFor != uid { load(uid: uid, store: store) }
         listen(uid: uid, store: store)
+        // D-264 (task 3b): waiting (or not heard yet), FCM obtains a token for the ask; nothing else starts.
+        if Self.tokenWanted(state) { Self.startWaitingPush(store) }
         // D-254 look fix (item 2): not approved, the front also READS the server's word once (bounded), so a decision the
         // listener missed (seen on iOS after the Firestore emulator's GOAWAY) is heard at the next front. A read, never a
         // write: the ask below keeps M5's once per process.
@@ -329,6 +350,8 @@ final class Approval {
         await asks.run(uid, fresh: fresh) {
             let data = Self.payload(name: CloudProfile.cloudName((try? store.loadSelf())?.name),
                                     pushToken: Approval.knownPushToken())
+            // D-264 (task 3b): a token this ask carries needs no second ask when it arrives.
+            if let carried = data["pushToken"] as? String { Approval.shared.tokenSent = carried }
             guard let result = try? await CloudFunctions.call("requestApproval", data) else { return .unknown }
             let answer = ApprovalState.server(result["state"] as? String)
             let shared = Approval.shared
@@ -363,6 +386,16 @@ final class Approval {
                 Approval.shared.heard(heard, uid: uid, store: store)
             }
         }
+    }
+
+    /// D-264 (task 3b, Android's `tokenArrived`): FCM gave this phone a token (or a new one) while the account waits
+    /// (`Push.startWaiting`). For the vault's owner signed in and still waiting, a fresh ask carries it, once per token
+    /// value (`tokenAsks`); approved, denied, another account or none: nothing.
+    func tokenArrived(_ token: String, store: LedgerStore = .defaultStore()) {
+        guard let uid = InstallSession.owned(uid: Account.shared.uid, owner: Account.storedOwner(store)),
+              Self.tokenAsks(Self.cached(store, uid: uid), token: token, sent: tokenSent) else { return }
+        tokenSent = token
+        Task { await Approval.shared.ask(uid: uid, store: store, fresh: true) }
     }
 
     /// D-254 fix wave (I2): the live call gate (`callRefusal`) for `name`, with the vault's state for `uid`.
@@ -421,6 +454,7 @@ final class Approval {
     func signedOut(store: LedgerStore = .defaultStore()) {
         stopListening()
         answered = nil
+        tokenSent = nil
         loadedFor = nil
         state = .unknown
         Self.clearCached(store)
