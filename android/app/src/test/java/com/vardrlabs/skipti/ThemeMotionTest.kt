@@ -1775,7 +1775,8 @@ class ThemeMotionTest {
         // animateEnterExit (3), and movingSize's animateContentSize (1).
         // D-250 fix wave: the tab bar's animateEnterExit became an AnimatedVisibility outside the pages (I4, one for
         // one), and the group page's cards fade in when a first visit's read lands after the slide (M3, one more).
-        assertEquals("the guard saw every gated animation", 33, seen)
+        // D-265: the Groups tab's cards moving aside while a card is dragged (one value animation).
+        assertEquals("the guard saw every gated animation", 34, seen)
     }
 
     /** Fix wave I1 (final review): the tab bar holds still under reduced motion (the phone's remove animations OR Less

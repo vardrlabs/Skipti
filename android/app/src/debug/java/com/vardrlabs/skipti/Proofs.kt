@@ -114,11 +114,14 @@ fun ProofSurface(headless: String?, args: List<String>, vaultPath: String): Bool
             // the debuggable builds proofs run in): the step's ledger state, then You's page for the ring, Flat 4B's page
             // for the count, else Settle up.
             SettleLook.step = SettleLook.parse(args)
+            // D-265: `--order-look` adds two groups (five in two currencies) for the Groups tab's order look.
+            val orderLook = GroupOrderLook.FLAG in args
             GroupsProof(vaultPath) {
-                var looked by remember { mutableStateOf(SettleLook.step == null) }
+                var looked by remember { mutableStateOf(SettleLook.step == null && !orderLook) }
                 var flat by remember { mutableStateOf<String?>(null) }
                 LaunchedEffect(Unit) {
                     if (!looked) {
+                        if (orderLook) withContext(Dispatchers.IO) { runCatching { GroupOrderLook.seed(LedgerStore(vaultPath)) } }
                         flat = SettleLook.apply(vaultPath)
                         looked = true
                     }

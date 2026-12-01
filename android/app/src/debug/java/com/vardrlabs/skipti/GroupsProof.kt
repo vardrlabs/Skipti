@@ -94,3 +94,29 @@ object GroupsProofSeed {
         add("Paris", 1, 6_400, "EUR", "Museum passes", leaf("Entertainment", "Events"), 300)
     }
 }
+
+/**
+ * D-265: `--groups-proof --order-look` (a look's tool, Debug builds only): after the proof's three groups, Lisbon trip
+ * (EUR, where you owe) and Book club (INR, nothing spent: settled), so the Groups tab shows five groups in two
+ * currencies, every sort and both amount captions. Only once, on the proof's own ledger. iOS's twin seeds the same two.
+ */
+object GroupOrderLook {
+    const val FLAG = "--order-look"
+
+    fun seed(store: LedgerStore) {
+        val have = store.namedGroups().map { it.group.name }.toSet()
+        if ("Lisbon trip" !in have) {
+            val lisbon = store.createGroup("Lisbon trip", "EUR", listOf("Ana", "Rui"))
+            val ids = lisbon.members.map { it.id }
+            val each = 31_040L / ids.size
+            store.appendExpense(
+                ExpenseDTO(
+                    payer = ids[1], paidMinor = each * ids.size, currencyCode = "EUR", group = lisbon.group.id,
+                    shares = ids.map { ExpenseDTO.ShareDTO(it, each) }, note = "Apartment",
+                    timestampMs = System.currentTimeMillis() - 3_600_000, category = null, addedBy = ids[1],
+                ),
+            )
+        }
+        if ("Book club" !in have) store.createGroup("Book club", "INR", listOf("Meera", "Kiran", "Ana"))
+    }
+}

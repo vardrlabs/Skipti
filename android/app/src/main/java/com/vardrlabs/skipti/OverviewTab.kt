@@ -81,6 +81,8 @@ object HomeOverview {
         val named: List<NamedGroupWire>,
         val overview: OverviewOut,
         val progress: Map<String, List<SettledProgressOut>> = emptyMap(),
+        /** D-265: each group as core's ordering reads it (created, last activity, nets), for "Your ledgers"' order. */
+        val order: List<uniffi.skipti_core.GroupOrderIn> = emptyList(),
     )
 
     fun load(store: LedgerStore): Home {
@@ -89,12 +91,7 @@ object HomeOverview {
         val expenses = store.loadExpenses().map { it.toInput() }
         val settlements = store.loadSettlements().map { it.toInput() }
         val redistributions = store.loadRedistributions()
-        val overview = ffiOverview(
-            named.map { OverviewGroupIn(it.group.id, it.selfId, it.members, removed[it.group.id].orEmpty()) },
-            expenses,
-            settlements,
-            redistributions,
-        )
+        val overview = overviewOf(named, removed, expenses, settlements, redistributions)
         // Settlement currency first (E4 Design 2), as the group page's Settled card orders them.
         // D-259: a group core marked overflowed has no meter; one whose meter alone is out of range has none either.
         val overflowed = overview.groups.filter { it.overflowed }.map { it.groupId }.toSet()
@@ -104,8 +101,31 @@ object HomeOverview {
                 it.group.settlementCurrency,
             )
         }
-        return Home(named, overview, progress)
+        return Home(named, overview, progress, GroupOrdering.read(store, named, overview))
     }
+
+    /** The one `ffiOverview` call Home makes: the viewer's nets per group. */
+    private fun overviewOf(
+        named: List<NamedGroupWire>,
+        removed: Map<String, List<uniffi.skipti_core.MemberWire>>,
+        expenses: List<uniffi.skipti_core.ExpenseInput>,
+        settlements: List<uniffi.skipti_core.SettlementInput>,
+        redistributions: List<uniffi.skipti_core.RedistributionInput>,
+    ): OverviewOut = ffiOverview(
+        named.map { OverviewGroupIn(it.group.id, it.selfId, it.members, removed[it.group.id].orEmpty()) },
+        expenses,
+        settlements,
+        redistributions,
+    )
+
+    /** D-265: the same overview for the Groups tab's amount sort (its own vault read). Off the main thread. */
+    fun overviewOf(store: LedgerStore, named: List<NamedGroupWire>): OverviewOut = overviewOf(
+        named,
+        store.removedPeople(),
+        store.loadExpenses().map { it.toInput() },
+        store.loadSettlements().map { it.toInput() },
+        store.loadRedistributions(),
+    )
 
     /** D-259: one group's settled blocks, or none (no meter) when core says its sums are out of range (`Overflow`); any
      *  other error is thrown, as before. iOS's twin is `HomeOverview.settledOrNone`. */
@@ -215,6 +235,8 @@ class HomeKeep(val scroll: ScrollState = ScrollState(0)) {
     val overview = mutableStateOf<OverviewOut?>(null)
     // D-223: each group's settled blocks (its card's meter), and Lately's read (null until read).
     val progress = mutableStateOf<Map<String, List<SettledProgressOut>>>(emptyMap())
+    /** D-265: core's ordering inputs, read with the overview. */
+    val order = mutableStateOf<List<uniffi.skipti_core.GroupOrderIn>>(emptyList())
     val latelyRead = mutableStateOf<ActivityFeed.Loaded?>(null)
     val needsName = mutableStateOf(false)
     val loaded = mutableStateOf(false)
@@ -233,6 +255,7 @@ class HomeKeep(val scroll: ScrollState = ScrollState(0)) {
                 groups.value = home.named
                 overview.value = home.overview
                 progress.value = home.progress
+                order.value = home.order
                 latelyRead.value = lately
                 needsName.value = false
                 error.value = null
@@ -293,6 +316,14 @@ fun OverviewScreen(
     val groups by keep.groups
     val overview by keep.overview
     val progress by keep.progress
+    val orderInputs by keep.order
+    // D-265: "Your ledgers" in the Groups tab's order (pins first, then the sort), core's; it follows a tap or an arrival.
+    val orderLayout = remember(orderInputs, GroupOrderPrefs.order, GroupOrderPrefs.pins, GroupOrderPrefs.sort, DefaultCurrency.current) {
+        runCatching {
+            GroupOrdering.layout(orderInputs, GroupOrderPrefs.order, GroupOrderPrefs.pins, GroupOrderPrefs.sort, DefaultCurrency.current)
+        }.getOrNull()
+    }
+    val ledgers = remember(groups, orderLayout) { GroupOrdering.ordered(groups, orderLayout) }
     val latelyRead by keep.latelyRead
     val needsName by keep.needsName
     val loaded by keep.loaded
@@ -378,8 +409,8 @@ fun OverviewScreen(
                 if (groups.isNotEmpty()) {
                     // D-223 fix wave (F4): iOS's `section()` pads 4 above Home's labels.
                     SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))
-                    LedgerGrid(groups.size) { i, modifier ->
-                        val named = groups[i]
+                    LedgerGrid(ledgers.size) { i, modifier ->
+                        val named = ledgers[i]
                         GroupLedgerCard(
                             named,
                             overview?.groups?.firstOrNull { it.groupId == named.group.id }?.nets.orEmpty(),

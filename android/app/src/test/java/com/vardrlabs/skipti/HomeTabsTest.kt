@@ -110,6 +110,11 @@ class HomeTabsTest {
                     "M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z",
                     "M21.21 15.89A10 10 0 1 1 8 2.83",
                 ),
+                // D-265: pin, from upstream's SVG (lucide-static v1.59.0) read 2026-12-01: its two paths verbatim.
+                "pin" to listOf(
+                    "M12 17v5",
+                    "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z",
+                ),
             ),
             TabIcons.PATHS,
         )
@@ -175,12 +180,13 @@ class HomeTabsTest {
     fun the_people_link_is_plain_text() {
         val groups = main("GroupsTab.kt")
         assertFalse("no TextButton", "TextButton" in groups)
-        assertTrue("the words take the tap", ".clickable(role = Role.Button) { onPeople(named.group.id) }" in groups)
+        // D-265: the card passes its link's tap in (a press and hold's release is not a tap).
+        assertTrue("the words take the tap", ".clickable(role = Role.Button, onClick = onPeople)" in groups)
         // D-220 fix wave (I1): both card kinds' links take a button role, never a bare clickable. D-223 fix wave (I1,
         // decision 20): laid out 44 dp tall, iOS's 44 pt (the plain card is iOS's 136); Compose widens the touch area
         // to 48 dp where no neighbour claims it.
         assertEquals("the layout height", 44, PeopleLinkMinHeight)
-        val target = Regex("""\.heightIn\(min = PeopleLinkMinHeight\.dp\)\s*\.clickable\(role = Role\.Button\) \{ onPeople\(named\.group\.id\) \}""")
+        val target = Regex("""\.heightIn\(min = PeopleLinkMinHeight\.dp\)\s*\.clickable\(role = Role\.Button, onClick = onPeople\)""")
         assertEquals("both cards' links", 2, target.findAll(groups).count())
         assertFalse("no link without a role", ".clickable { onPeople(" in groups)
         // Minor 9: the currency chip on Add expense is a button too. D-225 T7: it opens the currency list page.

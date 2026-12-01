@@ -72,21 +72,23 @@ class SettingsSyncTest {
     // ---- The table ----
 
     /** Design section 3: seven keys, the wire key iOS's storage key (permanent), in this order; Less motion and the
-     *  default currency only once chosen. Where Android keeps each, written out by hand. The per-phone keys are none of
-     *  them, and no synced place is one of Android's per-phone preferences. */
+     *  default currency only once chosen. D-265 adds three: the Groups tab's order and pins (id lists, their own kind)
+     *  and its sort (a word). Where Android keeps each, written out by hand. The per-phone keys are none of them, and no
+     *  synced place is one of Android's per-phone preferences. */
     @Test
-    fun the_synced_keys_are_the_seven_storage_keys() {
+    fun the_synced_keys_are_the_ten_storage_keys() {
         assertEquals(
             listOf(
                 "appearance.theme", "appearance.mode", "appearance.textSize", "appearance.lessMotion", "appearance.haptics",
-                "appearance.icon", "money.default-currency",
+                "appearance.icon", "money.default-currency", "groups.order", "groups.pins", "groups.sort",
             ),
             SettingsSync.synced.map { it.key },
         )
         assertEquals(
             listOf(
                 SettingsSync.Kind.WORD, SettingsSync.Kind.WORD, SettingsSync.Kind.STEP, SettingsSync.Kind.FLAG,
-                SettingsSync.Kind.FLAG, SettingsSync.Kind.WORD, SettingsSync.Kind.WORD,
+                SettingsSync.Kind.FLAG, SettingsSync.Kind.WORD, SettingsSync.Kind.WORD, SettingsSync.Kind.IDS,
+                SettingsSync.Kind.IDS, SettingsSync.Kind.WORD,
             ),
             SettingsSync.synced.map { it.kind },
         )
@@ -95,6 +97,7 @@ class SettingsSyncTest {
             listOf(
                 "skipti-appearance/theme", "skipti-appearance/mode", "skipti-appearance/textSize", "skipti-appearance/lessMotion",
                 "skipti-appearance/haptics", "skipti-appearance/icon", "skipti-money/default-currency",
+                "skipti-groups/order", "skipti-groups/pins", "skipti-groups/sort",
             ),
             SettingsSync.synced.map { "${it.file}/${it.pref}" },
         )
@@ -102,7 +105,7 @@ class SettingsSyncTest {
             "the readers' own names",
             listOf(
                 Appearance.THEME, Appearance.MODE, Appearance.TEXT, MotionSetting.STORAGE_KEY, HapticsSetting.STORAGE_KEY,
-                AppIconChoice.STORAGE_KEY, DefaultCurrency.KEY,
+                AppIconChoice.STORAGE_KEY, DefaultCurrency.KEY, GroupOrderPrefs.ORDER, GroupOrderPrefs.PINS, GroupOrderPrefs.SORT,
             ),
             SettingsSync.synced.map { it.pref },
         )
@@ -122,19 +125,20 @@ class SettingsSyncTest {
         )) {
             assertFalse("$perPhone stays on this phone", perPhone in places)
         }
-        assertEquals("never the lock's or screen privacy's files", setOf("skipti-appearance", "skipti-money"), SettingsSync.synced.map { it.file }.toSet())
+        assertEquals("never the lock's or screen privacy's files", setOf("skipti-appearance", "skipti-money", "skipti-groups"), SettingsSync.synced.map { it.file }.toSet())
         assertEquals("settings/applied", SettingsSync.APPLIED_KEY)
         assertEquals("settings/icon-pending", SettingsSync.ICON_PENDING_KEY)
         assertEquals("settings/seeded-u1", SettingsSync.seededKey("u1"))
     }
 
-    /** iOS's tables, read from SettingsSync.swift: the same keys, kinds and order, and the same per-phone list. */
+    /** iOS's tables, read from SettingsSync.swift: the same keys, kinds and order, and the same per-phone list. D-265:
+     *  iOS's table gains `("groups.order", .ids)`, `("groups.pins", .ids)` and `("groups.sort", .word)` after the currency. */
     @Test
     fun the_tables_are_ios_own() {
         val swift = java.io.File("../../ios/Skipti/App/SettingsSync.swift").readText()
         val synced = swift.substringAfter("static let synced: [(key: String, kind: Kind)] = [").substringBefore("\n    ]\n")
         val rows = Regex("""\("([^"]+)", \.(\w+)\)""").findAll(synced).map { it.groupValues[1] to it.groupValues[2] }.toList()
-        assertEquals(7, rows.size)
+        assertEquals(10, rows.size)
         assertEquals(SettingsSync.synced.map { it.key to it.kind.name.lowercase() }, rows)
         val perPhone = swift.substringAfter("static let perPhone: [String] = [").substringBefore("\n    ]\n")
         assertEquals(SettingsSync.perPhone, Regex(""""([^"]+)"""").findAll(perPhone).map { it.groupValues[1] }.toList())
@@ -166,7 +170,23 @@ class SettingsSyncTest {
             Triple("money.default-currency", "eur", false), Triple("money.default-currency", "ZZZ", false),
             Triple("applock.timeout", "never", false), Triple("privacy.hide-when-captured", "true", false), Triple("sync/enabled", "1", false),
         )
-        for ((key, value, known) in table) assertEquals("$key = $value", known, SettingsSync.accepts(key, value))
+        // D-265: core's own rule for the three Groups keys (asked of core): an id list is distinct 32-lowercase-hex ids with
+        // no separator, empty allowed, at most 256 (order) or 64 (pins); the sort is one of five words.
+        val ids = (0 until 300).map { "%032x".format(it + 4096) }
+        val a = "a".repeat(32)
+        val b = "0123456789abcdef".repeat(2)
+        val groups = listOf(
+            Triple("groups.order", "", true), Triple("groups.order", a, true), Triple("groups.order", a + b, true),
+            Triple("groups.order", ids.take(256).joinToString(""), true), Triple("groups.order", ids.take(257).joinToString(""), false),
+            Triple("groups.order", a + a, false), Triple("groups.order", a.dropLast(1), false), Triple("groups.order", "A".repeat(32), false),
+            Triple("groups.order", "$a,$b", false), Triple("groups.order", "g".repeat(32), false),
+            Triple("groups.pins", "", true), Triple("groups.pins", ids.take(64).joinToString(""), true),
+            Triple("groups.pins", ids.take(65).joinToString(""), false), Triple("groups.pins", "$a ", false),
+            Triple("groups.sort", "custom", true), Triple("groups.sort", "newest", true), Triple("groups.sort", "oldest", true),
+            Triple("groups.sort", "amount", true), Triple("groups.sort", "activity", true), Triple("groups.sort", "Custom", false),
+            Triple("groups.sort", "", false), Triple("groups.sort", "name", false), Triple("groups.other", "custom", false),
+        )
+        for ((key, value, known) in table + groups) assertEquals("$key = ${value.take(70)}", known, SettingsSync.accepts(key, value))
     }
 
     // ---- The funnel ----
@@ -249,6 +269,33 @@ class SettingsSyncTest {
         assertEquals("-2", SettingsSync.local(SettingsSync.TEXT_SIZE, phone.prefs))
         assertEquals("true", SettingsSync.local(SettingsSync.LESS_MOTION, phone.prefs))
         assertNull("never chosen: nothing", SettingsSync.local(SettingsSync.HAPTICS, phone.prefs))
+    }
+
+    /** D-265: an id list is kept as a string, and EMPTY is a value (the last pin taken off): stored, read back as "", and
+     *  recorded, never mistaken for "never chosen". A sort word the rules refuse is never recorded. */
+    @Test
+    fun the_groups_lists_are_kept_and_recorded_empty_too() {
+        val store = tempStore(uid)
+        val phone = Phone()
+        val a = "a".repeat(32)
+        assertNull("never chosen", SettingsSync.local(SettingsSync.GROUPS_PINS, phone.prefs))
+        assertTrue(SettingsSync.write(SettingsSync.GROUPS_PINS, a, store, phone.prefs, uid))
+        assertTrue(SettingsSync.write(SettingsSync.GROUPS_PINS, "", store, phone.prefs, uid))
+        assertTrue(SettingsSync.write(SettingsSync.GROUPS_SORT, "amount", store, phone.prefs, uid))
+        assertFalse("not a sort word: no record", SettingsSync.write(SettingsSync.GROUPS_SORT, "name", store, phone.prefs, uid))
+        assertEquals("", phone.prefs("skipti-groups").getString("pins", null))
+        assertEquals("", SettingsSync.local(SettingsSync.GROUPS_PINS, phone.prefs))
+        assertEquals(Triple("", "", "name"), GroupOrderPrefs.read(phone.prefs("skipti-groups")))
+        assertEquals(
+            listOf("groups.pins=$a", "groups.pins=", "groups.sort=amount"),
+            settingRecords(store).map { "${it.first}=${it.second}" },
+        )
+        // An arrival of an empty list is applied (a value this build knows), and the projection holds it.
+        val pass = SettingsSync.toApply(
+            listOf(SettingOut("groups.pins", "", "9:0:$other", other), SettingOut("groups.order", a, "9:1:$other", other)),
+            emptyMap(), "self-device",
+        )
+        assertEquals(listOf(SettingsSync.Change("groups.pins", ""), SettingsSync.Change("groups.order", a)), pass.apply)
     }
 
     // ---- The apply decision ----
@@ -704,13 +751,14 @@ class SettingsSyncTest {
          *  inside the file that declares it. */
         private val qualified = listOf(
             "Appearance.THEME", "Appearance.MODE", "Appearance.TEXT", "MotionSetting.STORAGE_KEY", "HapticsSetting.STORAGE_KEY",
-            "AppIconChoice.STORAGE_KEY", "DefaultCurrency.KEY",
+            "AppIconChoice.STORAGE_KEY", "DefaultCurrency.KEY", "GroupOrderPrefs.ORDER", "GroupOrderPrefs.PINS", "GroupOrderPrefs.SORT",
         )
         private val bare = mapOf(
             "Appearance.kt" to listOf("THEME", "MODE", "TEXT", "STORAGE_KEY", "AppIconChoice.STORAGE_KEY"),
             "CurrencyChoice.kt" to listOf("KEY"),
             "DoneMoments.kt" to listOf("STORAGE_KEY"),
             "ThemeMotion.kt" to listOf("STORAGE_KEY"),
+            "GroupOrder.kt" to listOf("ORDER", "PINS", "SORT"),
         )
         private val writer = Regex("""(?<![A-Za-z])(putString|putInt|putBoolean|putLong|putFloat|putStringSet|remove)\(\s*([^,)]+)""")
 
@@ -773,7 +821,8 @@ class SettingsSyncTest {
         }
         // The setters are the funnel's only callers, one each.
         fun callers(needle: String) = files.mapValues { it.value.split(needle).size - 1 }.filterValues { it > 0 }
-        assertEquals(mapOf("Appearance.kt" to 6, "CurrencyChoice.kt" to 1), callers("SettingsSync.set("))
+        // D-265: GroupOrderPrefs.write, every act on the Groups tab (pin, unpin, a move, a drop, a sort).
+        assertEquals(mapOf("Appearance.kt" to 6, "CurrencyChoice.kt" to 1, "GroupOrder.kt" to 1), callers("SettingsSync.set("))
         val appearance = files.getValue("Appearance.kt")
         for ((setter, call) in listOf(
             "fun setTheme(context: Context, newTheme: AppTheme) {" to "SettingsSync.set(context, SettingsSync.THEME, newTheme.stored)",
@@ -806,7 +855,8 @@ class SettingsSyncTest {
         assertEquals(mapOf("AppRoot.kt" to 1), callers("SettingsSync.launched("))
         assertEquals("the return and the unlock", mapOf("AppRoot.kt" to 1, "AppLock.kt" to 1), callers("SettingsSync.frontMoment("))
         // D-245 (U9, decision 160): the welcome's close is Appearance's close (`WelcomeLook.closed`), one site.
-        assertEquals(mapOf("AccountHubScreen.kt" to 1, "Welcome.kt" to 1), callers("SettingsSync.pageClosed("))
+        // D-265: an act on the Groups tab is finished at once, so it sends what waits as a page's close does.
+        assertEquals(mapOf("AccountHubScreen.kt" to 1, "Welcome.kt" to 1, "GroupOrder.kt" to 1), callers("SettingsSync.pageClosed("))
         val root = files.getValue("AppRoot.kt")
         // D-245: goOn also takes whether the welcome shows.
         val goOn = root.substringAfter("fun goOn(opened: VaultRecovery.Launch.Opened, welcomeShows: Boolean) {").substringBefore("\n    }\n")

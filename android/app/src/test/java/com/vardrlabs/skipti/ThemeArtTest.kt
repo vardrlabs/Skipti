@@ -2300,12 +2300,14 @@ class ThemeArtTest {
         // "Expenses"; iOS's twin went 39 to 42).
         // D-254: 56, the Sync card's "Sync" while the account is not approved, and People's "Invite" over its one line
         // (each the twin of an iOS section label).
-        const val SECTION_LABELS = 56
+        // D-265: 57, the Groups tab's section header (Pinned, All groups, a currency code, Settled), one call for all.
+        const val SECTION_LABELS = 57
         // D-225 T7 (A7): + the vault recovery screen's "Ledger unavailable" (iOS's micro label).
         // D-225 fix wave (M3): 25: Add expense's four hint kickers are one call over `AddSheetCopy.hint` (4 - 1).
         // D-249: 30, the spending card's "This month", the table's three column heads and the detail's "Only you. Nothing
         // to split." (iOS's micro labels went 21 to 23, its detail line is a `micro`).
         // D-254: 31, the Sync card's value while the account is not approved ("Waiting" or "Off").
-        const val KICKERS = 31
+        // D-265: 32, the Groups tab's section header's count ("Pinned  2").
+        const val KICKERS = 32
     }
 }
