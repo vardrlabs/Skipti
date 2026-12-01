@@ -289,6 +289,8 @@ class GroupOrderTest {
         menu 500 640 386 220 200 402 50 760 8 16 = 166 292
         menu 100 700 386 220 250 402 50 760 8 16 = 166 510
         menu 0 44 200 296 100 402 0 760 8 16 = 16 52
+        beside 100 100 216 = 1
+        beside 100 100 215 = 0
     """.trimIndent()
 
     /** Runs a goldens table through this shell's functions; the number of lines checked. */
@@ -311,6 +313,11 @@ class GroupOrderTest {
                 "menu" -> {
                     val v = nums(words.drop(1).joinToString(" "))
                     GroupOrdering.menuOrigin(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]).toList()
+                }
+                // A menu row's hint beside its title: the title, the 16 gap and the hint within the room (1), else not (0).
+                "beside" -> {
+                    val v = nums(words.drop(1).joinToString(" "))
+                    listOf(if (GroupMenu.beside(v[0], v[1], v[2])) 1f else 0f)
                 }
                 else -> {
                     val (tops, heights) = fixtures.getValue(words[1])
@@ -336,7 +343,7 @@ class GroupOrderTest {
      *  opens (below its anchor, else above, else as low as it fits; inside the screen's margin). */
     @Test
     fun the_drag_geometry() {
-        assertEquals("every line checked", 23, runGoldens(geometryGoldens))
+        assertEquals("every line checked", 25, runGoldens(geometryGoldens))
         // GroupLift reads its centres from the tops and heights it was lifted with.
         val tops = listOf(0f, 114f, 228f, 342f)
         val heights = listOf(100f, 100f, 100f, 100f)

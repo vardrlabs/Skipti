@@ -273,6 +273,8 @@ final class GroupOrderTests: XCTestCase {
         menu 500 640 386 220 200 402 50 760 8 16 = 166 292
         menu 100 700 386 220 250 402 50 760 8 16 = 166 510
         menu 0 44 200 296 100 402 0 760 8 16 = 16 52
+        beside 100 100 216 = 1
+        beside 100 100 215 = 0
         """
 
     /// Runs a goldens table through this shell's functions; the number of lines checked.
@@ -295,7 +297,11 @@ final class GroupOrderTests: XCTestCase {
             let sides = line.split(separator: "=")
             let words = sides[0].split(separator: " ").map(String.init)
             let got: [CGFloat]
-            if words[0] == "menu" {
+            if words[0] == "beside" {
+                // A menu row's hint beside its title: the title, the 16 gap and the hint within the room (1), else not (0).
+                let v = nums(words.dropFirst().joined(separator: " "))
+                got = [GroupMenu.beside(title: v[0], hint: v[1], room: v[2]) ? 1 : 0]
+            } else if words[0] == "menu" {
                 let v = nums(words.dropFirst().joined(separator: " "))
                 let p = GroupOrdering.menuOrigin(anchorTop: v[0], anchorBottom: v[1], anchorRight: v[2], width: v[3], height: v[4],
                                                  screenWidth: v[5], top: v[6], bottom: v[7], gap: v[8], margin: v[9])
@@ -332,7 +338,7 @@ final class GroupOrderTests: XCTestCase {
     /// opens (below its anchor, else above, else as low as it fits; inside the screen's margin). Android's twin is
     /// `the_drag_geometry`, on the same table.
     func testTheDragGeometry() throws {
-        XCTAssertEqual(try runGoldens(Self.geometryGoldens), 23, "every line checked")
+        XCTAssertEqual(try runGoldens(Self.geometryGoldens), 25, "every line checked")
         let lift = GroupLift(id: b, from: 1, dy: 120, moved: true, tops: [0, 114, 228, 342], heights: [100, 100, 100, 100])
         XCTAssertEqual(lift.centres, [50, 164, 278, 392])
         XCTAssertEqual(lift.target, 2, "164 + 120 = 284 is past 278")
