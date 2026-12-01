@@ -12,14 +12,26 @@ final class D248FixesTests: XCTestCase {
     private let en = Locale(identifier: "en_US")
     private let de = Locale(identifier: "de_DE")
 
+    /// D-265 fix wave: what `hostedSheet` sets on the shared appearance (the theme, the phone's text category and the app's
+    /// text step), put back after every test: it left the test host at the largest text step and the last theme.
+    private var savedAppearance: (theme: AppTheme, category: UIContentSizeCategory, step: Int)?
+
     override func setUpWithError() throws {
         dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("d248-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let shared = AppearanceState.shared
+        savedAppearance = (shared.theme, shared.phoneCategory, shared.textStep)
     }
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: dir)
+        if let saved = savedAppearance {
+            let shared = AppearanceState.shared
+            shared.theme = saved.theme
+            shared.phoneCategory = saved.category
+            shared.textStep = saved.step
+        }
     }
 
     private func appSource(_ file: String) throws -> String {

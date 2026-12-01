@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 // D-265 (decisions 333, 334, 349; ADR-0043 amended): the Groups tab's order, pins and sort, synced with the account.
 // Core decides everything that is a decision: the order (`ffiOrderGroups`), and pin, unpin and move (`ffiPinGroup`,
@@ -159,10 +158,22 @@ enum GroupOrdering {
     }
 
     /// The vault's reads for `inputs`: the projection's created times and one pass over the records. `overview` is the
-    /// same `ffiOverview` Home draws.
-    static func read(_ store: LedgerStore, named: [NamedGroupWire], overview: OverviewOut?) throws -> [GroupOrderIn] {
-        inputs(named, created: createdMs(try LedgerStore.Sync.projectGroups(store).groups),
-               activity: lastActivity(try store.allRecords()), overview: overview)
+    /// same `ffiOverview` Home draws. Never throws (D-265 fix wave, Minor 4): see `readOr`.
+    static func read(_ store: LedgerStore, named: [NamedGroupWire], overview: OverviewOut?) -> [GroupOrderIn] {
+        readOr(named, overview: overview, created: { try LedgerStore.Sync.projectGroups(store).groups },
+               records: { try store.allRecords() })
+    }
+
+    /// `inputs` from the two reads; a read that fails never blanks Home or fails the Groups tab: every group is still
+    /// core's input, with no created time (0) and no activity, so the stored order and pins still apply and the rest keep
+    /// the vault's order. Android's twin is `GroupOrdering.readOr`.
+    static func readOr(_ named: [NamedGroupWire], overview: OverviewOut?, created: () throws -> [ProjectedGroupOut],
+                       records: () throws -> [RecordWire]) -> [GroupOrderIn] {
+        do {
+            return inputs(named, created: createdMs(try created()), activity: lastActivity(try records()), overview: overview)
+        } catch {
+            return inputs(named, created: [:], activity: [:], overview: overview)
+        }
     }
 
     /// Core's order for the stored settings.
@@ -208,23 +219,25 @@ enum GroupOrdering {
         return .settled
     }
 
-    /// What the press-and-hold menu and VoiceOver offer on a card: a pinned card Unpin only (pinned cards keep their pin
-    /// order); an unpinned one Pin (while core would take it), then the moves that would move it.
+    /// What the press-and-hold menu and VoiceOver offer on a card: a pinned card Unpin, then the moves WITHIN Pinned
+    /// (D-265 fix wave: the approved mock-up's menu); an unpinned one Pin (while core would take it), then the moves that
+    /// would move it among the unpinned. Only what does something.
     static func actions(_ id: String, layout: GroupOrderOut, pins: String) -> [GroupAction] {
-        if layout.pinned.contains(id) { return [.unpin] }
-        let visible = visible(layout)
-        guard let at = visible.firstIndex(of: id) else { return [] }
+        let pinned = layout.pinned.contains(id)
+        let list = pinned ? layout.pinned : visible(layout)
+        guard let at = list.firstIndex(of: id) else { return [] }
         var out: [GroupAction] = []
-        if ffiPinGroup(pins: pins, groupId: id) != pins { out.append(.pin) }
+        if pinned { out.append(.unpin) } else if ffiPinGroup(pins: pins, groupId: id) != pins { out.append(.pin) }
         if at > 0 { out.append(.moveUp) }
-        if at < visible.count - 1 { out.append(.moveDown) }
+        if at < list.count - 1 { out.append(.moveDown) }
         if at > 0 { out.append(.moveTop) }
         return out
     }
 
-    /// The writes an act makes: a pin or an unpin writes `groups.pins`; a move writes `groups.order` (core's move over the
-    /// visible list) and, when the sort was not Custom, `groups.sort = custom` (a move is what switches it). An act that
-    /// changes nothing writes nothing. `sort` is the stored word.
+    /// The writes an act makes: a pin or an unpin writes `groups.pins`; a move of an unpinned card writes `groups.order`
+    /// (core's move over the visible list) and, when the sort was not Custom, `groups.sort = custom` (a move is what
+    /// switches it); a move of a pinned card writes `groups.pins` (core's move over the pinned cards shown; the sort is
+    /// untouched). An act that changes nothing writes nothing. `sort` is the stored word.
     static func writes(_ action: GroupAction, id: String, layout: GroupOrderOut, pins: String, sort: String) -> [Write] {
         switch action {
         case .pin:
@@ -233,13 +246,26 @@ enum GroupOrdering {
         case .unpin:
             let next = ffiUnpinGroup(pins: pins, groupId: id)
             return next == pins ? [] : [Write(key: GroupOrderPrefs.pinsKey, value: next)]
-        case .moveUp: return move(id, to: .up, layout: layout, sort: sort)
-        case .moveDown: return move(id, to: .down, layout: layout, sort: sort)
-        case .moveTop: return move(id, to: .top, layout: layout, sort: sort)
+        case .moveUp, .moveDown, .moveTop:
+            let to: GroupMove = action == .moveUp ? .up : action == .moveDown ? .down : .top
+            return layout.pinned.contains(id) ? movePinned(id, to: to, layout: layout, pins: pins)
+                : move(id, to: to, layout: layout, sort: sort)
         }
     }
 
-    /// A drop: `id` lands at `index` of the visible list (its index in the result).
+    /// A pinned card's move: core's move over the pinned cards as shown, then any stored pin this phone does not show
+    /// (a group still arriving) kept after them, so a move here never drops another phone's pin.
+    private static func movePinned(_ id: String, to: GroupMove, layout: GroupOrderOut, pins: String) -> [Write] {
+        let shown = layout.pinned
+        let moved = ffiMoveGroup(visible: shown, groupId: id, to: to)
+        guard moved != shown.joined() else { return [] }
+        let chars = Array(pins)
+        let kept = stride(from: 0, to: chars.count - chars.count % 32, by: 32).map { String(chars[$0..<$0 + 32]) }
+            .filter { !shown.contains($0) }.joined()
+        return [Write(key: GroupOrderPrefs.pinsKey, value: moved + kept)]
+    }
+
+    /// A drop: `id` lands at `index` of the visible list (its index in the result). Pinned cards are never dragged.
     static func drop(_ id: String, index: Int, layout: GroupOrderOut, sort: String) -> [Write] {
         move(id, to: .to(index: UInt32(clamping: max(index, 0))), layout: layout, sort: sort)
     }
@@ -254,17 +280,126 @@ enum GroupOrdering {
         return out
     }
 
-    // MARK: - The drag (pure)
+    // MARK: - The drag (pure; Android's twin is the same three functions in GroupOrder.kt, one golden table)
 
-    /// Where the drop gap opens while the card from `from` is held over the card at `over` (both indexes in the visible
-    /// list): going down it opens after that card (the lifted card takes its place and it moves up), going up before it;
-    /// over itself, nowhere. The drop lands the card at `over` (core's `To { index }`).
-    enum GapSide: Equatable { case none, above, below }
-
-    static func gap(from: Int?, over: Int) -> GapSide {
-        guard let from, from != over else { return .none }
-        return over > from ? .below : .above
+    /// Where a lifted card would land: its index in the result, the number of the OTHER cards whose centre lies above the
+    /// lifted card's centre. `centres` are the cards' centres when it was lifted, in list order.
+    static func dropIndex(centres: [CGFloat], from: Int, centre: CGFloat) -> Int {
+        centres.enumerated().filter { $0.offset != from && $0.element < centre }.count
     }
+
+    /// Where the lifted card's place opens while it is held over `to`: the top of the slot it would take, in the list's
+    /// coordinates (`tops` and `heights` as they were when it was lifted). Going down, the cards it passed move up and the
+    /// slot ends where card `to` ended; going up, the slot starts where card `to` started. Exact with section headers
+    /// between the cards too (the gaps between the cards it passed are kept).
+    static func slotTop(tops: [CGFloat], heights: [CGFloat], from: Int, to: Int) -> CGFloat {
+        if to > from { return tops[to] + heights[to] - heights[from] }
+        if to < from { return tops[to] }
+        return tops[from]
+    }
+
+    /// How far card `j` moves aside while card `from` is held over `to`: one place up or down for the cards it passed,
+    /// none for the rest. One place is the lifted card's height plus the gap the moving card crosses, read from `tops`
+    /// and `heights` (a section header between two cards is in that gap, so in the amount sort a card lands in the next
+    /// card's place and never on a currency header).
+    static func shift(_ j: Int, from: Int, to: Int, tops: [CGFloat], heights: [CGFloat]) -> CGFloat {
+        if j == from { return 0 }
+        if from < to, j > from, j <= to { return -(heights[from] + tops[j] - tops[j - 1] - heights[j - 1]) }
+        if to < from, j >= to, j < from { return heights[from] + tops[j + 1] - tops[j] - heights[j] }
+        return 0
+    }
+
+    /// Where a menu opens for an anchor (the Sort button, or a held card), in window coordinates: its trailing edge on
+    /// the anchor's, kept `margin` inside the screen; below the anchor by `gap` when it fits above `bottom`, else above it
+    /// when that fits below `top`, else as low as it fits. Android's twin is the same function in GroupOrder.kt.
+    static func menuOrigin(anchorTop: CGFloat, anchorBottom: CGFloat, anchorRight: CGFloat, width: CGFloat, height: CGFloat,
+                           screenWidth: CGFloat, top: CGFloat, bottom: CGFloat, gap: CGFloat, margin: CGFloat) -> CGPoint {
+        let x = min(max(anchorRight - width, margin), screenWidth - margin - width)
+        let below = anchorBottom + gap
+        let above = anchorTop - gap - height
+        let y: CGFloat
+        if below + height <= bottom { y = below } else if above >= top { y = above } else { y = max(top, bottom - height) }
+        return CGPoint(x: x, y: y)
+    }
+}
+
+/// D-265 fix wave: a card held up: which, from which place in the visible list, how far it moved, whether past the touch
+/// slop, and where every visible card sat when it was lifted (tops and heights in the list's space). Android's twin is
+/// `GroupLift` in GroupsTab.kt.
+struct GroupLift: Equatable {
+    let id: String
+    let from: Int
+    var dy: CGFloat = 0
+    var moved = false
+    let tops: [CGFloat]
+    let heights: [CGFloat]
+
+    /// How long a press is held before the card lifts (SwiftUI's long press), and how far the lifted card moves before it
+    /// is a drag rather than a hold released where it was (Android's touch slop, 8 dp).
+    static let holdSeconds = 0.5
+    static let slop: CGFloat = 8
+
+    var centres: [CGFloat] { tops.indices.map { tops[$0] + heights[$0] / 2 } }
+    /// Where it would land now (core's `To { index }`).
+    var target: Int { GroupOrdering.dropIndex(centres: centres, from: from, centre: centres[from] + dy) }
+}
+
+/// D-265 fix wave (Minor 7): the list's core calls once per change of what they read, not once per body evaluation, as
+/// Android's `remember` keys them: the layout (inputs, the three settings, the currency) and the amount sort's filing
+/// (inputs, the currency). A reference the screen holds in `@State`; it is not observed (a cache, never a source).
+final class GroupLayoutMemo {
+    private var layoutKey: [AnyHashable]?
+    private var layoutValue: GroupOrderOut?
+    private var filingKey: [AnyHashable]?
+    private var filingValue: [String: String] = [:]
+    /// How many times core was asked (the memo's test reads it).
+    private(set) var computes = 0
+
+    func layout(_ inputs: [GroupOrderIn], order: String, pins: String, sort: String, currency: String) -> GroupOrderOut {
+        let key: [AnyHashable] = [inputs, order, pins, sort, currency]
+        if let layoutValue, layoutKey == key { return layoutValue }
+        computes += 1
+        let out = GroupOrdering.layout(inputs, order: order, pins: pins, sort: sort, currency: currency)
+        layoutKey = key
+        layoutValue = out
+        return out
+    }
+
+    func filing(_ inputs: [GroupOrderIn], currency: String) -> [String: String] {
+        let key: [AnyHashable] = [inputs, currency]
+        if filingKey == key { return filingValue }
+        computes += 1
+        filingValue = GroupOrdering.filing(inputs, currency: currency)
+        filingKey = key
+        return filingValue
+    }
+}
+
+/// D-265 fix wave: the two menus' one surface (the mock-up's: radius 16, a hairline edge, 6 padding, rows 12 by 10 with
+/// radius 10, a title and its hint 16 apart) and where they open (8 from the anchor, 16 inside the screen). The Sort menu
+/// and the press-and-hold menu are each a fixed width, measured in DoneMomentsTests' width table. Android's twin is
+/// `GroupMenu` in GroupOrder.kt (its GroupOrderTest reads these lines).
+enum GroupMenu {
+    static let sortWidth: CGFloat = 304
+    static let holdWidth: CGFloat = 220
+    static let radius: CGFloat = 16
+    static let pad: CGFloat = 6
+    static let rowRadius: CGFloat = 10
+    static let rowPadH: CGFloat = 12
+    static let rowPadV: CGFloat = 10
+    static let hintGap: CGFloat = 16
+    static let rowMin: CGFloat = 44
+    static let gap: CGFloat = 8
+    static let margin: CGFloat = 16
+    /// The space between a title and its hint when the hint drops under it.
+    static let hintUnder: CGFloat = 2
+
+    /// A menu row's one decision: its hint sits beside its title when the two and the gap fit the row's room, else
+    /// under it. The width tables hold every Sort row to "beside" at the default text size.
+    static func beside(title: CGFloat, hint: CGFloat, room: CGFloat) -> Bool { title + hintGap + hint <= room }
+
+    /// The room a row's words have in a menu `width` wide: the panel's padding and the row's, each side.
+    static func room(_ width: CGFloat) -> CGFloat { width - 2 * pad - 2 * rowPadH }
 }
 
 // MARK: - The views
@@ -287,15 +422,20 @@ struct GroupSectionHeader: View {
 }
 
 /// The Sort button, the bar's item before the account glyph: the sort in use and a chevron, in the accent on the
-/// surface, and its menu of the five sorts (title left, hint right, the one in use on the accent's soft fill).
+/// surface. Its menu of the five sorts (title left, hint right, the one in use on the accent's soft fill) is the Group
+/// menu, opened below the button's 44 pt frame (D-265 fix wave: Android's twin anchors to the same frame).
 struct GroupSortButton: View {
     let sort: GroupSort
     let onPick: (GroupSort) -> Void
-    @State private var open = false
+    @State private var frame: CGRect = .zero
 
     var body: some View {
         let shape = ThemeArt.pillShape(AppearanceState.shared.theme)
-        Button { open = true } label: {
+        Button {
+            GroupMenuHost.shared.show(GroupMenuRequest(anchor: frame, width: GroupMenu.sortWidth, rows: GroupSort.allCases.map { option in
+                GroupMenuRow(id: option.stored, title: option.title, hint: option.hint, on: option == sort) { onPick(option) }
+            }))
+        } label: {
             HStack(spacing: 6) {
                 Text(verbatim: sort.button)
                     .font(TypeRole.body(TypeScale.pill, weight: 500))
@@ -312,43 +452,9 @@ struct GroupSortButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .accessibilityLabel(Text(verbatim: GroupOrderCopy.sort))
         .accessibilityValue(Text(verbatim: sort.button))
-        .popover(isPresented: $open, arrowEdge: .top) {
-            VStack(spacing: 0) {
-                ForEach(GroupSort.allCases, id: \.self) { option in
-                    let on = option == sort
-                    Button {
-                        open = false
-                        onPick(option)
-                    } label: {
-                        HStack(spacing: 16) {
-                            Text(verbatim: option.title)
-                                .font(TypeRole.body())
-                                .lineLimit(1)
-                                .fixedSize()
-                                .foregroundStyle(on ? Tokens.accent : Tokens.text)
-                            Spacer(minLength: 0)
-                            Text(verbatim: option.hint)
-                                .font(TypeRole.body(TypeScale.footnote))
-                                .foregroundStyle(on ? Tokens.accent : Tokens.textDim)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(on ? Tokens.accentSoft : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .padding(6)
-            .frame(width: 320)
-            .presentationCompactAdaptation(.popover)
-            .presentationBackground(Tokens.surfaceRaised)
-        }
     }
 }
 
@@ -428,71 +534,250 @@ struct GroupDropGap: View {
     }
 }
 
-/// The card as it rides under the finger: its tile and name, the grip, on the raised surface with the accent edge,
-/// tipped and lifted as the mock-up draws it.
-struct GroupLiftedCard: View {
-    let named: NamedGroupWire
+/// D-265 fix wave: one row of a Group menu: its words (a hint beside or under them), whether it is the one in use, and
+/// what it does.
+struct GroupMenuRow: Identifiable {
+    let id: String
+    let title: String
+    var hint: String? = nil
+    var on = false
+    let act: () -> Void
+}
+
+/// A menu to open: the anchor it opens from (window coordinates), its width, its rows, and what to do when it closes.
+struct GroupMenuRequest {
+    let anchor: CGRect
     let width: CGFloat
+    let rows: [GroupMenuRow]
+    var onClose: () -> Void = {}
+}
+
+/// D-265 fix wave: where the Groups tab's two menus are drawn: HomeShell's top layer (`GroupMenuLayer`), over the bars,
+/// so a menu opens BELOW the Sort button (a popover from the bar covered it) and below a held card, as Android's popup.
+@MainActor
+@Observable
+final class GroupMenuHost {
+    static let shared = GroupMenuHost()
+    private(set) var request: GroupMenuRequest?
+
+    func show(_ request: GroupMenuRequest) {
+        self.request?.onClose()
+        self.request = request
+    }
+
+    func close() {
+        let closing = request
+        request = nil
+        closing?.onClose()
+    }
+}
+
+/// The layer HomeShell draws over everything while a menu is open: a clear catch that closes it on a tap anywhere else,
+/// and the panel where `GroupOrdering.menuOrigin` places it (below the anchor, else above, inside the screen and clear of
+/// the tab bar).
+struct GroupMenuLayer: View {
+    let host: GroupMenuHost
+    @State private var height: CGFloat = 0
 
     var body: some View {
-        let shape = ThemeArt.cardShape(AppearanceState.shared.theme)
-        HStack(spacing: 12) {
-            GroupTile(group: named.group)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: named.group.name).font(TypeRole.name(17)).foregroundStyle(Tokens.text)
-                Text(verbatim: GroupsCopy.detail(people: named.members.count, currency: named.group.settlementCurrency))
-                    .font(TypeRole.body(TypeScale.detail)).foregroundStyle(Tokens.textDim)
+        GeometryReader { proxy in
+            if let request = host.request {
+                let frame = proxy.frame(in: .global)
+                let origin = GroupOrdering.menuOrigin(
+                    anchorTop: request.anchor.minY, anchorBottom: request.anchor.maxY, anchorRight: request.anchor.maxX,
+                    width: request.width, height: height, screenWidth: frame.maxX, top: frame.minY,
+                    bottom: frame.maxY - ShellBar.reserved - GroupMenu.gap, gap: GroupMenu.gap, margin: GroupMenu.margin)
+                ZStack(alignment: .topLeading) {
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .onTapGesture { host.close() }
+                        .accessibilityHidden(true)
+                    GroupMenuPanel(width: request.width, rows: request.rows) { host.close() }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                        .opacity(height > 0 ? 1 : 0)
+                        .offset(x: origin.x - frame.minX, y: origin.y - frame.minY)
+                }
             }
-            Spacer(minLength: 8)
-            GroupGripGlyph()
         }
-        .padding(16)
-        .frame(width: max(width, 200), alignment: .leading)
+        .onChange(of: host.request == nil) { _, closed in if closed { height = 0 } }
+    }
+}
+
+/// The menu's surface (both menus, the mock-up's): the raised surface in the theme's panel shape (Norse's notch), a
+/// hairline edge, 6 in; rows 12 by 10, the one in use on the accent's soft fill in its own panel shape, in the accent.
+struct GroupMenuPanel: View {
+    let width: CGFloat
+    let rows: [GroupMenuRow]
+    let close: () -> Void
+
+    var body: some View {
+        let theme = AppearanceState.shared.theme
+        let shape = ThemeArt.panelShape(theme, radius: GroupMenu.radius, continuous: true)
+        VStack(spacing: 0) {
+            ForEach(rows) { row in
+                Button {
+                    close()
+                    row.act()
+                } label: {
+                    GroupMenuTitleHint {
+                        Text(verbatim: row.title)
+                            .font(TypeRole.body())
+                            .foregroundStyle(row.on ? Tokens.accent : Tokens.text)
+                        if let hint = row.hint {
+                            Text(verbatim: hint)
+                                .font(TypeRole.body(TypeScale.footnote))
+                                .foregroundStyle(row.on ? Tokens.accent : Tokens.textDim)
+                        }
+                    }
+                    .padding(.horizontal, GroupMenu.rowPadH)
+                    .padding(.vertical, GroupMenu.rowPadV)
+                    .frame(maxWidth: .infinity, minHeight: GroupMenu.rowMin, alignment: .leading)
+                    .background(row.on ? Tokens.accentSoft : Color.clear,
+                                in: ThemeArt.panelShape(theme, radius: GroupMenu.rowRadius, continuous: true))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(row.on ? .isSelected : [])
+            }
+        }
+        .padding(GroupMenu.pad)
+        .frame(width: width)
         .background(Tokens.surfaceRaised, in: shape)
-        .overlay(shape.stroke(Tokens.accent, lineWidth: 1))
-        .scaleEffect(1.03)
-        .rotationEffect(.degrees(-0.6))
-        .padding(12)
+        .overlay(shape.stroke(Tokens.hairline, lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.35), radius: 22, x: 0, y: 10)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { close() }
     }
 }
 
-/// A card's drop: a move (never a copy, so no plus badge rides on the lifted card), the gap shown while a drag is over
-/// it, and the dragged id handed to `drop` once loaded.
-struct GroupDropTarget: DropDelegate {
-    let targeted: (Bool) -> Void
-    let drop: @MainActor (String) -> Void
+/// A menu row's words: the title at the start and the hint at the end when both fit the row with the gap between, else
+/// the hint under the title (never cut). The decision is `GroupMenu.beside`, the width table's too.
+struct GroupMenuTitleHint: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else {
+            let one = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+            return CGSize(width: proposal.width ?? one.width, height: one.height)
+        }
+        let title = subviews[0].sizeThatFits(.unspecified), hint = subviews[1].sizeThatFits(.unspecified)
+        let room = proposal.width ?? (title.width + GroupMenu.hintGap + hint.width)
+        if GroupMenu.beside(title: title.width, hint: hint.width, room: room) {
+            return CGSize(width: room, height: max(title.height, hint.height))
+        }
+        let wrapped = ProposedViewSize(width: room, height: nil)
+        return CGSize(width: room, height: subviews[0].sizeThatFits(wrapped).height + GroupMenu.hintUnder
+                      + subviews[1].sizeThatFits(wrapped).height)
+    }
 
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: GroupDragPayload.types) }
-    func dropEntered(info: DropInfo) { targeted(true) }
-    func dropExited(info: DropInfo) { targeted(false) }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
-
-    func performDrop(info: DropInfo) -> Bool {
-        targeted(false)
-        GroupDragPayload.load(info.itemProviders(for: GroupDragPayload.types), drop)
-        return true
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else {
+            subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                                  proposal: ProposedViewSize(width: bounds.width, height: nil))
+            return
+        }
+        let title = subviews[0].sizeThatFits(.unspecified), hint = subviews[1].sizeThatFits(.unspecified)
+        if GroupMenu.beside(title: title.width, hint: hint.width, room: bounds.width) {
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+        } else {
+            let wrapped = ProposedViewSize(width: bounds.width, height: nil)
+            let top = subviews[0].sizeThatFits(wrapped).height
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading, proposal: wrapped)
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + top + GroupMenu.hintUnder), anchor: .topLeading,
+                              proposal: wrapped)
+        }
     }
 }
 
-/// The drag's payload: the group's id as plain text, read back on the drop.
-enum GroupDragPayload {
-    static let types: [UTType] = [.utf8PlainText, .plainText]
+/// D-265 fix wave: a card's tap and its press and hold, hand-rolled (no system drag and drop): `began` once the press
+/// has been held `GroupLift.holdSeconds`, `moved` with the finger's travel down from there, `ended` on the release (or a
+/// cancel); a press let go sooner is the card's tap. Measured in the fix wave's look on iOS 27: a SwiftUI drag sequenced
+/// after a long press keeps the list from scrolling (attached with `.gesture` or `.simultaneousGesture`), and a long
+/// press beside a Button never begins (the Button takes the touch). So from iOS 18 the hold is UIKit's long-press
+/// recogniser, which leaves scrolling alone until it begins, and the tap is a tap gesture, not a Button; before 18 (no
+/// 17 runtime to look on here) SwiftUI's long press sequenced before a drag, exclusive of the tap.
+struct GroupHold: ViewModifier {
+    let tap: () -> Void
+    let began: () -> Void
+    let moved: (CGFloat) -> Void
+    let ended: () -> Void
+    @State private var started = false
+    @GestureState private var pressing = false
 
-    static func provider(_ id: String) -> NSItemProvider { NSItemProvider(object: id as NSString) }
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+                .onTapGesture { tap() }
+                .gesture(GroupHoldRecognizer(began: began, moved: moved, ended: ended))
+        } else {
+            content
+                .gesture(
+                    LongPressGesture(minimumDuration: GroupLift.holdSeconds)
+                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+                        .updating($pressing) { value, state, _ in if case .second(true, _) = value { state = true } }
+                        .onChanged { value in
+                            guard case .second(true, let drag) = value else { return }
+                            if !started { started = true; began() }
+                            if let drag { moved(drag.translation.height) }
+                        }
+                        .onEnded { _ in
+                            started = false
+                            ended()
+                        }
+                        .exclusively(before: TapGesture().onEnded { tap() })
+                )
+                // A hold the system cancelled still ends.
+                .onChange(of: pressing) { _, now in
+                    if !now, started { started = false; ended() }
+                }
+        }
+    }
+}
 
-    /// The id a drop carries, once loaded; nil for anything that is not one group id.
-    static func load(_ providers: [NSItemProvider], _ done: @escaping @MainActor (String) -> Void) {
-        guard let provider = providers.first, provider.canLoadObject(ofClass: NSString.self) else { return }
-        _ = provider.loadObject(ofClass: NSString.self) { object, _ in
-            guard let text = object as? NSString else { return }
-            let id = text as String
-            guard id.count == 32 else { return }
-            Task { @MainActor in done(id) }
+/// The press and hold from iOS 18: UIKit's long press (held `GroupLift.holdSeconds`, then it follows the finger until
+/// the release), reported in the window's space.
+@available(iOS 18, *)
+struct GroupHoldRecognizer: UIGestureRecognizerRepresentable {
+    let began: () -> Void
+    let moved: (CGFloat) -> Void
+    let ended: () -> Void
+
+    final class Coordinator {
+        var startY: CGFloat = 0
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = GroupLift.holdSeconds
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        let y = context.converter.location(in: .global).y
+        switch recognizer.state {
+        case .began:
+            context.coordinator.startY = y
+            began()
+        case .changed:
+            moved(y - context.coordinator.startY)
+        case .ended, .cancelled, .failed:
+            ended()
+        default:
+            break
         }
     }
 }
 
 extension View {
+    /// D-265 fix wave: a card's words as VoiceOver's one button that opens the group (the tap itself is `GroupHold`'s).
+    func groupCardOpens(_ open: @escaping () -> Void) -> some View {
+        accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint(Text(verbatim: GroupsCopy.openHint))
+            .accessibilityAction { open() }
+    }
+
     /// D-265: a card's actions for VoiceOver (the actions rotor), the same list the press-and-hold menu shows.
     func groupCardActions(_ actions: [GroupAction], act: @escaping (GroupAction) -> Void) -> some View {
         accessibilityActions {

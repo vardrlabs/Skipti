@@ -150,9 +150,21 @@ object GroupOrdering {
     }
 
     /** The vault's reads for [inputs]: the projection's created times and one pass over the records. Off the main
-     *  thread. [overview] is the same `ffiOverview` Home draws. */
+     *  thread. [overview] is the same `ffiOverview` Home draws. Never throws (D-265 fix wave, Minor 4): see [readOr]. */
     fun read(store: LedgerStore, named: List<NamedGroupWire>, overview: OverviewOut?): List<GroupOrderIn> =
-        inputs(named, createdMs(store.projectGroups().groups), lastActivity(store.allRecords()), overview)
+        readOr(named, overview, { store.projectGroups().groups }, { store.allRecords() })
+
+    /** [inputs] from the two reads; a read that fails never blanks Home or fails the Groups tab: every group is still
+     *  core's input, with no created time (0) and no activity, so the stored order and pins still apply and the rest
+     *  keep the vault's order. iOS's twin is `GroupOrdering.readOr`. */
+    fun readOr(
+        named: List<NamedGroupWire>,
+        overview: OverviewOut?,
+        created: () -> List<ProjectedGroupOut>,
+        records: () -> List<RecordWire>,
+    ): List<GroupOrderIn> =
+        runCatching { inputs(named, createdMs(created()), lastActivity(records()), overview) }
+            .getOrElse { inputs(named, emptyMap(), emptyMap(), overview) }
 
     /** Core's order for the stored settings. */
     fun layout(inputs: List<GroupOrderIn>, order: String, pins: String, sort: String, currency: String): GroupOrderOut =
@@ -186,40 +198,53 @@ object GroupOrdering {
         val net = nets.firstOrNull { it.currencyCode == code }?.amountMinor ?: 0L
         return when {
             net > 0 -> GroupAmount.Owed(net, code!!)
-            net < 0 -> GroupAmount.YouOwe(-net, code!!)
+            // The magnitude; Long.MIN_VALUE has none in a Long, so it reads as the largest (iOS's guard).
+            net < 0 -> GroupAmount.YouOwe(if (net == Long.MIN_VALUE) Long.MAX_VALUE else -net, code!!)
             else -> GroupAmount.Settled
         }
     }
 
-    /** What the press-and-hold menu and TalkBack offer on a card: a pinned card Unpin only (pinned cards keep their pin
-     *  order); an unpinned one Pin (while core would take it), then the moves that would move it. */
+    /** What the press-and-hold menu and TalkBack offer on a card: a pinned card Unpin, then the moves WITHIN Pinned
+     *  (D-265 fix wave: the approved mock-up's menu); an unpinned one Pin (while core would take it), then the moves that
+     *  would move it among the unpinned. Only what does something. */
     fun actions(id: String, layout: GroupOrderOut, pins: String): List<GroupAction> {
-        if (id in layout.pinned) return listOf(GroupAction.UNPIN)
-        val visible = visible(layout)
-        val at = visible.indexOf(id)
+        val pinned = id in layout.pinned
+        val list = if (pinned) layout.pinned else visible(layout)
+        val at = list.indexOf(id)
         if (at < 0) return emptyList()
         return buildList {
-            if (ffiPinGroup(pins, id) != pins) add(GroupAction.PIN)
+            if (pinned) add(GroupAction.UNPIN) else if (ffiPinGroup(pins, id) != pins) add(GroupAction.PIN)
             if (at > 0) add(GroupAction.MOVE_UP)
-            if (at < visible.size - 1) add(GroupAction.MOVE_DOWN)
+            if (at < list.size - 1) add(GroupAction.MOVE_DOWN)
             if (at > 0) add(GroupAction.MOVE_TOP)
         }
     }
 
-    /** The writes an act makes: a pin or an unpin writes `groups.pins`; a move writes `groups.order` (core's move over
-     *  the visible list) and, when the sort was not Custom, `groups.sort = custom` (a move is what switches it). An act
-     *  that changes nothing writes nothing. [sort] is the stored word. */
+    /** The writes an act makes: a pin or an unpin writes `groups.pins`; a move of an unpinned card writes `groups.order`
+     *  (core's move over the visible list) and, when the sort was not Custom, `groups.sort = custom` (a move is what
+     *  switches it); a move of a pinned card writes `groups.pins` (core's move over the pinned cards shown; the sort is
+     *  untouched). An act that changes nothing writes nothing. [sort] is the stored word. */
     fun writes(action: GroupAction, id: String, layout: GroupOrderOut, pins: String, sort: String): List<Write> = when (action) {
         GroupAction.PIN -> ffiPinGroup(pins, id).let { if (it == pins) emptyList() else listOf(Write(SettingsSync.GROUPS_PINS, it)) }
         GroupAction.UNPIN -> ffiUnpinGroup(pins, id).let { if (it == pins) emptyList() else listOf(Write(SettingsSync.GROUPS_PINS, it)) }
-        GroupAction.MOVE_UP -> move(id, GroupMove.Up, layout, sort)
-        GroupAction.MOVE_DOWN -> move(id, GroupMove.Down, layout, sort)
-        GroupAction.MOVE_TOP -> move(id, GroupMove.Top, layout, sort)
+        GroupAction.MOVE_UP -> if (id in layout.pinned) movePinned(id, GroupMove.Up, layout, pins) else move(id, GroupMove.Up, layout, sort)
+        GroupAction.MOVE_DOWN -> if (id in layout.pinned) movePinned(id, GroupMove.Down, layout, pins) else move(id, GroupMove.Down, layout, sort)
+        GroupAction.MOVE_TOP -> if (id in layout.pinned) movePinned(id, GroupMove.Top, layout, pins) else move(id, GroupMove.Top, layout, sort)
     }
 
-    /** A drop: [id] lands at [index] of the visible list (its index in the result). */
+    /** A drop: [id] lands at [index] of the visible list (its index in the result). Pinned cards are never dragged. */
     fun drop(id: String, index: Int, layout: GroupOrderOut, sort: String): List<Write> =
         move(id, GroupMove.To(maxOf(index, 0).toUInt()), layout, sort)
+
+    /** A pinned card's move: core's move over the pinned cards as shown, then any stored pin this phone does not show
+     *  (a group still arriving) kept after them, so a move here never drops another phone's pin. */
+    private fun movePinned(id: String, to: GroupMove, layout: GroupOrderOut, pins: String): List<Write> {
+        val shown = layout.pinned
+        val moved = ffiMoveGroup(shown, id, to)
+        if (moved == shown.joinToString("")) return emptyList()
+        val kept = pins.chunked(32).filter { it !in shown }.joinToString("")
+        return listOf(Write(SettingsSync.GROUPS_PINS, moved + kept))
+    }
 
     private fun move(id: String, to: GroupMove, layout: GroupOrderOut, sort: String): List<Write> {
         val visible = visible(layout)
@@ -241,19 +266,73 @@ object GroupOrdering {
 
     /** Where the lifted card's place opens while it is held over [to]: the top of the slot it would take, in the list's
      *  coordinates ([tops] and [heights] as they were when it was lifted, px). Going down, the cards it passed move up and
-     *  the slot ends where card [to] ended; going up, the slot starts where card [to] started. */
-    fun slotTop(tops: List<Float>, heights: List<Float>, from: Int, to: Int, gap: Float): Float = when {
+     *  the slot ends where card [to] ended; going up, the slot starts where card [to] started. Exact with section headers
+     *  between the cards too (the gaps between the cards it passed are kept). */
+    fun slotTop(tops: List<Float>, heights: List<Float>, from: Int, to: Int): Float = when {
         to > from -> tops[to] + heights[to] - heights[from]
         to < from -> tops[to]
         else -> tops[from]
     }
 
-    /** How far card [j] moves aside while card [from] is held over [to]: one place ([step], the lifted card's height and
-     *  the gap) up or down for the cards it passed, none for the rest. */
-    fun shift(j: Int, from: Int, to: Int, step: Float): Float = when {
+    /** How far card [j] moves aside while card [from] is held over [to]: one place up or down for the cards it passed,
+     *  none for the rest. One place is the lifted card's height plus the gap the moving card crosses, read from [tops]
+     *  and [heights] (D-265 fix wave: a section header between two cards is in that gap, so in the amount sort a card
+     *  lands in the next card's place and never on a currency header). */
+    fun shift(j: Int, from: Int, to: Int, tops: List<Float>, heights: List<Float>): Float = when {
         j == from -> 0f
-        from < to && j in (from + 1)..to -> -step
-        to < from && j in to until from -> step
+        from < to && j in (from + 1)..to -> -(heights[from] + tops[j] - tops[j - 1] - heights[j - 1])
+        to < from && j in to until from -> heights[from] + tops[j + 1] - tops[j] - heights[j]
         else -> 0f
     }
+
+    /** Where a menu opens for an anchor (the Sort button, or a held card), in window coordinates: its trailing edge on
+     *  the anchor's, kept [margin] inside the screen; below the anchor by [gap] when it fits above [bottom], else above
+     *  it when that fits below [top], else as low as it fits. iOS's twin is the same function in GroupOrder.swift. */
+    fun menuOrigin(
+        anchorTop: Float, anchorBottom: Float, anchorRight: Float, width: Float, height: Float,
+        screenWidth: Float, top: Float, bottom: Float, gap: Float, margin: Float,
+    ): Pair<Float, Float> {
+        val x = minOf(maxOf(anchorRight - width, margin), screenWidth - margin - width)
+        val below = anchorBottom + gap
+        val above = anchorTop - gap - height
+        val y = when {
+            below + height <= bottom -> below
+            above >= top -> above
+            else -> maxOf(top, bottom - height)
+        }
+        return x to y
+    }
+}
+
+/** D-265 fix wave: the two menus' one surface (the mock-up's: radius 16, a hairline edge, 6 padding, rows 12 by 10 with
+ *  radius 10, a title and its hint 16 apart) and where they open (8 from the anchor, 16 inside the screen). The Sort menu
+ *  and the press-and-hold menu are each a fixed width, measured in DoneMomentsTest's width table. iOS's twin is
+ *  `GroupMenu` in GroupOrder.swift (GroupOrderTest reads it). */
+object GroupMenu {
+    const val SORT_WIDTH = 304
+    const val HOLD_WIDTH = 220
+    const val RADIUS = 16
+    const val PAD = 6
+    const val ROW_RADIUS = 10
+    const val ROW_PAD_H = 12
+    const val ROW_PAD_V = 10
+    const val HINT_GAP = 16
+    const val ROW_MIN = 44
+    const val GAP = 8
+    const val MARGIN = 16
+    /** The Sort button's distance from the account glyph's circle: iOS 27's bar, measured (the fix wave's look). */
+    const val BAR_GAP = 12
+    /** The space between a title and its hint when the hint drops under it. */
+    const val HINT_UNDER = 2
+
+    /** A menu row's one decision: its hint sits beside its title when the two and the gap fit the row's room, else
+     *  under it. The width tables hold every Sort row to "beside" at the default text size. Widths in dp. */
+    fun beside(title: Float, hint: Float, room: Float): Boolean = title + HINT_GAP + hint <= room
+
+    /** The same decision on px widths, for the layout ([density] px per dp). */
+    fun beside(title: Float, hint: Float, room: Float, density: Float): Boolean = beside(title / density, hint / density, room / density)
+
+    /** The room a row's words have in a menu [width] dp wide: the panel's padding and the row's, each side. */
+    fun room(width: Int): Int = width - 2 * PAD - 2 * ROW_PAD_H
+
 }

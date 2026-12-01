@@ -185,6 +185,8 @@ struct HomeShell: View {
         .overlay(alignment: .bottom) {
             DoneToastHost(center: DoneCenter.shared, barShown: chrome.showsBar(on: selection.wrappedValue))
         }
+        // D-265 fix wave: the Groups tab's Sort menu and press-and-hold menu, over the bars (below the Sort button).
+        .overlay { GroupMenuLayer(host: GroupMenuHost.shared) }
         .sheet(isPresented: $adding) {
             NavigationStack {
                 // D-249: the + over Your spending opens on Just me.

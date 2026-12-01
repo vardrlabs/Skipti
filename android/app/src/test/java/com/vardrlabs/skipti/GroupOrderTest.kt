@@ -198,6 +198,32 @@ class GroupOrderTest {
         // One alone: no move at all.
         val one = GroupOrderOut(emptyList(), listOf(GroupSectionOut(GroupSectionKind.All, listOf(a))))
         assertEquals(listOf(GroupAction.PIN), GroupOrdering.actions(a, one, ""))
+        // D-265 fix wave: a pinned card's moves WITHIN Pinned (pinned C, E; visible D, B, A).
+        assertEquals(listOf(GroupAction.UNPIN, GroupAction.MOVE_DOWN), GroupOrdering.actions(c, twoPinned, c + e))
+        assertEquals(listOf(GroupAction.UNPIN, GroupAction.MOVE_UP, GroupAction.MOVE_TOP), GroupOrdering.actions(e, twoPinned, c + e))
+    }
+
+    private val e = id('e')
+    private val f = id('f')
+
+    /** Pinned C, E; visible D, B, A. */
+    private val twoPinned = GroupOrderOut(listOf(c, e), listOf(GroupSectionOut(GroupSectionKind.All, listOf(d, b, a))))
+
+    /** D-265 fix wave: a pinned card's move writes `groups.pins` only (core's move over the pinned cards shown; the sort is
+     *  untouched in every sort), and a stored pin this phone does not show (F, a group still arriving) is kept after them;
+     *  a move that moves nothing writes nothing; a pinned card is still never dropped. By hand. */
+    @Test
+    fun a_pinned_cards_moves_write_the_pins() {
+        fun w(v: String) = GroupOrdering.Write(SettingsSync.GROUPS_PINS, v)
+        assertEquals(listOf(w(e + c + f)), GroupOrdering.writes(GroupAction.MOVE_UP, e, twoPinned, c + e + f, "newest"))
+        assertEquals(listOf(w(e + c + f)), GroupOrdering.writes(GroupAction.MOVE_TOP, e, twoPinned, c + f + e, "amount"))
+        assertEquals(listOf(w(e + c)), GroupOrdering.writes(GroupAction.MOVE_DOWN, c, twoPinned, c + e, "custom"))
+        assertEquals("first already", emptyList<GroupOrdering.Write>(), GroupOrdering.writes(GroupAction.MOVE_UP, c, twoPinned, c + e, "custom"))
+        assertEquals("last already", emptyList<GroupOrdering.Write>(), GroupOrdering.writes(GroupAction.MOVE_DOWN, e, twoPinned, c + e, "custom"))
+        assertEquals("no drag in Pinned", emptyList<GroupOrdering.Write>(), GroupOrdering.drop(e, 0, twoPinned, "custom"))
+        for (write in GroupOrdering.writes(GroupAction.MOVE_UP, e, twoPinned, c + e + f, "newest")) {
+            assertTrue(write.toString(), SettingsSync.accepts(write.key, write.value))
+        }
     }
 
     /** What each act writes, by hand: a move writes the visible order with the move applied and, unless the sort was
@@ -234,33 +260,108 @@ class GroupOrderTest {
 
     // ---- The drag ----
 
-    /** Four cards 100 px tall, 14 apart (tops 0, 114, 228, 342; centres 50, 164, 278, 392): where card 1 lands and how
-     *  the others move aside, by hand. */
+    /** D-265 fix wave: the drag's and the menu's geometry, worked by hand, one line each: the function, the fixture (four
+     *  cards 100 tall: `even` 14 apart, centres 50, 164, 278, 392; `headed` with a 34 header and its 14 between cards 1
+     *  and 2), its arguments, the result. iOS's GroupOrderTests holds the same table (`geometryGoldens`), read below. */
+    private val geometryGoldens = """
+        even: tops 0 114 228 342; heights 100 100 100 100
+        headed: tops 0 114 262 376; heights 100 100 100 100
+        dropIndex even 1 164 = 1
+        dropIndex even 1 277 = 1
+        dropIndex even 1 279 = 2
+        dropIndex even 1 278 = 1
+        dropIndex even 1 900 = 3
+        dropIndex even 1 49 = 0
+        dropIndex even 1 -500 = 0
+        dropIndex headed 0 330 = 2
+        shift even 1 3 = 0 0 -114 -114
+        shift even 3 1 = 0 114 114 0
+        shift even 2 2 = 0 0 0 0
+        shift headed 0 3 = 0 -114 -148 -114
+        shift headed 3 0 = 114 148 114 0
+        shift headed 1 2 = 0 0 -148 0
+        slotTop even 1 3 = 342
+        slotTop even 3 0 = 0
+        slotTop even 1 1 = 114
+        slotTop headed 0 3 = 376
+        slotTop headed 3 1 = 114
+        menu 100 144 359 296 300 402 0 760 8 16 = 63 152
+        menu 500 640 386 220 200 402 50 760 8 16 = 166 292
+        menu 100 700 386 220 250 402 50 760 8 16 = 166 510
+        menu 0 44 200 296 100 402 0 760 8 16 = 16 52
+    """.trimIndent()
+
+    /** Runs a goldens table through this shell's functions; the number of lines checked. */
+    private fun runGoldens(table: String): Int {
+        fun nums(text: String) = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.map { it.toFloat() }
+        val fixtures = HashMap<String, Pair<List<Float>, List<Float>>>()
+        var checked = 0
+        for (raw in table.lines()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            if (":" in line) {
+                val (name, rest) = line.split(":")
+                val (tops, heights) = rest.split(";")
+                fixtures[name.trim()] = nums(tops.trim().removePrefix("tops")) to nums(heights.trim().removePrefix("heights"))
+                continue
+            }
+            val (call, want) = line.split("=")
+            val words = call.trim().split(" ")
+            val got: List<Float> = when (words[0]) {
+                "menu" -> {
+                    val v = nums(words.drop(1).joinToString(" "))
+                    GroupOrdering.menuOrigin(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]).toList()
+                }
+                else -> {
+                    val (tops, heights) = fixtures.getValue(words[1])
+                    val from = words[2].toInt()
+                    when (words[0]) {
+                        "dropIndex" -> listOf(GroupOrdering.dropIndex(tops.indices.map { tops[it] + heights[it] / 2 }, from, words[3].toFloat()).toFloat())
+                        "shift" -> tops.indices.map { GroupOrdering.shift(it, from, words[3].toInt(), tops, heights) }
+                        "slotTop" -> listOf(GroupOrdering.slotTop(tops, heights, from, words[3].toInt()))
+                        else -> error("unknown golden: $line")
+                    }
+                }
+            }
+            val expected = nums(want)
+            assertEquals(line, expected.size, got.size)
+            for (i in expected.indices) assertEquals(line, expected[i], got[i], 0.001f)
+            checked++
+        }
+        return checked
+    }
+
+    /** Where a lifted card lands (its centre past another's), how the others move aside (one place, the step counting a
+     *  section header between them, so a card never lands on a currency header), the slot it opens, and where a menu
+     *  opens (below its anchor, else above, else as low as it fits; inside the screen's margin). */
     @Test
     fun the_drag_geometry() {
+        assertEquals("every line checked", 23, runGoldens(geometryGoldens))
+        // GroupLift reads its centres from the tops and heights it was lifted with.
         val tops = listOf(0f, 114f, 228f, 342f)
         val heights = listOf(100f, 100f, 100f, 100f)
-        val centres = listOf(50f, 164f, 278f, 392f)
-        assertEquals(1, GroupOrdering.dropIndex(centres, 1, 164f))
-        assertEquals(1, GroupOrdering.dropIndex(centres, 1, 277f))
-        assertEquals(2, GroupOrdering.dropIndex(centres, 1, 279f))
-        assertEquals("exactly on another card's centre: still before it", 1, GroupOrdering.dropIndex(centres, 1, 278f))
-        assertEquals(3, GroupOrdering.dropIndex(centres, 1, 900f))
-        assertEquals(0, GroupOrdering.dropIndex(centres, 1, 49f))
-        assertEquals(0, GroupOrdering.dropIndex(centres, 1, -500f))
-        // Down from 1 to 3: cards 2 and 3 move up one place (114), 0 stays.
-        assertEquals(listOf(0f, 0f, -114f, -114f), (0..3).map { GroupOrdering.shift(it, 1, 3, 114f) })
-        // Up from 3 to 1: cards 1 and 2 move down.
-        assertEquals(listOf(0f, 114f, 114f, 0f), (0..3).map { GroupOrdering.shift(it, 3, 1, 114f) })
-        assertEquals(listOf(0f, 0f, 0f, 0f), (0..3).map { GroupOrdering.shift(it, 2, 2, 114f) })
-        // The opened slot: where card 3 ended less the lifted card's height going down; where card 0 began going up.
-        assertEquals(342f, GroupOrdering.slotTop(tops, heights, 1, 3, 14f))
-        assertEquals(0f, GroupOrdering.slotTop(tops, heights, 3, 0, 14f))
-        assertEquals(114f, GroupOrdering.slotTop(tops, heights, 1, 1, 14f))
-        // GroupLift reads its centres from the tops and heights it was lifted with.
         val lift = GroupLift.of(b, 1, tops.zip(heights)).copy(dy = 120f, moved = true)
-        assertEquals(centres, lift.centres)
+        assertEquals(listOf(50f, 164f, 278f, 392f), lift.centres)
         assertEquals("164 + 120 = 284 is past 278", 2, lift.target)
+    }
+
+    /** The twins: iOS's GroupOrderTests holds the same goldens table line for line, and its `GroupMenu` the same menu
+     *  values as this shell's (the project's parity style: this test reads the Swift files). */
+    @Test
+    fun the_geometry_and_the_menu_are_ios_own() {
+        val tests = java.io.File("../../ios/SkiptiTests/GroupOrderTests.swift").readText()
+        val swift = tests.substringAfter("static let geometryGoldens = \"\"\"\n").substringBefore("\"\"\"")
+        assertEquals(geometryGoldens.lines().map { it.trim() }, swift.trimEnd().lines().map { it.trim() })
+        val order = java.io.File("../../ios/Skipti/App/GroupOrder.swift").readText()
+        for ((name, value) in listOf(
+            "sortWidth" to GroupMenu.SORT_WIDTH, "holdWidth" to GroupMenu.HOLD_WIDTH, "radius" to GroupMenu.RADIUS,
+            "pad" to GroupMenu.PAD, "rowRadius" to GroupMenu.ROW_RADIUS, "rowPadH" to GroupMenu.ROW_PAD_H,
+            "rowPadV" to GroupMenu.ROW_PAD_V, "hintGap" to GroupMenu.HINT_GAP, "rowMin" to GroupMenu.ROW_MIN,
+            "gap" to GroupMenu.GAP, "margin" to GroupMenu.MARGIN, "hintUnder" to GroupMenu.HINT_UNDER,
+        )) {
+            assertTrue("iOS's GroupMenu.$name is $value", "    static let $name: CGFloat = $value\n" in order)
+        }
+        assertTrue("iOS's hold", "static let holdSeconds = 0.5" in order)
     }
 
     // ---- The amount on a card ----
@@ -275,6 +376,35 @@ class GroupOrderTest {
         assertEquals(GroupAmount.Settled, GroupOrdering.amount(nets, null, false))
         assertEquals(GroupAmount.Settled, GroupOrdering.amount(nets, "USD", false))
         assertEquals(GroupAmount.TooLarge, GroupOrdering.amount(emptyList(), null, true))
+        // D-265 fix wave (Minor 9): Long.MIN_VALUE has no magnitude in a Long; it reads as the largest (iOS's guard).
+        assertEquals(GroupAmount.YouOwe(Long.MAX_VALUE, "EUR"), GroupOrdering.amount(listOf(CurrencyAmountOut("EUR", Long.MIN_VALUE)), "EUR", false))
+        assertEquals(GroupAmount.YouOwe(Long.MAX_VALUE, "EUR"), GroupOrdering.amount(listOf(CurrencyAmountOut("EUR", Long.MIN_VALUE + 1)), "EUR", false))
+    }
+
+    /** D-265 fix wave (Minor 4): a failed read of the order's inputs never blanks Home or fails the Groups tab: every
+     *  group is still core's input (no created time, no activity, its nets), so the stored order and pins still apply;
+     *  either read failing falls back, and a read that works is the inputs as before. */
+    @Test
+    fun a_failed_order_read_falls_back_to_the_vaults_order() {
+        val (store, ids, _) = ledger()
+        val named = store.namedGroups()
+        val overview = HomeOverview.overviewOf(store, named)
+        val boom: () -> Nothing = { throw IllegalStateException("injected") }
+        for (inputs in listOf(
+            GroupOrdering.readOr(named, overview, boom, { store.allRecords() }),
+            GroupOrdering.readOr(named, overview, { store.projectGroups().groups }, boom),
+        )) {
+            assertEquals(named.map { it.group.id }, inputs.map { it.id })
+            assertTrue(inputs.all { it.createdMs == 0L && it.lastActivityMs == null })
+            assertEquals("the nets still travel", listOf(CurrencyAmountOut("EUR", -10_000)), inputs.single { it.id == ids.getValue("B") }.nets)
+            // The stored settings still apply: pinned C, and B moved first.
+            val out = GroupOrdering.layout(inputs, ids.getValue("B"), ids.getValue("C"), "custom", "USD")
+            assertEquals(listOf(ids.getValue("C")), out.pinned)
+            assertEquals(ids.getValue("B"), GroupOrdering.visible(out).last())
+            assertEquals(3, GroupOrdering.visible(out).size)
+        }
+        assertEquals("a read that works", GroupOrdering.read(store, named, overview), GroupOrdering.readOr(named, overview, { store.projectGroups().groups }, { store.allRecords() }))
+        assertTrue(GroupOrdering.read(store, named, overview).any { it.createdMs != 0L })
     }
 
     /** The filing a pinned card's amount uses is core's amount sort with no pins: the settlement currency when its net
@@ -321,7 +451,14 @@ class GroupOrderTest {
         assertTrue("val actions = remember(layout, pins, id) { GroupOrdering.actions(id, layout, pins) }" in tab)
         assertTrue("val spoken = actions.map { a -> CustomAccessibilityAction(a.word) { perform(a, id); true } }" in tab)
         assertEquals("both card kinds", 2, tab.split(".semantics { customActions = actions }").size - 1)
-        assertTrue("the menu's rows", "for (a in actions) {" in tab)
+        // D-265 fix wave: the menu's rows are the actions, in our own Group menu (no Material dropdown), placed by the
+        // one pure decision; the sort menu is the same surface; the move aside steps by the lifted tops and heights.
+        assertTrue("the menu's rows", "actions.map { a -> GroupMenuRow(a.word) { perform(a, id) } }" in tab)
+        assertFalse("no Material dropdown", "DropdownMenu" in tab)
+        assertEquals("one popup, placed by core-free geometry", 1, tab.split("Popup(popupPositionProvider = provider").size - 1)
+        assertTrue("val (x, y) = GroupOrdering.menuOrigin(" in tab)
+        assertEquals("the Sort menu and the hold menu", 2, tab.split("GroupMenuPopup(\n").size - 1)
+        assertTrue("GroupOrdering.shift(index, l.from, l.target, l.tops, l.heights)" in tab)
         assertTrue("detectDragGesturesAfterLongPress(" in tab)
         assertTrue("act(GroupOrdering.drop(id, held.target, l2, s2))" in tab)
         assertTrue("fun act(writes: List<GroupOrdering.Write>) = GroupOrderPrefs.write(context, writes)" in tab)

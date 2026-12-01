@@ -2051,11 +2051,13 @@ final class ThemeArtTests: XCTestCase {
     /// D-220 fix wave (I1): each "People in X" link on a Groups card (the photo card's and the plain card's) is at
     /// least 44 pt tall with its whole frame the tap; a text-only label is hit only on its line, about 17 pt.
     func testThePeopleLinksAreFortyFourPointsTall() throws {
-        let links = try appSource("GroupsScreen.swift")
-            .components(separatedBy: "PeopleScreen(store: store, groupID: named.group.id) { reload(); OverviewActions.changed() }").dropFirst()
+        // D-265 fix wave: each link pushes from the screen (`open(_:people:)`), so a hold's release never also opens it.
+        let screen = try appSource("GroupsScreen.swift")
+        XCTAssertTrue(screen.contains("PeopleScreen(store: store, groupID: opened.id) { reload(); OverviewActions.changed() }"))
+        let links = screen.components(separatedBy: "Button { open(named.group.id, people: true) } label: {").dropFirst()
         XCTAssertEqual(links.count, 2, "the photo card's link and the plain card's")
         for link in links {
-            let label = try slice(link, from: "} label: {", to: "\n                }\n")
+            let label = try slice("} label: {" + link, from: "} label: {", to: "\n                }\n")
             XCTAssertTrue(label.contains("GroupsCopy.people(named.group.name)"), label)
             XCTAssertTrue(label.contains(".frame(minHeight: 44, alignment: .leading)"), label)
             XCTAssertTrue(label.contains(".contentShape(Rectangle())"), label)

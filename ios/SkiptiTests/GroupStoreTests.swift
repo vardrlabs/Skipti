@@ -270,7 +270,8 @@ final class GroupStoreTests: XCTestCase {
     func testEveryPeopleScreenCompletionTellsEveryTab() throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Skipti/App")
-        for (file, expected) in [("GroupsScreen.swift", 2), ("OverviewScreen.swift", 3)] {
+        // D-265 fix wave: the Groups tab's two links push one destination (`peopleGroup`), so one call there.
+        for (file, expected) in [("GroupsScreen.swift", 1), ("OverviewScreen.swift", 3)] {
             let source = try String(contentsOf: app.appendingPathComponent(file), encoding: .utf8)
             let calls = source.components(separatedBy: "\n").filter { $0.contains("PeopleScreen(store: store, groupID:") }
             XCTAssertEqual(calls.count, expected, file)

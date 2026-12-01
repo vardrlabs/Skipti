@@ -593,7 +593,8 @@ class HomePartsTest {
         val groups = kt("GroupsTab.kt")
         // D-265: the plain card is its own function (it takes the pin, the amount or the grip, and the lifted look).
         val plain = groups.substringAfter("private fun PlainGroupCard(").substringBefore("\n}\n")
-        assertTrue(".glassCard(dark, tint = if (lifted) Tok.surfaceRaised(dark).copy(alpha = 0.9f) else null),\n        verticalArrangement = Arrangement.spacedBy(ThemeArt.m(\"groupsCardSpacing\").dp)," in plain)
+        // D-265 fix wave: raised while lifted or while its menu is open.
+        assertTrue(".glassCard(dark, tint = if (raised) Tok.surfaceRaised(dark).copy(alpha = 0.9f) else null),\n        verticalArrangement = Arrangement.spacedBy(ThemeArt.m(\"groupsCardSpacing\").dp)," in plain)
         assertFalse("no 8 dp", "spacedBy(8.dp)" in plain)
         assertFalse("no row floor", ".heightIn(min = 48.dp)" in plain)
     }

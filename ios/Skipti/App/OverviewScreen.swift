@@ -213,6 +213,15 @@ final class GroupOpening {
 }
 
 /// The group page Home pushes for `GroupOpening`.
+/// D-265 fix wave (Minor 5): what Home reads in one pass off the main thread.
+struct HomeRead {
+    let named: [NamedGroupWire]
+    let overview: OverviewOut
+    let progress: [String: [SettledProgressOut]]
+    let feed: ActivityFeed.Loaded
+    let order: [GroupOrderIn]
+}
+
 struct OpenedGroup: Hashable, Identifiable {
     let id: String
 }
@@ -227,6 +236,10 @@ struct OverviewScreen: View {
     /// D-265: core's ordering inputs, read with Home, and the Groups tab's three settings: "Your ledgers" shows the
     /// Groups tab's order (pins, then the sort), and follows a tap or an arrival at once.
     @State private var orderInputs: [GroupOrderIn] = []
+    /// D-265 fix wave (Minor 7): core's layout once per change of what it reads, not once per body evaluation.
+    @State private var orderMemo = GroupLayoutMemo()
+    /// D-265 fix wave (Minor 5): the newest read; an older one that lands after it is dropped.
+    @State private var homeGeneration = 0
     @AppStorage(GroupOrderPrefs.orderKey) private var storedOrder = ""
     @AppStorage(GroupOrderPrefs.pinsKey) private var storedPins = ""
     @AppStorage(GroupOrderPrefs.sortKey) private var storedSort = ""
@@ -323,7 +336,7 @@ struct OverviewScreen: View {
                         // D-223 (Design 1, L52): "Your ledgers" and the grid; the old per-group scroller went (L55).
                         if !groups.isEmpty {
                             section(LedgerCopy.title)
-                            let ledgers = GroupOrdering.ordered(groups, GroupOrdering.layout(
+                            let ledgers = GroupOrdering.ordered(groups, orderMemo.layout(
                                 orderInputs, order: storedOrder, pins: storedPins, sort: storedSort,
                                 currency: DefaultCurrency.current(stored: currencyRaw)))
                             LedgerGrid(count: ledgers.count) { i in AnyView(ledgerCard(ledgers[i])) }
@@ -435,30 +448,49 @@ struct OverviewScreen: View {
         usernameState = UsernameState.merge(known: usernameState, read: read, signedIn: Account.shared.isSignedIn)
     }
 
+    /// D-265 fix wave (Minor 5): Home's reads run off the main thread (measured on a 3,000-record vault, the fix wave's
+    /// report: about 190 ms on the simulator's main thread, 785 ms the first time), then land on it together; a read
+    /// that a newer one overtook is dropped. Android's twin reads on `Dispatchers.IO`.
     private func load() {
-        do {
-            let home = try HomeOverview.load(store)
-            // Views-extra 2: Lately is read here, inside Home's own catch: a failed read is the error line (the last
-            // good Home stays, as Android's), never an empty feed. Home only reads it; Activity marks it seen. Only
-            // with groups (Android's condition): every entry is a group's, and the read reaches `ensureSelf`, which
-            // would write the self record on a fresh phone.
-            let feed = home.named.isEmpty ? ActivityFeed.Loaded() : try ActivityFeed.load(store, group: nil)
-            let order = try GroupOrdering.read(store, named: home.named, overview: home.overview)
-            overview = home.overview
-            groups = home.named
-            orderInputs = order
-            progress = home.progress
-            lately = feed
-            nowMs = RelativeWhen.nowMs
-            needsYourName = false
-            error = nil
-            loadSpending()
-        } catch LedgerStore.GroupStoreError.needsYourName {
-            needsYourName = true
-        } catch {
-            self.error = String(localized: "Could not load the ledger. \(String(describing: error))")
+        let store = self.store
+        homeGeneration += 1
+        let generation = homeGeneration
+        DispatchQueue.global(qos: .userInitiated).async {
+            let read: Result<HomeRead, Error>
+            do {
+                let home = try HomeOverview.load(store)
+                // Views-extra 2: Lately is read here, inside Home's own catch: a failed read is the error line (the last
+                // good Home stays, as Android's), never an empty feed. Home only reads it; Activity marks it seen. Only
+                // with groups (Android's condition): every entry is a group's, and the read reaches `ensureSelf`, which
+                // would write the self record on a fresh phone.
+                let feed = home.named.isEmpty ? ActivityFeed.Loaded() : try ActivityFeed.load(store, group: nil)
+                let order = GroupOrdering.read(store, named: home.named, overview: home.overview)
+                read = .success(HomeRead(named: home.named, overview: home.overview, progress: home.progress, feed: feed,
+                                         order: order))
+            } catch {
+                read = .failure(error)
+            }
+            DispatchQueue.main.async {
+                guard generation == homeGeneration else { return }
+                switch read {
+                case .success(let home):
+                    overview = home.overview
+                    groups = home.named
+                    orderInputs = home.order
+                    progress = home.progress
+                    lately = home.feed
+                    nowMs = RelativeWhen.nowMs
+                    needsYourName = false
+                    error = nil
+                    loadSpending()
+                case .failure(LedgerStore.GroupStoreError.needsYourName):
+                    needsYourName = true
+                case .failure(let error):
+                    self.error = String(localized: "Could not load the ledger. \(String(describing: error))")
+                }
+                loaded = true
+            }
         }
-        loaded = true
     }
 
     /// D-249: this month's Your spending in the card's view, your name and picture for its tile. A failed read says so on

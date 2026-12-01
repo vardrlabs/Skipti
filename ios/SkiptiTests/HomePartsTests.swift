@@ -590,8 +590,9 @@ final class HomePartsTests: XCTestCase {
                              to: "private func loadUsername()")
         XCTAssertTrue(home.contains("@State private var nowMs: UInt64 = RelativeWhen.nowMs"), "Home owns the clock")
         XCTAssertTrue(home.contains("LatelyCard(feed: lately, nowMs: nowMs,"), "the clock goes to the card")
-        let load = try slice(try appSource("OverviewScreen.swift"), from: "    private func load() {\n        do {",
-                             to: "        loaded = true")
+        // D-265 fix wave: the read runs off the main thread; what it reads lands on it, with a fresh now.
+        let load = try slice(try appSource("OverviewScreen.swift"), from: "    private func load() {\n        let store = self.store",
+                             to: "                loaded = true")
         XCTAssertTrue(load.contains("nowMs = RelativeWhen.nowMs"), "every read takes a fresh now")
         let onAppear = try slice(home, from: ".onAppear {", to: "\n        }")
         XCTAssertTrue(onAppear.contains("load()"), "Home re-reads when it comes back: \(onAppear)")

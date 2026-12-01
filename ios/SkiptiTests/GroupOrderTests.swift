@@ -89,7 +89,7 @@ final class GroupOrderTests: XCTestCase {
 
     private func inputs(_ l: Ledger) throws -> [GroupOrderIn] {
         let named = try l.store.namedGroups()
-        return try GroupOrdering.read(l.store, named: named, overview: try HomeOverview.overview(l.store, named: named))
+        return GroupOrdering.read(l.store, named: named, overview: try HomeOverview.overview(l.store, named: named))
     }
 
     /// The inputs: created from core's projection (each create record's time), last activity from one pass over the
@@ -180,6 +180,34 @@ final class GroupOrderTests: XCTestCase {
         XCTAssertEqual(GroupOrdering.actions(id("e"), layout: shown, pins: c), [], "a group the list does not show: nothing")
         let one = GroupOrderOut(pinned: [], sections: [GroupSectionOut(kind: .all, ids: [a])])
         XCTAssertEqual(GroupOrdering.actions(a, layout: one, pins: ""), [.pin], "one alone: no move at all")
+        // D-265 fix wave: a pinned card's moves WITHIN Pinned (pinned C, E; visible D, B, A).
+        XCTAssertEqual(GroupOrdering.actions(c, layout: twoPinned, pins: c + e), [.unpin, .moveDown])
+        XCTAssertEqual(GroupOrdering.actions(e, layout: twoPinned, pins: c + e), [.unpin, .moveUp, .moveTop])
+    }
+
+    private var e: String { id("e") }
+    private var f: String { id("f") }
+
+    /// Pinned C, E; visible D, B, A.
+    private var twoPinned: GroupOrderOut {
+        GroupOrderOut(pinned: [c, e], sections: [GroupSectionOut(kind: .all, ids: [d, b, a])])
+    }
+
+    /// D-265 fix wave: a pinned card's move writes `groups.pins` only (core's move over the pinned cards shown; the sort is
+    /// untouched in every sort), and a stored pin this phone does not show (F, a group still arriving) is kept after them;
+    /// a move that moves nothing writes nothing; a pinned card is still never dropped. By hand; Android's twin is
+    /// `a_pinned_cards_moves_write_the_pins`.
+    func testAPinnedCardsMovesWriteThePins() {
+        func w(_ v: String) -> GroupOrdering.Write { GroupOrdering.Write(key: "groups.pins", value: v) }
+        XCTAssertEqual(GroupOrdering.writes(.moveUp, id: e, layout: twoPinned, pins: c + e + f, sort: "newest"), [w(e + c + f)])
+        XCTAssertEqual(GroupOrdering.writes(.moveTop, id: e, layout: twoPinned, pins: c + f + e, sort: "amount"), [w(e + c + f)])
+        XCTAssertEqual(GroupOrdering.writes(.moveDown, id: c, layout: twoPinned, pins: c + e, sort: "custom"), [w(e + c)])
+        XCTAssertEqual(GroupOrdering.writes(.moveUp, id: c, layout: twoPinned, pins: c + e, sort: "custom"), [], "first already")
+        XCTAssertEqual(GroupOrdering.writes(.moveDown, id: e, layout: twoPinned, pins: c + e, sort: "custom"), [], "last already")
+        XCTAssertEqual(GroupOrdering.drop(e, index: 0, layout: twoPinned, sort: "custom"), [], "no drag in Pinned")
+        for write in GroupOrdering.writes(.moveUp, id: e, layout: twoPinned, pins: c + e + f, sort: "newest") {
+            XCTAssertTrue(SettingsSync.accepts(write.key, write.value), "\(write)")
+        }
     }
 
     /// What each act writes, by hand: a move writes the visible order with the move applied and, unless the sort was
@@ -216,13 +244,120 @@ final class GroupOrderTests: XCTestCase {
         }
     }
 
-    /// The drop gap: a drag held over a card below its own place opens the gap after that card (it lands there and that
-    /// card moves up); over a card above, before it; over itself, or with no drag known, nowhere.
-    func testTheDropGapOpensOnTheSideTheCardLands() {
-        XCTAssertEqual(GroupOrdering.gap(from: 1, over: 3), .below)
-        XCTAssertEqual(GroupOrdering.gap(from: 3, over: 0), .above)
-        XCTAssertEqual(GroupOrdering.gap(from: 2, over: 2), GroupOrdering.GapSide.none)
-        XCTAssertEqual(GroupOrdering.gap(from: nil, over: 2), GroupOrdering.GapSide.none)
+    /// D-265 fix wave: the drag's and the menu's geometry, worked by hand, one line each: the function, the fixture (four
+    /// cards 100 tall: `even` 14 apart, centres 50, 164, 278, 392; `headed` with a 34 header and its 14 between cards 1
+    /// and 2), its arguments, the result. Copied verbatim from Android's GroupOrderTest, whose parity test reads it here.
+    static let geometryGoldens = """
+        even: tops 0 114 228 342; heights 100 100 100 100
+        headed: tops 0 114 262 376; heights 100 100 100 100
+        dropIndex even 1 164 = 1
+        dropIndex even 1 277 = 1
+        dropIndex even 1 279 = 2
+        dropIndex even 1 278 = 1
+        dropIndex even 1 900 = 3
+        dropIndex even 1 49 = 0
+        dropIndex even 1 -500 = 0
+        dropIndex headed 0 330 = 2
+        shift even 1 3 = 0 0 -114 -114
+        shift even 3 1 = 0 114 114 0
+        shift even 2 2 = 0 0 0 0
+        shift headed 0 3 = 0 -114 -148 -114
+        shift headed 3 0 = 114 148 114 0
+        shift headed 1 2 = 0 0 -148 0
+        slotTop even 1 3 = 342
+        slotTop even 3 0 = 0
+        slotTop even 1 1 = 114
+        slotTop headed 0 3 = 376
+        slotTop headed 3 1 = 114
+        menu 100 144 359 296 300 402 0 760 8 16 = 63 152
+        menu 500 640 386 220 200 402 50 760 8 16 = 166 292
+        menu 100 700 386 220 250 402 50 760 8 16 = 166 510
+        menu 0 44 200 296 100 402 0 760 8 16 = 16 52
+        """
+
+    /// Runs a goldens table through this shell's functions; the number of lines checked.
+    private func runGoldens(_ table: String) throws -> Int {
+        func nums(_ text: String) -> [CGFloat] {
+            text.split(separator: " ").compactMap { Double($0) }.map { CGFloat($0) }
+        }
+        var fixtures: [String: (tops: [CGFloat], heights: [CGFloat])] = [:]
+        var checked = 0
+        for raw in table.split(separator: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            if line.contains(":") {
+                let halves = line.split(separator: ":")
+                let parts = halves[1].split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+                fixtures[halves[0].trimmingCharacters(in: .whitespaces)] =
+                    (nums(String(parts[0].dropFirst("tops".count))), nums(String(parts[1].dropFirst("heights".count))))
+                continue
+            }
+            let sides = line.split(separator: "=")
+            let words = sides[0].split(separator: " ").map(String.init)
+            let got: [CGFloat]
+            if words[0] == "menu" {
+                let v = nums(words.dropFirst().joined(separator: " "))
+                let p = GroupOrdering.menuOrigin(anchorTop: v[0], anchorBottom: v[1], anchorRight: v[2], width: v[3], height: v[4],
+                                                 screenWidth: v[5], top: v[6], bottom: v[7], gap: v[8], margin: v[9])
+                got = [p.x, p.y]
+            } else {
+                let fixture = try XCTUnwrap(fixtures[words[1]], line)
+                let from = try XCTUnwrap(Int(words[2]))
+                switch words[0] {
+                case "dropIndex":
+                    let centres = fixture.tops.indices.map { fixture.tops[$0] + fixture.heights[$0] / 2 }
+                    got = [CGFloat(GroupOrdering.dropIndex(centres: centres, from: from, centre: try XCTUnwrap(nums(words[3]).first)))]
+                case "shift":
+                    let to = try XCTUnwrap(Int(words[3]))
+                    got = fixture.tops.indices.map {
+                        GroupOrdering.shift($0, from: from, to: to, tops: fixture.tops, heights: fixture.heights)
+                    }
+                case "slotTop":
+                    got = [GroupOrdering.slotTop(tops: fixture.tops, heights: fixture.heights, from: from, to: try XCTUnwrap(Int(words[3])))]
+                default:
+                    XCTFail("unknown golden: \(line)")
+                    continue
+                }
+            }
+            let expected = nums(String(sides[1]))
+            XCTAssertEqual(expected.count, got.count, line)
+            for (want, have) in zip(expected, got) { XCTAssertEqual(want, have, accuracy: 0.001, line) }
+            checked += 1
+        }
+        return checked
+    }
+
+    /// Where a lifted card lands (its centre past another's), how the others move aside (one place, the step counting a
+    /// section header between them, so a card never lands on a currency header), the slot it opens, and where a menu
+    /// opens (below its anchor, else above, else as low as it fits; inside the screen's margin). Android's twin is
+    /// `the_drag_geometry`, on the same table.
+    func testTheDragGeometry() throws {
+        XCTAssertEqual(try runGoldens(Self.geometryGoldens), 23, "every line checked")
+        let lift = GroupLift(id: b, from: 1, dy: 120, moved: true, tops: [0, 114, 228, 342], heights: [100, 100, 100, 100])
+        XCTAssertEqual(lift.centres, [50, 164, 278, 392])
+        XCTAssertEqual(lift.target, 2, "164 + 120 = 284 is past 278")
+    }
+
+    /// D-265 fix wave (Minor 7): the list asks core once per change of what it reads (the layout: inputs, the three
+    /// settings, the currency; the filing: inputs, the currency), not once per body evaluation; a change asks again.
+    func testTheListAsksCoreOncePerChange() throws {
+        let l = try ledger()
+        let inputs = try inputs(l)
+        let memo = GroupLayoutMemo()
+        let first = memo.layout(inputs, order: "", pins: "", sort: "newest", currency: "USD")
+        for _ in 0..<5 { XCTAssertEqual(memo.layout(inputs, order: "", pins: "", sort: "newest", currency: "USD"), first) }
+        XCTAssertEqual(memo.computes, 1, "five body evaluations, one question")
+        let oldest = memo.layout(inputs, order: "", pins: "", sort: "oldest", currency: "USD")
+        XCTAssertEqual(memo.computes, 2, "a new sort asks again")
+        XCTAssertEqual(oldest, GroupOrdering.layout(inputs, order: "", pins: "", sort: "oldest", currency: "USD"))
+        _ = memo.layout(inputs, order: "", pins: try XCTUnwrap(l.ids["C"]), sort: "oldest", currency: "USD")
+        XCTAssertEqual(memo.computes, 3, "a new pin asks again")
+        let filed = memo.filing(inputs, currency: "USD")
+        _ = memo.filing(inputs, currency: "USD")
+        XCTAssertEqual(memo.computes, 4, "the filing too, once")
+        XCTAssertEqual(filed, GroupOrdering.filing(inputs, currency: "USD"))
+        _ = memo.filing(inputs, currency: "INR")
+        XCTAssertEqual(memo.computes, 5)
     }
 
     // MARK: - The amount on a card
@@ -236,6 +371,42 @@ final class GroupOrderTests: XCTestCase {
         XCTAssertEqual(GroupOrdering.amount(nets, code: nil, tooLarge: false), .settled)
         XCTAssertEqual(GroupOrdering.amount(nets, code: "USD", tooLarge: false), .settled)
         XCTAssertEqual(GroupOrdering.amount([], code: nil, tooLarge: true), .tooLarge)
+        // D-265 fix wave (Minor 9, Android's new twin): Int64.min has no magnitude in an Int64; it reads as the largest.
+        XCTAssertEqual(GroupOrdering.amount([CurrencyAmountOut(currencyCode: "EUR", amountMinor: Int64.min)], code: "EUR", tooLarge: false),
+                       .youOwe(Int64.max, "EUR"))
+        XCTAssertEqual(GroupOrdering.amount([CurrencyAmountOut(currencyCode: "EUR", amountMinor: Int64.min + 1)], code: "EUR", tooLarge: false),
+                       .youOwe(Int64.max, "EUR"))
+    }
+
+    /// D-265 fix wave (Minor 4): a failed read of the order's inputs never blanks Home or fails the Groups tab: every group
+    /// is still core's input (no created time, no activity, its nets), so the stored order and pins still apply; either
+    /// read failing falls back, and a read that works is the inputs as before. Android's twin is
+    /// `a_failed_order_read_falls_back_to_the_vaults_order`.
+    func testAFailedOrderReadFallsBackToTheVaultsOrder() throws {
+        let l = try ledger()
+        let named = try l.store.namedGroups()
+        let overview = try HomeOverview.overview(l.store, named: named)
+        struct Injected: Error {}
+        let fallbacks = [
+            GroupOrdering.readOr(named, overview: overview, created: { throw Injected() }, records: { try l.store.allRecords() }),
+            GroupOrdering.readOr(named, overview: overview, created: { try LedgerStore.Sync.projectGroups(l.store).groups },
+                                 records: { throw Injected() }),
+        ]
+        let (b, c) = (try XCTUnwrap(l.ids["B"]), try XCTUnwrap(l.ids["C"]))
+        for inputs in fallbacks {
+            XCTAssertEqual(inputs.map(\.id), named.map(\.group.id))
+            XCTAssertTrue(inputs.allSatisfy { $0.createdMs == 0 && $0.lastActivityMs == nil })
+            XCTAssertEqual(inputs.first { $0.id == b }?.nets, [CurrencyAmountOut(currencyCode: "EUR", amountMinor: -10_000)],
+                           "the nets still travel")
+            let out = GroupOrdering.layout(inputs, order: b, pins: c, sort: "custom", currency: "USD")
+            XCTAssertEqual(out.pinned, [c])
+            XCTAssertEqual(GroupOrdering.visible(out).last, b)
+            XCTAssertEqual(GroupOrdering.visible(out).count, 3)
+        }
+        let read = GroupOrdering.read(l.store, named: named, overview: overview)
+        XCTAssertEqual(read, GroupOrdering.readOr(named, overview: overview, created: { try LedgerStore.Sync.projectGroups(l.store).groups },
+                                                   records: { try l.store.allRecords() }), "a read that works")
+        XCTAssertTrue(read.contains { $0.createdMs != 0 })
     }
 
     /// The filing a pinned card's amount uses is core's amount sort with no pins: the settlement currency when its net
@@ -279,11 +450,13 @@ final class GroupOrderTests: XCTestCase {
         XCTAssertTrue(order.contains("ffiOrderGroups(groups: inputs, order: order, pins: pins, sort: sort, defaultCurrency: currency)"))
         XCTAssertTrue(order.contains("ffiMoveGroup(visible: visible, groupId: id, to: to)"))
         XCTAssertTrue(order.contains("ffiPinGroup(pins: pins, groupId: id)") && order.contains("ffiUnpinGroup(pins: pins, groupId: id)"))
-        XCTAssertTrue(screen.contains("GroupOrdering.layout(inputs, order: storedOrder, pins: storedPins, sort: storedSort, currency: currency)"),
-                      "the tab asks core")
+        XCTAssertTrue(screen.contains("memo.layout(inputs, order: storedOrder, pins: storedPins, sort: storedSort, currency: currency)"),
+                      "the tab asks core, through the memo")
+        XCTAssertTrue(order.contains("let out = GroupOrdering.layout(inputs, order: order, pins: pins, sort: sort, currency: currency)"),
+                      "the memo asks core")
         let home = try appSource("OverviewScreen.swift")
         let grid = [
-            "let ledgers = GroupOrdering.ordered(groups, GroupOrdering.layout(",
+            "let ledgers = GroupOrdering.ordered(groups, orderMemo.layout(",
             "    orderInputs, order: storedOrder, pins: storedPins, sort: storedSort,",
             "    currency: DefaultCurrency.current(stored: currencyRaw)))",
             "LedgerGrid(count: ledgers.count) { i in AnyView(ledgerCard(ledgers[i])) }",
@@ -297,32 +470,38 @@ final class GroupOrderTests: XCTestCase {
     /// through `@AppStorage`, so a tap's or an arrival's write (`applyFromAccount`) re-orders the list without a relaunch.
     func testTheMenuVoiceOverAndDragShareTheDecisions() throws {
         let screen = try appSource("GroupsScreen.swift")
+        let order = try appSource("GroupOrder.swift")
         XCTAssertTrue(screen.contains("let actions = GroupOrdering.actions(id, layout: layout, pins: storedPins)"))
-        let menu = try XCTUnwrap(screen.components(separatedBy: "private func cardMenu(_ actions: [GroupAction], _ id: String) -> some View {")
-            .dropFirst().first?.components(separatedBy: "\n    }\n").first)
-        XCTAssertTrue(menu.contains("ForEach(actions, id: \\.self) { action in"), "the menu's rows are the actions")
-        XCTAssertTrue(menu.contains("Button { act(action, id) } label: { Text(verbatim: action.word) }"))
-        XCTAssertEqual(screen.components(separatedBy: ".contextMenu { cardMenu(actions, id) }").count - 1, 2,
-                       "a pinned card and an unpinned one carry the same menu")
+        // D-265 fix wave: the press-and-hold menu is our own Group menu (no system context menu), its rows the actions;
+        // the Sort menu is the same surface, drawn by HomeShell's layer where `menuOrigin` places it.
+        let menu = try XCTUnwrap(screen.components(separatedBy: "private func openMenu(_ id: String) {").dropFirst().first?
+            .components(separatedBy: "\n    }\n").first)
+        XCTAssertTrue(menu.contains("let actions = GroupOrdering.actions(id, layout: layout, pins: storedPins)"))
+        XCTAssertTrue(menu.contains("rows: actions.map { action in GroupMenuRow(id: action.rawValue, title: action.word) { act(action, id) } }"))
+        XCTAssertEqual((screen + order).components(separatedBy: "GroupMenuHost.shared.show(").count - 1, 2, "the hold menu and the Sort menu")
+        XCTAssertTrue(order.contains("let origin = GroupOrdering.menuOrigin("))
+        XCTAssertTrue(try appSource("HomeShell.swift").contains(".overlay { GroupMenuLayer(host: GroupMenuHost.shared) }"))
+        for gone in [".contextMenu", ".onDrag", ".onDrop", ".draggable", ".dropDestination", ".popover"] {
+            XCTAssertFalse(screen.contains(gone) || order.contains(gone), gone)
+        }
         XCTAssertEqual(screen.components(separatedBy: ".groupCardActions(actions) { act($0, named.group.id) }").count - 1, 2,
                        "both card kinds carry the VoiceOver actions")
-        XCTAssertTrue(screen.contains("GroupOrderPrefs.write(GroupOrdering.drop(dragged, index: index, layout: now, sort: storedSort))"))
+        XCTAssertTrue(screen.contains("GroupOrderPrefs.write(GroupOrdering.drop(id, index: held.target, layout: layout, sort: storedSort))"))
         XCTAssertTrue(screen.contains("GroupOrderPrefs.write(GroupOrdering.writes(action, id: id, layout: layout, pins: storedPins, sort: storedSort))"))
+        XCTAssertTrue(screen.contains("GroupOrdering.shift(index, from: l.from, to: l.target, tops: l.tops, heights: l.heights)"))
         for key in ["orderKey", "pinsKey", "sortKey"] {
             XCTAssertTrue(screen.contains("@AppStorage(GroupOrderPrefs.\(key)) private var"), key)
             XCTAssertTrue(try appSource("OverviewScreen.swift").contains("@AppStorage(GroupOrderPrefs.\(key)) private var"), key)
         }
-        let order = try appSource("GroupOrder.swift")
         XCTAssertTrue(order.contains("for w in writes { SettingsSync.set(w.key, w.value) }\n        SettingsSync.pageClosed()"))
         let modifier = try XCTUnwrap(order.components(separatedBy: "func groupCardActions(").dropFirst().first)
         XCTAssertTrue(modifier.contains("accessibilityActions {"))
         XCTAssertTrue(modifier.contains("Button { act(action) } label: { Text(verbatim: action.word) }"))
-        // Only an unpinned card is dragged or dropped on (pinned cards keep their pin order).
+        // Every card is held (a pinned one only for its menu); only an unpinned card is lifted (it has an index).
         let card = try XCTUnwrap(screen.components(separatedBy: "private func orderedCard(").dropFirst().first?
             .components(separatedBy: "\n    }\n").first)
-        XCTAssertTrue(card.contains("if let index {"))
-        XCTAssertEqual(card.components(separatedBy: ".onDrag {").count - 1, 1)
-        XCTAssertEqual(card.components(separatedBy: ".onDrop(").count - 1, 1)
-        XCTAssertTrue(screen.contains("orderedCard(named, pinned: pinned, amount: amount, index: pinned ? nil : visible.firstIndex(of: id),"))
+        XCTAssertEqual(card.components(separatedBy: ".modifier(GroupHold(").count - 1, 1)
+        XCTAssertTrue(screen.contains("guard let index else { lift = nil; return }"))
+        XCTAssertTrue(screen.contains("index: pinned.contains(id) ? nil : at[id], visible: visible, layout: layout)"))
     }
 }

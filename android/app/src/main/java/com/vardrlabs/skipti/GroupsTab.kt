@@ -39,8 +39,17 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import kotlin.math.roundToInt
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
@@ -169,8 +178,9 @@ object GroupsCopy {
  * one Balance, Expenses, Add and Settle up work on and opens Balance.
  * D-265 (decisions 333, 334, 349; mock-up v1): the Sort button in the bar, Pinned first, then All groups (or, in the
  * amount sort, a section per currency and Settled); the order is core's (`GroupOrdering.layout`). Press and hold a card:
- * release it where it is for the menu (Pin or Unpin, Move up, Move down, Move to top), or drag it to move it (an
- * unpinned card only). TalkBack offers the same actions on each card. iOS's twin is GroupsScreen.swift.
+ * release it where it is for the menu (Pin or Unpin, Move up, Move down, Move to top; D-265 fix wave: the Group menu,
+ * the mock-up's own surface, as iOS draws it), or drag it to move it (an unpinned card only). TalkBack offers the same
+ * actions on each card. iOS's twin is GroupsScreen.swift.
  */
 @Composable
 fun GroupsTab(
@@ -269,7 +279,6 @@ fun GroupsTab(
     val slots = remember { HashMap<String, Pair<Float, Float>>() }
     val reduce = rememberMotionState().reduce
     val density = LocalDensity.current
-    val gapPx = with(density) { BarDecisions.CONTENT_SPACING.dp.toPx() }
     val slopPx = LocalViewConfiguration.current.touchSlop
     val cardShape = ThemeArt.cardShape(Appearance.theme)
     val accent = Tok.accent(dark)
@@ -279,7 +288,8 @@ fun GroupsTab(
         ornament = true,
         scroll = rememberShellScrollState(keep.scroll),
         trailing = {
-            Row(verticalAlignment = Alignment.Top) {
+            // D-265 fix wave: iOS 27's gap between the Sort button and the account glyph.
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(GroupMenu.BAR_GAP.dp)) {
                 GroupSortButton(sort, dark, onAccount = onOpenAccount != null) { picked ->
                     if (picked.stored != sortWord) act(listOf(GroupOrdering.Write(SettingsSync.GROUPS_SORT, picked.stored)))
                 }
@@ -304,7 +314,7 @@ fun GroupsTab(
                     .drawBehind {
                         val l = lift ?: return@drawBehind
                         if (!l.moved) return@drawBehind
-                        val top = GroupOrdering.slotTop(l.tops, l.heights, l.from, l.target, gapPx)
+                        val top = GroupOrdering.slotTop(l.tops, l.heights, l.from, l.target)
                         val outline = cardShape.createOutline(Size(size.width, l.heights[l.from]), layoutDirection, this)
                         translate(top = top) {
                             drawOutline(
@@ -328,14 +338,17 @@ fun GroupsTab(
                             val index = if (pinned) -1 else visible.indexOf(id)
                             val l = lift
                             val lifted = l != null && l.id == id
+                            // D-265 fix wave: the step counts what lies between the cards (a currency header too).
                             val shiftTarget = if (l != null && index >= 0 && !lifted) {
-                                GroupOrdering.shift(index, l.from, l.target, l.heights[l.from] + gapPx)
+                                GroupOrdering.shift(index, l.from, l.target, l.tops, l.heights)
                             } else 0f
                             val shifting by animateFloatAsState(shiftTarget, if (reduce) snap() else tween(150), label = "groupShift")
                             // Only while a card is held: after a drop the list is laid out in its new order at once.
                             val shift = if (l == null) 0f else shifting
                             val actions = remember(layout, pins, id) { GroupOrdering.actions(id, layout, pins) }
                             val spoken = actions.map { a -> CustomAccessibilityAction(a.word) { perform(a, id); true } }
+                            // Lifted, or its menu open: the raised fill and the accent edge (iOS's twin).
+                            val raised = lifted || menuFor == id
                             val trailing: (@Composable () -> Unit)? = when {
                                 lifted -> ({ GripGlyph(dark) })
                                 sort == GroupSort.AMOUNT -> ({
@@ -401,22 +414,18 @@ fun GroupsTab(
                             ) {
                                 val photo = GroupPictures.byId[id]?.photoHex?.let { GroupPictures.bitmap(it) }
                                 if (photo != null) {
-                                    PhotoGroupCard(named, photo, dark, id == selectedId, id !in copies, open, people, trailing, spoken, lifted)
+                                    PhotoGroupCard(named, photo, dark, id == selectedId, id !in copies, open, people, trailing, spoken, raised)
                                 } else {
-                                    PlainGroupCard(named, dark, id == selectedId, id !in copies, open, people, trailing, spoken, lifted)
+                                    PlainGroupCard(named, dark, id == selectedId, id !in copies, open, people, trailing, spoken, raised)
                                 }
-                                DropdownMenu(expanded = menuFor == id, onDismissRequest = { menuFor = null }, containerColor = Tok.surfaceRaised(dark)) {
-                                    SkiptiWindowLocals {
-                                        for (a in actions) {
-                                            DropdownMenuItem(
-                                                text = { Text(a.word, style = Type.body(dark)) },
-                                                onClick = {
-                                                    menuFor = null
-                                                    perform(a, id)
-                                                },
-                                            )
-                                        }
-                                    }
+                                // The press-and-hold menu: the card's actions (one list with TalkBack's), below the card.
+                                if (menuFor == id && actions.isNotEmpty()) {
+                                    GroupMenuPopup(
+                                        GroupMenu.HOLD_WIDTH,
+                                        actions.map { a -> GroupMenuRow(a.word) { perform(a, id) } },
+                                        dark,
+                                        onClose = { menuFor = null },
+                                    )
                                 }
                             }
                         }
@@ -453,8 +462,9 @@ internal data class GroupLift(
 /** D-265: a section's label and how many cards it holds (the mock-up's "Pinned 2"), one TalkBack heading. */
 @Composable
 private fun GroupSectionHeader(label: String, count: Int, dark: Boolean) {
+    // D-265 fix wave: 4 above the label, iOS's.
     Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
+        Modifier.fillMaxWidth().padding(top = 4.dp).semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SectionLabel(label, dark, Modifier.weight(1f))
@@ -463,7 +473,8 @@ private fun GroupSectionHeader(label: String, count: Int, dark: Boolean) {
 }
 
 /** D-265: the Sort button, the bar's item before the account glyph: the sort in use and a chevron, in the accent on
- *  the surface, and its menu of the five sorts (the one in use marked). */
+ *  the surface, in the body face (D-265 fix wave: iOS's type role). Its menu of the five sorts (the one in use marked) is
+ *  the Group menu, opened below the button's 44 dp box (iOS anchors to the same frame). */
 @Composable
 private fun GroupSortButton(sort: GroupSort, dark: Boolean, onAccount: Boolean, onPick: (GroupSort) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -488,29 +499,122 @@ private fun GroupSortButton(sort: GroupSort, dark: Boolean, onAccount: Boolean, 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(sort.button, style = Type.label(dark).copy(color = Tok.accent(dark), fontSize = TypeScale.pill.sp, fontWeight = FontWeight.Medium))
+                Text(sort.button, style = Type.bodyWeight(dark, 500).copy(color = Tok.accent(dark), fontSize = TypeScale.pill.sp))
                 Icon(TabIcons.ChevronRight, contentDescription = null, tint = Tok.accent(dark), modifier = Modifier.size(12.dp).rotate(90f))
             }
+            if (open) {
+                GroupMenuPopup(
+                    GroupMenu.SORT_WIDTH,
+                    GroupSort.entries.map { option -> GroupMenuRow(option.title, option.hint, on = option == sort) { onPick(option) } },
+                    dark,
+                    onClose = { open = false },
+                )
+            }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Tok.surfaceRaised(dark)) {
-            SkiptiWindowLocals {
-                for (option in GroupSort.entries) {
-                    val on = option == sort
-                    DropdownMenuItem(
-                        text = {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(option.title, style = Type.body(dark).copy(color = if (on) Tok.accent(dark) else Tok.text(dark)), modifier = Modifier.weight(1f))
-                                Spacer(Modifier.width(16.dp))
-                                Text(option.hint, style = Type.body(dark).copy(color = if (on) Tok.accent(dark) else Tok.textDim(dark), fontSize = TypeScale.footnote.sp))
-                            }
-                        },
-                        onClick = {
-                            open = false
-                            onPick(option)
-                        },
-                        modifier = (if (on) Modifier.background(Tok.accentSoft(dark)) else Modifier).semantics { selected = on },
-                    )
+    }
+}
+
+/** D-265 fix wave: one row of a Group menu: its words (a hint beside or under them), whether it is the one in use, and
+ *  what it does. iOS's twin is `GroupMenuRow`. */
+internal data class GroupMenuRow(val title: String, val hint: String? = null, val on: Boolean = false, val act: () -> Unit)
+
+/** D-265 fix wave: a Group menu in its own window, placed by `GroupOrdering.menuOrigin` from the box it is called in (the
+ *  Sort button's, a held card's): below it, else above it, inside the screen and clear of the tab bar (iOS's layer). */
+@Composable
+private fun GroupMenuPopup(width: Int, rows: List<GroupMenuRow>, dark: Boolean, onClose: () -> Unit) {
+    val density = LocalDensity.current
+    val top = WindowInsets.statusBars.getTop(density)
+    val bar = with(density) { LocalShellBarInset.current.toPx() }
+    val provider = remember(top, bar, density) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                val px = density.density
+                val (x, y) = GroupOrdering.menuOrigin(
+                    anchorBounds.top.toFloat(), anchorBounds.bottom.toFloat(), anchorBounds.right.toFloat(),
+                    popupContentSize.width.toFloat(), popupContentSize.height.toFloat(), windowSize.width.toFloat(),
+                    top.toFloat(), windowSize.height - bar - GroupMenu.GAP * px, GroupMenu.GAP * px, GroupMenu.MARGIN * px,
+                )
+                return IntOffset(x.roundToInt(), y.roundToInt())
+            }
+        }
+    }
+    Popup(popupPositionProvider = provider, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
+        SkiptiWindowLocals { GroupMenuPanel(width, rows, dark, onClose) }
+    }
+}
+
+/** D-265 fix wave: the menu's surface (both menus, the mock-up's): the raised surface in the theme's panel shape (Norse's
+ *  notch), a hairline edge, 6 in; rows 12 by 10, the one in use on the accent's soft fill in its own panel shape, in the
+ *  accent. iOS's twin is `GroupMenuPanel`. */
+@Composable
+private fun GroupMenuPanel(width: Int, rows: List<GroupMenuRow>, dark: Boolean, close: () -> Unit) {
+    val theme = Appearance.theme
+    val shape = ThemeArt.panelShape(theme, GroupMenu.RADIUS)
+    val rowShape = ThemeArt.panelShape(theme, GroupMenu.ROW_RADIUS)
+    Column(
+        Modifier
+            .width(width.dp)
+            .shadow(16.dp, shape)
+            .background(Tok.surfaceRaised(dark), shape)
+            .border(1.dp, Tok.hairline(dark), shape)
+            .padding(GroupMenu.PAD.dp),
+    ) {
+        for (row in rows) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = GroupMenu.ROW_MIN.dp)
+                    .clip(rowShape)
+                    .then(if (row.on) Modifier.background(Tok.accentSoft(dark), rowShape) else Modifier)
+                    .clickable(role = Role.Button) {
+                        close()
+                        row.act()
+                    }
+                    .semantics { selected = row.on }
+                    .padding(horizontal = GroupMenu.ROW_PAD_H.dp, vertical = GroupMenu.ROW_PAD_V.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                val title: @Composable () -> Unit = {
+                    Text(row.title, style = Type.body(dark).copy(color = if (row.on) Tok.accent(dark) else Tok.text(dark)))
                 }
+                val hint = row.hint
+                if (hint == null) {
+                    title()
+                } else {
+                    GroupMenuTitleHint(title) {
+                        Text(hint, style = Type.body(dark).copy(color = if (row.on) Tok.accent(dark) else Tok.textDim(dark), fontSize = TypeScale.footnote.sp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** D-265 fix wave: a menu row's words: the title at the start and the hint at the end when both fit with the gap between,
+ *  else the hint under the title (never cut). The decision is `GroupMenu.beside`, the width table's too; iOS's twin is the
+ *  `GroupMenuTitleHint` layout. */
+@Composable
+private fun GroupMenuTitleHint(title: @Composable () -> Unit, hint: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(title, hint)) { (t, h), constraints ->
+        val tw = t.first().maxIntrinsicWidth(constraints.maxHeight)
+        val hw = h.first().maxIntrinsicWidth(constraints.maxHeight)
+        val room = constraints.maxWidth
+        if (GroupMenu.beside(tw.toFloat(), hw.toFloat(), room.toFloat(), density)) {
+            val tp = t.first().measure(androidx.compose.ui.unit.Constraints())
+            val hp = h.first().measure(androidx.compose.ui.unit.Constraints())
+            val height = maxOf(tp.height, hp.height)
+            layout(room, height) {
+                tp.placeRelative(0, (height - tp.height) / 2)
+                hp.placeRelative(room - hp.width, (height - hp.height) / 2)
+            }
+        } else {
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val tp = t.first().measure(loose)
+            val hp = h.first().measure(loose)
+            val under = GroupMenu.HINT_UNDER.dp.roundToPx()
+            layout(room, tp.height + under + hp.height) {
+                tp.placeRelative(0, 0)
+                hp.placeRelative(0, tp.height + under)
             }
         }
     }
@@ -568,13 +672,13 @@ private fun PlainGroupCard(
     onPeople: () -> Unit,
     trailing: (@Composable () -> Unit)?,
     actions: List<CustomAccessibilityAction>,
-    lifted: Boolean,
+    raised: Boolean,
 ) {
     // D-223 (L-D217-1): iOS's spacing, from the one table; the row has no 48 dp floor of its own (the tile is 48).
     Column(
         Modifier
-            .then(if (lifted) Modifier.border(1.dp, Tok.accent(dark), ThemeArt.cardShape(Appearance.theme)) else Modifier)
-            .glassCard(dark, tint = if (lifted) Tok.surfaceRaised(dark).copy(alpha = 0.9f) else null),
+            .then(if (raised) Modifier.border(1.dp, Tok.accent(dark), ThemeArt.cardShape(Appearance.theme)) else Modifier)
+            .glassCard(dark, tint = if (raised) Tok.surfaceRaised(dark).copy(alpha = 0.9f) else null),
         verticalArrangement = Arrangement.spacedBy(ThemeArt.m("groupsCardSpacing").dp),
     ) {
         Row(
@@ -688,7 +792,7 @@ private fun PhotoGroupCard(
     /** D-265: the pin, the amount or the grip, in the top band before the chip. */
     trailing: (@Composable () -> Unit)?,
     actions: List<CustomAccessibilityAction>,
-    lifted: Boolean,
+    raised: Boolean,
 ) {
     val white = Color.White
     Box(
@@ -697,7 +801,7 @@ private fun PhotoGroupCard(
             .heightIn(min = PhotoCard.CARD_HEIGHT.dp)
             // D-220 (L21): the card's own shape and edge (Norse's notch and edge, Vardr Labs' white marks).
             .photoFrame(null, dark)
-            .then(if (lifted) Modifier.border(1.dp, Tok.accent(dark), ThemeArt.cardShape(Appearance.theme)) else Modifier),
+            .then(if (raised) Modifier.border(1.dp, Tok.accent(dark), ThemeArt.cardShape(Appearance.theme)) else Modifier),
     ) {
         PhotoBackdrop(photo, Modifier.matchParentSize())
         // The whole card opens the group; the link below takes its own tap.

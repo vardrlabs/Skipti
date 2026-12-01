@@ -722,9 +722,9 @@ class SkiptiBarTest {
             val text = screen(file)
             assertTrue("$file takes onOpenAccount", text.contains("onOpenAccount: (() -> Unit)? = null"))
             if (file == "GroupsTab.kt") {
-                // D-265: the Groups tab's bar holds the Sort button, then the same glyph.
+                // D-265: the Groups tab's bar holds the Sort button, then the same glyph (D-265 fix wave: iOS's gap).
                 val call = text.substringAfter("TabRootScaffold(").substringBefore("\n    ) {\n")
-                assertTrue("$file: the sort, then the glyph", call.contains("trailing = {\n            Row(verticalAlignment = Alignment.Top) {\n                GroupSortButton(") &&
+                assertTrue("$file: the sort, then the glyph", call.contains("trailing = {\n            // D-265 fix wave: iOS 27's gap between the Sort button and the account glyph.\n            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(GroupMenu.BAR_GAP.dp)) {\n                GroupSortButton(") &&
                     call.contains("                accountGlyph(dark, onOpenAccount)?.invoke()\n            }\n        },"))
                 continue
             }
