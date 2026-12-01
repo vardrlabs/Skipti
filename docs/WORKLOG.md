@@ -12,7 +12,15 @@ Newest session log entries go at the bottom.
 
 ## NOW: 2026-10-24 (session 14 CLOSED, Opus: 0.5.1 deployed, with testers, and the repo PUBLIC; next = the Fable disclosure triage, opener `.drafts/stop/fable-opener-5.md`)
 
-**RESUME (session 14 close; READ THIS FIRST):**
+**HANDOFF 2026-12-01 (newest; READ FIRST):** session 14 ended at 90% context. Since its close: the founder was
+APPROVED for Anthropic's Cyber Verification Program (Defense Access); the Fable disclosure triage is DEFERRED by him
+("later"); the next session is 0.5.2, opener `.drafts/stop/opus-opener-10.md` (supersedes opus-opener-9). State: main
+bb86b6c9, clean; macOS 27.2.1; `which python3` = Homebrew 3.14 (good); CodeQL 1 open alert (#16, the app lock, planned
+as decision 338); the CVEs for GHSA-mc8r-72v2-cm3x, GHSA-4c8q-577q-8fq7, GHSA-jwgx-f2f9-vj97 are STILL PENDING five weeks
+after the requests (unusual: check the request status first thing; if stuck, ask the founder before re-requesting or
+contacting GitHub, which is public-facing). CVP controls due 2026-12-15 (his): passkeys only, no static API keys.
+
+**RESUME (session 14 close):**
 - 0.5.1 is DEPLOYED (cloud, steps 2 to 9) and RELEASED TO INTERNAL TESTING (iOS 0.5.1 Build 8 TestFlight, Android
   0.5.1 / 5001 Play internal; the founder, from main b988a557 or later; `docs/RELEASE-0.5.1.md`). cloud-audit 51/51;
   Data Access audit logs on (G-06); G-04, G-13, G-17, G-18, G-26 closed or narrowed and marked deployed. The Developer
