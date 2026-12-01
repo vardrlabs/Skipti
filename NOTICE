@@ -55,12 +55,15 @@ Third-party material incorporated or referenced
     Reserved Font Name "Plex". The apps ship IBM's files unmodified
     (release `@ibm/plex-mono@2.5.0`, D-148): the OFL does not let a
     trimmed copy keep a reserved name. The `web/fonts/` Plex subsets still
-    do, and must be replaced before the web build ships.
+    do, and must be replaced before the web build ships. The operator's
+    approvals page serves the same unmodified Regular and Medium files from
+    `firebase/admin/fonts/` (D-264).
   - IBM Plex Sans, Regular, Medium, SemiBold and Bold: "Copyright 2018 IBM
     Corp." with Reserved Font Name "Plex". The apps ship IBM's files
     unmodified (release `@ibm/plex-sans@1.1.0`, Version 3.005, D-215): the
     OFL does not let a trimmed copy keep a reserved name. The body face of
-    both apps.
+    both apps. The operator's approvals page serves the same unmodified
+    Regular, Medium and SemiBold files from `firebase/admin/fonts/` (D-264).
   - Vardr Runes, Carved Regular: "Copyright 2026 Vardr Labs LLC" with
     Reserved Font Name "Vardr". Vardr Labs' own font (release v1.000 of
     the private vardrlabs/fonts repository, D-215), shipped unmodified under

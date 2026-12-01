@@ -89,6 +89,8 @@
   section { display: grid; gap: 10px; }
   .kicker { margin: 0; font: 500 12px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim);
             display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  /* A separator only a screen reader reads: a two-part heading is two phrases, not one run-on name. */
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .stack { display: grid; gap: 10px; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px;
           display: grid; gap: 12px; min-width: 0; }
@@ -204,12 +206,12 @@
     </nav>
 
     <section id="waiting" aria-labelledby="w-title">
-      <h2 class="kicker" id="w-title" tabindex="-1"><span>Waiting for you</span><span>newest first</span></h2>
+      <h2 class="kicker" id="w-title" tabindex="-1"><span>Waiting for you<span class="vh">, </span></span><span>newest first</span></h2>
       <div class="stack" id="waiting-list"></div>
     </section>
 
     <section id="robots" aria-labelledby="r-title">
-      <h2 class="kicker" id="r-title" tabindex="-1"><span>Google's test robots</span><span>no alert sent</span></h2>
+      <h2 class="kicker" id="r-title" tabindex="-1"><span>Google's test robots<span class="vh">, </span></span><span>no alert sent</span></h2>
       <div class="card robots">
         <div class="top"><div class="name">Play pre-launch report</div><span class="tag">Robot</span></div>
         <p>Google Play's test lab signs in after every upload. These came from a Test Lab phone, so they did not email you. They can ask and nothing else.</p>
@@ -218,7 +220,7 @@
           <button class="b ghost" id="robot-deny" type="button" data-act="1">Deny all</button>
           <div class="confirm" id="robot-confirm" hidden>
             <span id="robot-ask"></span>
-            <button class="b deny" id="robot-yes" type="button" data-act="1">Deny them</button>
+            <button class="b deny" id="robot-yes" type="button" data-act="1" aria-describedby="robot-ask">Deny them</button>
             <button class="b ghost" id="robot-keep" type="button" data-act="1">Keep</button>
           </div>
         </div>
@@ -450,6 +452,9 @@
   function signOut(note) {
     session = null;
     setBusy(false);
+    // The next sign-in opens as a first one does: no search left in the box, the Approved tab.
+    $("find").value = "";
+    tab = "approved";
     render({}); // nothing of the last list stays on the page
     toast("");
     say(note || "");
@@ -462,8 +467,9 @@
     if (typeof ms !== "number" || !isFinite(ms)) return null;
     const d = Date.now() - ms;
     if (d < 60000) return "just now";
-    if (d < 3600000) return Math.floor(d / 60000) + " min ago";
-    if (d < 86400000) return Math.floor(d / 3600000) + " h ago";
+    // A non-breaking space, written as its escape so it is seen (the number never wraps away from its unit).
+    if (d < 3600000) return Math.floor(d / 60000) + "\u00a0min ago";
+    if (d < 86400000) return Math.floor(d / 3600000) + "\u00a0h ago";
     return "on " + new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   }
 

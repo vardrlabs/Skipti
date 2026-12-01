@@ -116,12 +116,17 @@ test('the privacy policy is one plain page: no script, nothing from elsewhere, v
   assert.doesNotMatch(privacy, /\{\{|\}\}/, 'no placeholder left');
   // D-244 (ADR-0043): the settings line the founder chose, and the version it brought (his pop-up, 2026-10-20).
   assert.ok(privacy.includes('<li>Your app settings: theme, light or dark, text size, Less motion, haptics, app icon and default currency, so your other phones match.</li>'), 'the settings line');
-  assert.ok(privacy.includes('Version 4, 24 October 2026.'), 'version 4: the sign-in email as each phone really sends it (decision 328)');
+  assert.ok(privacy.includes('Version 5, 1 December 2026.'), "version 5: D-264's push address while waiting and the Test Lab flag");
+  assert.doesNotMatch(privacy, /Version 4, 24 October 2026\./, 'not the old version line');
   // Decision 328 (2026-10-24): iPhone asks Apple and Google for no email (ADR-0035, scope openid); Android's Google
   // sign-in token carries it. The page says exactly that, and never that every sign-in gives us an email.
   assert.ok(privacy.includes('On an Android phone, Google also tells us the\n  email address of the Google account you choose; on an iPhone we ask for no email and get none.'), 'the sign-in email line');
   assert.doesNotMatch(privacy, /they tell us an account id and the email address/, 'not the Version 3 claim');
-  assert.ok(privacy.includes('<li>Approval: while SKIPTI is in early testing, a new account waits for our approval before anything else is kept in the cloud. To decide, we see the name you show others, your sign-in email if Apple or Google gave one, and whether you use an iPhone or an Android phone.</li>'), 'the approval line');
+  // D-264 (Version 5): while a request waits, the cloud also keeps one push address (approvalTokens, deleted at the
+  // decision or with the account), and an Android phone says whether it is a Firebase Test Lab phone.
+  assert.ok(privacy.includes("<li>Approval: while SKIPTI is in early testing, a new account waits for our approval before anything else on this list is kept in the cloud. To decide, we see the name you show others, your sign-in email if Apple or Google gave one, and whether you use an iPhone or an Android phone. An Android phone also tells us whether it says it is one of the test phones in Google's Firebase Test Lab. While you wait, we keep an address for one notification that tells you that you are approved. It is kept apart from everything else, and it is deleted once we decide, or with your account.</li>"), 'the approval line');
+  assert.doesNotMatch(privacy, /waits for our approval before anything else is kept in the cloud/, 'not the Version 4 claim');
+  assert.ok(privacy.includes('While a new account waits for approval, the only notification it can get is the\n  one that says "You\'re approved".'), 'the approved notification');
   // The strict catch-all CSP (no script) is the one it is served with.
   assert.ok(!config.headers.some((h) => h.source.startsWith('/privacy')), 'no looser policy for the page');
   assert.match(privacy, /not end to end/, 'states its own limit (SPEC §14.6)');
@@ -162,8 +167,8 @@ test('the admin site sends one strict policy on every path, its script pinned by
   assert.equal(scriptOpenings(adminPage), 1, 'no other script tag, in any case or form');
   assert.equal(adminScripts[0][1].trim(), '', 'inline, no src');
   const hash = createHash('sha256').update(adminScript, 'utf8').digest('base64');
-  // Re-derived in Python for D-264 (.drafts/052/u1/t2/csp.py): 6PpEjYuN…TsQ=.
-  assert.equal(hash, '6PpEjYuNytBRgIEmVIRA4SWbiVwudCr4y27bFkm5TsQ=');
+  // Re-derived in Python for D-264's fix wave (.drafts/052/u1/t2/csp.py): BjydmUeW…xtY=.
+  assert.equal(hash, 'BjydmUeWasX0SyMlVLtkPKSJmWp5cKQQNwkH/rxaxtY=');
   assert.equal(h['Content-Security-Policy'],
     `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; font-src 'self'; ` +
     'connect-src https://identitytoolkit.googleapis.com https://us-central1-skipti-26.cloudfunctions.net; ' +
@@ -517,12 +522,27 @@ test('D-264: the Decided search finds by name or account ending, in any case; si
   find.fire('input');
   assert.deepEqual(rows(), ['No name kept']);
   byId.get('sign-out').fire('click');
+  // D-264 fix wave: the next sign-in opens as a first one does, with no search left and the Approved tab.
+  assert.equal(find.value, '', 'the search is cleared');
+  assert.equal(byId.get('tab-approved').getAttribute('aria-selected'), 'true', 'back on Approved');
+  assert.equal(byId.get('tab-denied').getAttribute('aria-selected'), 'false');
   assert.equal(byId.get('view-out').hidden, false);
   assert.equal(byId.get('view-list').hidden, true);
   assert.equal(byId.get('who').hidden, true);
   assert.equal(byId.get('waiting-list').textContent, 'Nobody is waiting. A new sign-up emails you.');
   assert.ok(!byId.get('robot-list').textContent.includes('rrr9'), 'no robot left on the page');
   assert.equal(Node.focused, byId.get('out-title'));
+});
+
+test("D-264 fix wave: Deny them is described by its question, and a two-part heading reads as two phrases", () => {
+  assert.match(adminPage, /<button class="b deny" id="robot-yes" [^>]*\baria-describedby="robot-ask"[^>]*>Deny them<\/button>/);
+  assert.match(adminPage, /<span id="robot-ask"><\/span>/, 'the question it names exists');
+  // A screen reader reads a heading's text run together; the hidden ", " keeps the two parts apart.
+  const read = [...adminPage.matchAll(/<h2 class="kicker"[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''));
+  assert.deepEqual(read, ['Waiting for you, newest first', "Google's test robots, no alert sent", 'Decided']);
+  assert.match(adminPage, /\.vh \{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset\(50%\);/,
+    'seen by no one, read by a screen reader');
+  assert.equal([...adminPage.matchAll(/<span class="vh">, <\/span>/g)].length, 2);
 });
 
 test('D-254 look fix 5: relative times are worked out again every minute, and when a tab redraws the list', async () => {
@@ -534,17 +554,21 @@ test('D-254 look fix 5: relative times are worked out again every minute, and wh
   assert.equal(minute.length, 1, 'one timer, every minute');
   clock.now += 5 * MIN;
   minute[0].fn();
-  assert.equal(times('waiting-list', 'ago')[0], 'asked 5 min ago', 'the minute timer');
-  assert.match(times('decided-list', 'm')[0], /approved 5 min ago$/);
-  assert.match(byId.get('robot-list').textContent, /Test Lab phone · asked 5 min ago/);
+  assert.equal(times('waiting-list', 'ago')[0], 'asked 5\u00a0min ago', 'the minute timer');
+  assert.match(times('decided-list', 'm')[0], /approved 5\u00a0min ago$/);
+  assert.match(byId.get('robot-list').textContent, /Test Lab phone · asked 5\u00a0min ago/);
   // Between ticks, opening a tab draws its rows with the time now.
   clock.now += 2 * MIN;
   byId.get('tab-denied').fire('click');
-  assert.match(times('decided-list', 'm')[0], /denied 7 min ago$/, 'the denied tab');
+  assert.match(times('decided-list', 'm')[0], /denied 7\u00a0min ago$/, 'the denied tab');
   clock.now += MIN;
   byId.get('tabs').fire('keydown', 'ArrowLeft');
   assert.equal(byId.get('tab-approved').getAttribute('aria-selected'), 'true', 'arrow keys move between the tabs');
   assert.equal(Node.focused, byId.get('tab-approved'));
-  assert.match(times('decided-list', 'm')[0], /approved 8 min ago$/, 'the other tab too');
+  assert.match(times('decided-list', 'm')[0], /approved 8\u00a0min ago$/, 'the other tab too');
+  // The number never wraps away from its unit: a non-breaking space, minutes and hours alike.
+  clock.now += 2 * 60 * MIN;
+  minute[0].fn();
+  assert.equal(times('waiting-list', 'ago')[0], 'asked 2\u00a0h ago', 'hours too');
   assert.equal(timers.filter((t) => t.ms === MIN).length, 1, 'still one timer');
 });
