@@ -114,6 +114,8 @@ export async function purgeAccount(db, auth, uid, bucket = null) {
   await db.collection('limits').doc(uid).delete();
   // D-254: its approval (a request's name and email, or a decision) goes too.
   await db.collection('approvals').doc(uid).delete();
+  // D-264 (decision 342): and the push address a pending request kept.
+  await db.collection('approvalTokens').doc(uid).delete();
   const links = await db.collection('invites').where('createdBy', '==', uid).get();
   // D-235 (L2): its unused links go with their in-app copies on the accounts
   // they were sent to; the used ones it made, and the ones it used, stay as

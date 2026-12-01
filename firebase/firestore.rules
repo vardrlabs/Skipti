@@ -263,6 +263,14 @@ service cloud.firestore {
       allow get: if isUser(uid);
     }
 
+    // D-264 (decision 342): the push address a pending request kept, for the
+    // one "You're approved" push. Written by requestApproval and deleted by
+    // adminApprovals and the purge alone: no client reads, lists, writes or
+    // deletes one, its own account and the admin's included.
+    match /approvalTokens/{uid} {
+      allow read, write: if false;
+    }
+
     // usernames/{handle}, invites/{hash}, limits/{uid} (D-197's daily
     // counters), groups/{g}/requests (D-210's removal requests) and meta/**
     // (D-254's migration marker) have no rule: Functions only.
