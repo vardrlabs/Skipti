@@ -497,11 +497,49 @@ class ApprovalTest {
         assertEquals(ApprovalState.UNKNOWN, Approval.cached(LedgerStore(broken) { error("cannot open") }, uid))
         // A session ended with no sign-out here (auth's user gone at the next front event): forgotten too.
         Approval.setCached(store, uid, ApprovalState.PENDING)
-        Approval.front(null, store)
+        val ended = Approval.sessionEnded
+        Approval.sessionEnded = {}
+        try {
+            Approval.front(null, store)
+        } finally {
+            Approval.sessionEnded = ended
+        }
         assertEquals("forgotten when no one is signed in", ApprovalState.UNKNOWN, Approval.cached(store, uid))
         assertEquals(0, store.rawKvGet(Approval.CACHE_KEY)?.size ?: 0)
         // Every sign-out comes through Account.signOut (sign-out everywhere, a deletion and a remote sign-out too).
         inOrder(slice(main("Account.kt"), "    fun signOut() {", "\n    }\n"), "auth().signOut()", "Approval.signedOut()", "CloudSync.accountSignedOut()")
+    }
+
+    /** D-264 fix wave (I1): a session that ended elsewhere (auth's user gone at the next front event, with no sign-out
+     *  on this phone) stops push as a sign-out does, once: Firebase is configured at every launch, and FCM's auto-init,
+     *  switched on while the account waited, would otherwise let a later launch with no account fetch a token from
+     *  Google (GUARANTEES #6). A front with no account and nothing to forget stops nothing. */
+    @Test
+    fun a_session_ended_elsewhere_stops_push_as_a_sign_out_does() {
+        val ended = Approval.sessionEnded
+        var stops = 0
+        Approval.sessionEnded = { stops += 1 }
+        try {
+            val store = tempStore(owner = uid)
+            Approval.setCached(store, uid, ApprovalState.PENDING)
+            Approval.front(null, store)
+            assertEquals("push stops when the session ended", 1, stops)
+            assertEquals(ApprovalState.UNKNOWN, Approval.cached(store, uid))
+            Approval.front(null, store)
+            assertEquals("once: the vault has nothing left to forget", 1, stops)
+            Approval.front(null, tempStore())
+            assertEquals("a phone that never had an account stops nothing", 1, stops)
+        } finally {
+            Approval.sessionEnded = ended
+        }
+        // The live stop is the sign-out's own: the listeners down and push stopped (token deleted, auto-init off).
+        assertTrue("@Volatile var sessionEnded: () -> Unit = { CloudSync.accountSignedOut() }" in main("Approval.kt"))
+        inOrder(slice(main("Approval.kt"), "    fun front(uid: String?, store: LedgerStore) {", "\n        }\n"),
+            "if (uid == null) {", "signedOut(store)", "sessionEnded()", "return")
+        inOrder(slice(main("CloudSync.kt"), "    fun accountSignedOut() {", "\n    }\n"),
+            "stopListening()", "Push.stop(LedgerStore(vaultPathOf(context)), inCloud = false)")
+        inOrder(slice(main("Push.kt"), "    suspend fun stop(store: LedgerStore, inCloud: Boolean) {", "\n    }\n"),
+            "wasRunning = running || waiting", "messaging.isAutoInitEnabled = false", "if (plan.deleteAtFcm) deleteAtFcm(store, messaging)")
     }
 
     /** The sign-in asks for approval after the owner is kept and before the cloud starts; the ask sends the name and the

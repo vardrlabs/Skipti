@@ -164,6 +164,9 @@ object Approval {
     @Volatile var startCloud: () -> Unit = { CloudSync.appIsActive(true) }
     /** Tests only; production never reassigns. Approval taken away: the cloud stops. */
     @Volatile var stopCloud: () -> Unit = { CloudSync.approvalWithdrawn() }
+    /** Tests only; production never reassigns. D-264 fix wave (I1): the session ended elsewhere ([front] with no
+     *  account): the cloud and push stop as [Account.signOut] stops them (FCM's token deleted, auto-init off). */
+    @Volatile var sessionEnded: () -> Unit = { CloudSync.accountSignedOut() }
     /** Tests only; production never reassigns. The network part of an ask: `requestApproval`'s reply. */
     @Volatile var request: suspend (JsonObject) -> JsonObject = { CloudFunctions.callJson("requestApproval", it) }
     /** Tests only; production never reassigns. Look fix 2: `approvals/{uid}` read from the server (a READ, never a
@@ -172,7 +175,6 @@ object Approval {
     /** Tests only; production never reassigns. D-264: the FCM token this process already holds ([Push.knownToken]),
      *  never fetched or waited for. iOS's `knownPushToken`. */
     @Volatile var knownPushToken: () -> String? = { Push.knownToken() }
-    /** Tests only; production never reassigns. D-264: this phone's [TEST_LAB_SETTING] (null when it cannot be read). */
     /** Tests only; production never reassigns. D-264 (task 3b): FCM started far enough to hold a token, with sync on
      *  (push comes with sync). */
     @Volatile var startWaitingPush: (LedgerStore) -> Unit = { s ->
@@ -180,6 +182,7 @@ object Approval {
     }
     /** D-264 (task 3b): the last push token an ask carried, this process (cleared at sign-out). */
     @Volatile private var tokenSent: String? = null
+    /** Tests only; production never reassigns. D-264: this phone's [TEST_LAB_SETTING] (null when it cannot be read). */
     @Volatile var testLabSetting: () -> String? = {
         runCatching { Settings.System.getString(VaultGate.appContextRef.contentResolver, TEST_LAB_SETTING) }.getOrNull()
     }
@@ -346,7 +349,13 @@ object Approval {
         // No session (it ended elsewhere: Android has no auth listener, iOS's twin forgets in its own): the vault forgets
         // the state, once.
         if (uid == null) {
-            if (runCatching { store.rawKvGet(CACHE_KEY) }.getOrNull()?.isNotEmpty() == true) signedOut(store)
+            if (runCatching { store.rawKvGet(CACHE_KEY) }.getOrNull()?.isNotEmpty() == true) {
+                signedOut(store)
+                // D-264 fix wave (I1): push stops as Account.signOut stops it, so FCM's auto-init (on since the
+                // waiting) goes off and the token is deleted; Firebase is configured at every launch, and auto-init
+                // left on would let a later launch with no account fetch a token from Google (GUARANTEES #6).
+                sessionEnded()
+            }
             return
         }
         val owned = CloudGate.owned(uid, Account.storedOwner(store)) ?: return

@@ -369,6 +369,34 @@ final class ApprovalTests: XCTestCase {
                          "Approval.shared.signedOut()"])
     }
 
+    /// D-264 fix wave (I1, Android's `a_session_ended_elsewhere_stops_push_as_a_sign_out_does`): a session that ended
+    /// elsewhere (the auth listener hears nobody, with no sign-out running on this phone) stops push as a sign-out does:
+    /// a token obtained while waiting is deleted, APNs unregistered and FCM's auto-init turned off. This phone's own
+    /// sign-out stops push itself (never twice), and a launch that finds nobody signed in stops nothing.
+    func testASessionEndedElsewhereStopsPushAsASignOutDoes() throws {
+        XCTAssertTrue(Account.endedElsewhere(was: "u", now: nil, signingOut: false))
+        XCTAssertFalse(Account.endedElsewhere(was: "u", now: nil, signingOut: true), "this phone's own sign-out")
+        XCTAssertFalse(Account.endedElsewhere(was: nil, now: nil, signingOut: false), "nobody was signed in")
+        XCTAssertFalse(Account.endedElsewhere(was: "u", now: "u", signingOut: false), "still signed in")
+        XCTAssertFalse(Account.endedElsewhere(was: nil, now: "u", signingOut: false), "a sign-in")
+        XCTAssertFalse(Account.endedElsewhere(was: "u", now: "v", signingOut: false), "another session, not none")
+        let account = try appSource("Account.swift")
+        let attach = try slice(account, from: "    func attachToFirebase() {", to: "\n    }\n")
+        inOrder(attach, ["let was = self?.uid", "self?.uid = user?.uid", "if user == nil {", "Approval.shared.signedOut()",
+                         "if Account.endedElsewhere(was: was, now: user?.uid, signingOut: self?.signingOut ?? false) {",
+                         "CloudSync.shared.accountSignedOut()"])
+        let signOut = try slice(account, from: "    func signOut() {", to: "\n    }\n")
+        inOrder(signOut, ["signingOut = true", "try? FirebaseGate.auth?.signOut()", "signingOut = false",
+                          "CloudSync.shared.accountSignedOut()"])
+        let sync = try appSource("CloudSync.swift")
+        XCTAssertTrue(try slice(sync, from: "    func accountSignedOut() {", to: "\n    }\n")
+            .contains("Task { await Push.shared.stop(inCloud: false) }"))
+        let push = try appSource("Push.swift")
+        inOrder(try slice(push, from: "    func stop(inCloud: Bool, store: LedgerStore = .defaultStore()) async {", to: "\n    }\n"),
+                ["wasRunning: running || waiting", "if plan.deleteAtFcm { Self.unregisterRemote() }",
+                 "Messaging.messaging().isAutoInitEnabled = false", "if plan.deleteAtFcm { await deleteAtFcm(store) }"])
+    }
+
     /// The sign-in asks for approval after the owner is kept and before the cloud starts.
     func testTheSignInAsksBeforeTheCloudStarts() throws {
         let account = try appSource("Account.swift")
