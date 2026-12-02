@@ -9,28 +9,83 @@ import uniffi.skipti_core.StoreException
  * [AndroidKeystore] (a source guard in KeyLockTest counts it), so a test can put a fake behind every open path by
  * swapping [platform], and the key-bound lock (Task 2) changes only [forOpen].
  *
- * Today both answer with the platform keystore, so the app behaves exactly as before. JVM tests still pass their own
- * open to `LedgerStore(path) { ... }`; this seam is the same shape as iOS's `VaultKeys` (VaultKeys.swift), so both shells
- * read alike.
+ * D-269 Task 2: [forOpen] answers the held key while the vault key is bound ([bound]); [forErase] removes every copy.
+ * JVM tests still pass their own open to `LedgerStore(path) { ... }`; this seam is the same shape as iOS's `VaultKeys`
+ * (VaultKeys.swift), so both shells read alike.
  */
 object VaultKeys {
-    /** The platform keystore for a vault path: the Android Keystore wrapping the vault key. A test swaps it for its own
-     *  vault path only and keeps the previous provider for every other path. */
+    /** The platform keystore for a vault path: the Android Keystore wrapping the vault key with no authentication (the
+     *  lock-off storage). A test swaps it for its own vault path only and keeps the previous provider for every other
+     *  path. D-269 Task 2 (Task 1's review): internal, so nothing outside the app module can reroute the key. */
     @Volatile
-    var platform: (String) -> SkiptiKeystore = { _ -> AndroidKeystore(VaultGate.appContext()) }
+    internal var platform: (String) -> SkiptiKeystore = { _ -> AndroidKeystore(VaultGate.appContext()) }
 
-    /** What a vault open reads its key from. Today the platform keystore itself. */
-    fun forOpen(path: String): SkiptiKeystore = platform(path)
+    /** D-269 Task 2 (decision 384): whether the vault key at a path is stored BOUND (the lock is on and the key needs the
+     *  person). Only the app's own vault can be bound; a test swaps it for its own path. */
+    @Volatile
+    internal var bound: (String) -> Boolean = { path -> appContextFor(path)?.let { BoundRecord.present(it) } ?: false }
 
-    /** What an erase destroys: always the platform keystore, held key or not (deleting the entry needs no
-     *  authentication, so an erase works while the lock is closed). */
-    fun forErase(path: String): SkiptiKeystore = platform(path)
+    /** D-269 Task 2: what an erase removes beside the platform keystore's entry: the bound record and its Keystore key,
+     *  and the pending FCM token (nothing of the erased ledger stays). Neither needs authentication. */
+    @Volatile
+    internal var eraseBound: (String) -> Unit = { path ->
+        appContextFor(path)?.let {
+            BoundRecord.erase(it)
+            PendingToken.Prefs(it).clear()
+        }
+    }
+
+    /** What a vault open reads its key from: while the key is bound, ONLY the in-memory holder (filled by one
+     *  authentication at the unlock, zeroed when the lock closes: it throws while empty, so a locked open fails closed);
+     *  otherwise the platform keystore, as before. */
+    fun forOpen(path: String): SkiptiKeystore = if (bound(path)) HeldKeystore(KeyHolder.shared) else platform(path)
+
+    /** What an erase destroys: the platform keystore's entry, the bound record and its key, and the held key, whatever
+     *  the lock's state (deleting needs no authentication, so an erase works while the lock is closed). Every part is
+     *  tried; the first failure is thrown after the rest ran. */
+    fun forErase(path: String): SkiptiKeystore = ErasingKeystore(platform(path)) {
+        var first: Throwable? = null
+        try {
+            eraseBound(path)
+        } catch (e: Throwable) {
+            first = e
+        }
+        KeyHolder.shared.zero()
+        first?.let { throw it }
+    }
+
+    /** The vault at [path] cannot open without the person now: its key is bound and not held (the lock is closed, or no
+     *  unlock has happened in this process). The no-user paths wait on it (decision 385). */
+    fun needsUser(path: String): Boolean = bound(path) && !KeyHolder.shared.isHeld
+
+    /** The app's context when [path] is the app's own vault, else null (a test's vault, or no context on the JVM). */
+    private fun appContextFor(path: String): android.content.Context? {
+        val context = runCatching { VaultGate.appContext() }.getOrNull() ?: return null
+        val app = java.io.File(CloudSync.vaultPathOf(context)).absoluteFile.normalize()
+        return context.takeIf { java.io.File(path).absoluteFile.normalize() == app }
+    }
+}
+
+/** D-269 Task 2: the erase's keystore. Loads like the platform keystore (an erase never opens the vault); its destroy
+ *  removes the platform entry, then runs [alsoDestroy] (the bound record, the held key) even when the first failed. */
+class ErasingKeystore(private val platform: SkiptiKeystore, private val alsoDestroy: () -> Unit) : SkiptiKeystore {
+    override fun provision(key: ByteArray) = platform.provision(key)
+
+    override fun load(): ByteArray? = platform.load()
+
+    override fun destroy() {
+        try {
+            platform.destroy()
+        } finally {
+            alsoDestroy()
+        }
+    }
 }
 
 /**
- * D-269 (decision 384): the unwrapped vault key while the app is unlocked, in memory only, in one buffer. Not used to
- * gate anything yet (the platform keystore still answers every open); [HeldKeystore] is how the key-bound lock will
- * read it. iOS's twin is `KeyHolder` in VaultKeys.swift.
+ * D-269 (decision 384): the unwrapped vault key while the app is unlocked, in memory only, in one buffer. Filled by
+ * [KeyLock] after one authentication, read through [HeldKeystore] by every open while the key is bound, zeroed when the
+ * lock closes ([AppLock]). iOS's twin is `KeyHolder` in VaultKeys.swift.
  *
  * [read] fails closed: a holder that holds nothing (never filled, or zeroed) THROWS. It never answers an empty key,
  * and never null (null would make skrin provision a new key, which [HeldKeystore] refuses anyway).
@@ -89,8 +144,8 @@ class KeyHolder {
 }
 
 /**
- * D-269 (decision 384): a keystore that answers from a [KeyHolder], for the key-bound lock's opens (Task 2). Not wired
- * into [VaultKeys] yet. It never makes or stores a key: keys are born in core (D-66) and provisioned through the
+ * D-269 (decision 384): a keystore that answers from a [KeyHolder]: [VaultKeys.forOpen] answers it while the key is
+ * bound. It never makes or stores a key: keys are born in core (D-66) and provisioned through the
  * platform keystore, so [provision] refuses; [destroy] zeroes the holder (the platform entry is [VaultKeys.forErase]'s).
  */
 class HeldKeystore(val holder: KeyHolder = KeyHolder.shared) : SkiptiKeystore {

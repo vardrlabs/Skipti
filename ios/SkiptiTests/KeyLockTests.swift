@@ -68,22 +68,30 @@ final class KeyLockTests: XCTestCase {
         var ownKeystore: [String] = []
         var opens = 0
         var erases = 0
-        let passesKeystore = try NSRegularExpression(pattern: #"VaultGate\.open\(path: [^\n]*keystore:"#)
+        // D-269 Task 2 (Task 1's review): every two-argument `VaultGate.open(` call, on one line or across several
+        // (`.dotMatchesLineSeparators`, whitespace and newlines between the parts), names the keystore it passes. Only
+        // VaultSmoke's wrong-key negative may pass one, and only its `FixedKeyKeystore`.
+        let passesKeystore = try NSRegularExpression(
+            pattern: #"VaultGate\.open\(\s*path:[^;{}]*?,\s*keystore:\s*([A-Za-z_][A-Za-z0-9_.]*)"#,
+            options: [.dotMatchesLineSeparators])
         for (name, text) in try appSources() {
             let made = count("KeychainKeystore()", in: text)
             if made > 0 { keychain[name] = made }
             let raw = count("SkiptiVault.open(", in: text)
             if raw > 0 { rawOpens[name] = raw }
-            if name != "VaultGate.swift",
-               passesKeystore.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil {
-                ownKeystore.append(name)
+            if name != "VaultGate.swift" {
+                for match in passesKeystore.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                    let keystore = (text as NSString).substring(with: match.range(at: 1))
+                    ownKeystore.append("\(name): \(keystore)")
+                }
             }
             if name != "VaultGate.swift" { opens += count("VaultGate.open(path: ", in: text) }
             erases += count("VaultKeys.forErase(path: ", in: text)
         }
         XCTAssertEqual(keychain, ["VaultKeys.swift": 1], "the Keychain keystore is made in VaultKeys alone")
         XCTAssertEqual(rawOpens, ["VaultGate.swift": 1], "the vault opens only inside VaultGate")
-        XCTAssertEqual(ownKeystore, [], "no app call passes its own keystore to the gate")
+        XCTAssertEqual(ownKeystore, ["VaultSmoke.swift: FixedKeyKeystore"],
+                       "no app call passes its own keystore to the gate but the smoke's wrong-key negative")
         XCTAssertEqual(opens, 44, "the app's vault opens (D-269 moved 44 onto the seam); a new one is counted on purpose")
         XCTAssertEqual(erases, 2, "the deliberate erase and the recovery erase")
         let gate = try XCTUnwrap(try appSources().first { $0.name == "VaultGate.swift" }?.text)

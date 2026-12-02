@@ -2,10 +2,9 @@ package com.vardrlabs.skipti
 
 import android.app.KeyguardManager
 import android.content.Context
-import android.hardware.biometrics.BiometricManager
-import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
-import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -31,9 +30,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * D-163 (SPEC §2.3 A6, §3.7): the app lock, the twin of iOS's AppLock.swift.
@@ -45,6 +45,8 @@ import kotlin.coroutines.resume
  * KitReveal); allowing the screen lock inside it needs Android 11, so older
  * phones are told the lock is not available rather than given a weaker one.
  * While locked on, the Recents thumbnail shows nothing (Android 13+).
+ * D-269 (decisions 384 to 386): the lock is KEY-BOUND: the prompt's `CryptoObject` unwraps the vault key itself
+ * (KeyLock.kt), and closing the lock zeroes it.
  */
 enum class LockTimeout(val stored: String, val seconds: Long?, val label: String) {
     IMMEDIATELY("0", 0, "Immediately"),
@@ -134,12 +136,39 @@ object AppLockRules {
 
     /** The vault opened for a ledger used before (AppRoot's `goOn`): locked at launch, unless this process already
      *  decided and this activity only replaced one SKIPTI kept in front. */
-    fun launched(life: LockLife, timeout: LockTimeout, available: Boolean): LockLife =
+    fun launched(
+        life: LockLife,
+        timeout: LockTimeout,
+        available: Boolean,
+        keyBound: Boolean = false,
+        vaultExists: Boolean = true,
+    ): LockLife =
         if (life.recreatedInFront && life.launchDecided) {
             life
         } else {
-            life.copy(locked = lockedAtLaunch(timeout, available), launchDecided = true)
+            life.copy(locked = lockedAtLaunch(timeout, available, keyBound, vaultExists), launchDecided = true)
         }
+
+    /** D-269 (decisions 384, 385, 394): whether a launch locks, decided BEFORE the vault opens (it may need the key).
+     *  A key stored bound needs the person whatever the setting or the phone says (fail closed: without them the vault
+     *  cannot open). Otherwise the lock must be on and possible, and the ledger launched before ([launchedBefore]). */
+    fun lockedAtLaunch(timeout: LockTimeout, available: Boolean, keyBound: Boolean, vaultExists: Boolean): Boolean =
+        keyBound || (lockedAtLaunch(timeout, available) && launchedBefore(vaultExists))
+
+    /** Decision 394, on Android: the launched-before mirror counts only when its vault file exists, and with the vault
+     *  there a missing or stale mirror (an install from before the mirror, a crash between the vault write and the
+     *  mirror write) reads as launched before, never as a first launch with no lock. So a mirror can only ever confirm
+     *  what the vault file already says, and the decision is the vault file's presence: no file is a first launch
+     *  (nothing to lock), a file is a ledger to lock. The mirrors stay written, seeded and forgotten (LaunchMirror.kt) for
+     *  decision 385 and the iOS twin, whose launch reads more of them. */
+    fun launchedBefore(vaultExists: Boolean): Boolean = vaultExists
+
+    /** D-269 (decision 384): after a real stop, how long until the lock closes in the background and the held key is
+     *  zeroed (the return then finds it locked), or null when this lock never closes. Immediately is now. */
+    fun closesAfterMs(timeout: LockTimeout, canLock: Boolean): Long? {
+        val seconds = timeout.seconds ?: return null
+        return if (canLock) seconds * 1000 else null
+    }
 }
 
 object AppLockCopy {
@@ -156,6 +185,37 @@ object AppLockCopy {
     const val CONFIRM_BODY = "Anyone who picks up your unlocked phone could open SKIPTI and see your ledger."
     const val CONFIRM_OFF = "Turn off"
     const val KEEP_ON = "Keep it on"
+
+    // D-269 (decisions 384 to 386): the system prompt's titles, and what a key step that did not finish says. Task 4
+    // reviews the lock's words on both phones; iOS's twin carries the same.
+    const val PROMPT_UNLOCK = "Unlock SKIPTI"
+    const val PROMPT_ON = "Turn on app lock"
+    const val PROMPT_OFF = "Turn off app lock"
+    const val KEY_INVALIDATED = "This phone's screen lock was removed or reset, so it can no longer release SKIPTI's key."
+    const val KEY_UNREADABLE = "SKIPTI could not read its key on this phone. Try again."
+    const val NOT_PROTECTED = "SKIPTI could not protect its key on this phone. Nothing was changed."
+    const val NOT_TURNED_ON = "App lock was not turned on."
+    const val NOT_TURNED_OFF = "App lock was not turned off."
+
+    fun promptTitle(purpose: Purpose): String = when (purpose) {
+        Purpose.UNLOCK -> PROMPT_UNLOCK
+        Purpose.TURN_ON -> PROMPT_ON
+        Purpose.TURN_OFF -> PROMPT_OFF
+    }
+
+    /** What the lock screen says when the unlock did not open it. */
+    fun failed(why: LockOutcome.Why): String = when (why) {
+        LockOutcome.Why.KEY_INVALIDATED -> KEY_INVALIDATED
+        LockOutcome.Why.KEY_UNREADABLE -> KEY_UNREADABLE
+        LockOutcome.Why.NOT_PROTECTED, LockOutcome.Why.NO_KEY -> NOT_PROTECTED
+    }
+
+    /** What the App lock page says when turning the lock on or off did not finish (a cancel says nothing). */
+    fun pageFailed(outcome: LockOutcome, turningOn: Boolean): String? = when (outcome) {
+        LockOutcome.Opened, LockOutcome.Refused -> null
+        is LockOutcome.Failed ->
+            if (outcome.why == LockOutcome.Why.KEY_INVALIDATED) KEY_INVALIDATED else if (turningOn) NOT_TURNED_ON else NOT_TURNED_OFF
+    }
 }
 
 /** D-225 (L67 to L70): the Security page's rows. The safe card holds App lock, the screen-privacy switch and Your
@@ -201,84 +261,219 @@ object AppLock {
     val away: Boolean get() = life.backgroundedAtMs != null
     private var prompting = false
 
+    /** D-269: the activity is between onResume and onPause. An unlock brings the cloud back at once only then (onResume
+     *  does it otherwise, once SKIPTI is unlocked). */
+    @Volatile var resumed = false
+
+    // D-269 Task 2: what closing and opening the lock reach. The JVM tests swap them; the app never does.
+    internal var holder: KeyHolder = KeyHolder.shared
+    internal var listenersDown: () -> Unit = { CloudSync.appIsActive(false) }
+    internal var listenersUp: () -> Unit = { CloudSync.appIsActive(true) }
+    internal var canLockNow: () -> Boolean = { appContext?.let { available(it) } ?: false }
+    internal var schedule: (Long, () -> Unit) -> (() -> Unit) = { ms, run ->
+        val handler = Handler(Looper.getMainLooper())
+        val task = Runnable(run)
+        handler.postDelayed(task, ms)
+        ({ handler.removeCallbacks(task) })
+    }
+    private var cancelClose: (() -> Unit)? = null
+    @Volatile private var appContext: Context? = null
+
     /** Whether this phone can lock SKIPTI: a screen lock, and Android 11+. */
     fun available(context: Context): Boolean =
         Build.VERSION.SDK_INT >= 30 &&
             (context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
 
     fun load(context: Context) {
+        appContext = context.applicationContext
         timeout = LockTimeout.parse(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
     }
 
+    /** A timeout chosen while the lock is already on (no key step: the key stays bound). Turning it on or off goes
+     *  through [turnOn] / [turnOff]. */
     fun set(context: Context, choice: LockTimeout) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, choice.stored).apply()
+        store(context, choice)
         timeout = choice
     }
 
-    private fun moved(next: AppLockRules.LockLife) {
-        life = next
-        locked = next.locked
+    /** The setting, durable before it returns: the key steps order their deletes after it (KeyLock). */
+    private fun store(context: Context, choice: LockTimeout) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, choice.stored).commit()
     }
 
-    fun launch(context: Context) = moved(AppLockRules.launched(life, timeout, available(context)))
+    private fun moved(next: AppLockRules.LockLife) {
+        val closing = next.locked && !life.locked
+        val launchedBefore = life.launchDecided
+        life = next
+        locked = next.locked
+        if (closing) closeKey(listeners = launchedBefore)
+    }
+
+    /** D-269 (decisions 344, 384): the lock closed. The held key is zeroed, then the cloud listeners come down (they
+     *  read the vault); the unlock brings them back from the saved cursors. Before this process's launch decision no
+     *  listener ran, so only the key is zeroed. */
+    private fun closeKey(listeners: Boolean) {
+        holder.zero()
+        if (listeners) listenersDown()
+    }
+
+    /** D-269 (decision 394): the launch decides from the vault file and the bound record, BEFORE the vault opens; called
+     *  in onCreate, once per activity (C1 keeps a re-creation in front as it was). */
+    fun launch(context: Context, vaultPath: String) =
+        launchWith(available(context), VaultKeys.bound(vaultPath), File(vaultPath).exists())
+
+    internal fun launchWith(available: Boolean, keyBound: Boolean, vaultExists: Boolean) =
+        moved(AppLockRules.launched(life, timeout, available, keyBound, vaultExists))
 
     /** `onCreate`. */
     fun created(elapsedMs: Long = SystemClock.elapsedRealtime()) = moved(AppLockRules.created(life, elapsedMs))
 
-    /** `onStop`: [changingConfigurations] is the activity's `isChangingConfigurations`. */
+    /** `onStop`: [changingConfigurations] is the activity's `isChangingConfigurations`. D-269: a real stop starts the
+     *  background close ([AppLockRules.closesAfterMs]); a stop while the UNLOCK prompt is up (the screen lock's own page
+     *  covers SKIPTI) is part of unlocking, never time away: SKIPTI is locked already, so it changes nothing. */
     fun wentToBackground(
         changingConfigurations: Boolean,
         nowMs: Long = System.currentTimeMillis(),
         elapsedMs: Long = SystemClock.elapsedRealtime(),
-    ) = moved(AppLockRules.stopped(life, changingConfigurations, nowMs, elapsedMs))
+    ) {
+        if (prompting && locked) return
+        moved(AppLockRules.stopped(life, changingConfigurations, nowMs, elapsedMs))
+        if (!changingConfigurations) scheduleClose()
+    }
 
-    fun cameToFront(context: Context, nowMs: Long = System.currentTimeMillis()) =
-        moved(AppLockRules.started(life, timeout, available(context), nowMs))
+    private fun scheduleClose() {
+        cancelClose?.invoke()
+        cancelClose = null
+        val ms = AppLockRules.closesAfterMs(timeout, canLockNow()) ?: return
+        cancelClose = schedule(ms) {
+            cancelClose = null
+            if (life.backgroundedAtMs != null && !life.locked) moved(life.copy(locked = true))
+        }
+    }
 
-    /** One system prompt, new every time. */
+    fun cameToFront(context: Context, nowMs: Long = System.currentTimeMillis()) = cameToFrontWith(available(context), nowMs)
+
+    internal fun cameToFrontWith(available: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        cancelClose?.invoke()
+        cancelClose = null
+        moved(AppLockRules.started(life, timeout, available, nowMs))
+    }
+
+    /** D-269: onStart on a phone whose screen lock is gone while the key is still bound and held (removing the screen
+     *  lock invalidates the bound Keystore key for good): the held key is stored as before, so the ledger is not lost
+     *  with it. The lock cannot be used without a screen lock anyway. */
+    fun keepIfScreenLockGone(context: Context) {
+        if (Build.VERSION.SDK_INT < 30 || available(context)) return
+        val path = CloudSync.vaultPathOf(context)
+        if (!VaultKeys.bound(path) || !holder.isHeld) return
+        KeyLock(AndroidLockKeys(context, VaultKeys.platform(path)), holder).keepWithoutScreenLock()
+    }
+
+    /** One system prompt, new every time: it releases the vault key (KeyLock). On success the waiting push token is
+     *  written and the front moment runs. */
     suspend fun unlock(context: Context) {
-        if (!locked || prompting || Build.VERSION.SDK_INT < 30) return
+        if (Build.VERSION.SDK_INT < 30) return
+        val path = CloudSync.vaultPathOf(context)
+        if (unlockWith(AndroidLockKeys(context, VaultKeys.platform(path)))) {
+            // D-269 (decision 385): a token FCM gave while locked is written now.
+            withContext(Dispatchers.IO) {
+                runCatching { PendingToken.flush(PendingToken.Prefs(context)) { Push.tokenChanged(it, LedgerStore(path)) } }
+            }
+            // D-244 (ADR-0043): opening the lock is a front moment (an icon change that arrived waited for it).
+            SettingsSync.frontMoment(context)
+        }
+    }
+
+    /** The unlock's steps over [keys]: the key into the holder, the lock open, the cloud back. Never an erase: a cancel
+     *  or a failure leaves SKIPTI locked and says so. */
+    internal suspend fun unlockWith(keys: LockKeys): Boolean {
+        if (!locked || prompting) return false
         prompting = true
         try {
-            if (systemUnlockPrompt(context)) {
-                moved(life.copy(locked = false))
-                failure = null
-                // D-244 (ADR-0043): opening the lock is a front moment (an icon change that arrived waited for it).
-                SettingsSync.frontMoment(context)
-            } else {
-                failure = AppLockCopy.FAILED
+            return when (val outcome = KeyLock(keys, holder).unlock(lockOn = timeout != LockTimeout.OFF)) {
+                LockOutcome.Opened -> {
+                    moved(life.copy(locked = false))
+                    failure = null
+                    // D-269 (decision 344): the listeners come back and read on from the saved cursors.
+                    if (resumed) listenersUp()
+                    true
+                }
+                LockOutcome.Refused -> {
+                    failure = AppLockCopy.FAILED
+                    false
+                }
+                is LockOutcome.Failed -> {
+                    failure = AppLockCopy.failed(outcome.why)
+                    false
+                }
             }
         } finally {
             prompting = false
         }
     }
-}
 
-/** The platform prompt: biometrics or the screen lock (Android 11+). */
-private suspend fun systemUnlockPrompt(context: Context): Boolean = suspendCancellableCoroutine { cont ->
-    val prompt = BiometricPrompt.Builder(context)
-        .setTitle("Unlock SKIPTI")
-        .setAllowedAuthenticators(
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL,
-        )
-        .build()
-    val cancel = CancellationSignal()
-    cont.invokeOnCancellation { cancel.cancel() }
-    prompt.authenticate(
-        cancel,
-        context.mainExecutor,
-        object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                if (cont.isActive) cont.resume(true)
-            }
+    /** D-269 (decision 386): the App lock page chose [choice] while the lock was off: the key is bound after one
+     *  authentication, and only then is the setting stored. */
+    suspend fun turnOn(context: Context, choice: LockTimeout): LockOutcome {
+        if (Build.VERSION.SDK_INT < 30) return LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
+        val path = CloudSync.vaultPathOf(context)
+        return turnOnWith(AndroidLockKeys(context, VaultKeys.platform(path)), choice) { store(context, choice) }
+    }
 
-            // A face or finger that does not match is not terminal: the
-            // system prompt says so and stays open. Only an error ends it.
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                if (cont.isActive) cont.resume(false)
+    internal suspend fun turnOnWith(keys: LockKeys, choice: LockTimeout, write: () -> Unit): LockOutcome {
+        if (prompting || choice == LockTimeout.OFF) return LockOutcome.Refused
+        prompting = true
+        try {
+            val outcome = KeyLock(keys, holder).turnOn {
+                write()
+                timeout = choice
             }
-        },
-    )
+            // The lock closed while the prompt was up (a stop that ran past the timeout): the key just held goes too.
+            if (locked) holder.zero()
+            return outcome
+        } finally {
+            prompting = false
+        }
+    }
+
+    /** D-269 (decision 386): the App lock page's confirmed Off: one authentication releases the key, it is stored as
+     *  before, and only then is the setting stored and the bound record deleted. */
+    suspend fun turnOff(context: Context): LockOutcome {
+        if (Build.VERSION.SDK_INT < 30) {
+            set(context, LockTimeout.OFF)
+            return LockOutcome.Opened
+        }
+        val path = CloudSync.vaultPathOf(context)
+        return turnOffWith(AndroidLockKeys(context, VaultKeys.platform(path))) { store(context, LockTimeout.OFF) }
+    }
+
+    internal suspend fun turnOffWith(keys: LockKeys, write: () -> Unit): LockOutcome {
+        if (prompting) return LockOutcome.Refused
+        prompting = true
+        try {
+            val outcome = KeyLock(keys, holder).turnOff {
+                write()
+                timeout = LockTimeout.OFF
+            }
+            // The person just authenticated and the lock is off now: a close during the prompt does not stand.
+            if (outcome == LockOutcome.Opened && locked) moved(life.copy(locked = false))
+            return outcome
+        } finally {
+            prompting = false
+        }
+    }
+
+    /** The JVM tests' fresh start. */
+    internal fun resetForTest(timeout: LockTimeout = LockTimeout.STANDARD) {
+        cancelClose?.invoke()
+        cancelClose = null
+        life = AppLockRules.LockLife()
+        locked = false
+        failure = null
+        prompting = false
+        resumed = false
+        this.timeout = timeout
+    }
 }
 
 /** Instead of everything while locked. */
@@ -317,6 +512,10 @@ fun AppLockPage(dark: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
     val available = remember { AppLock.available(context) }
     var confirmingOff by remember { mutableStateOf(false) }
+    // D-269 (decision 386): turning the lock on or off asks for one authentication; the page stays while it is asked and
+    // says so when it did not finish (a cancel says nothing).
+    val scope = rememberCoroutineScope()
+    var pageFailure by remember { mutableStateOf<String?>(null) }
     if (!available) {
         PushedWindow(AppLockCopy.SECTION, dark, onClose) { CardCaption(AppLockCopy.UNAVAILABLE, dark) }
         return
@@ -330,12 +529,17 @@ fun AppLockPage(dark: Boolean, onClose: () -> Unit) {
             when {
                 AppLockRules.asksToTurnOff(choice, AppLock.timeout) -> confirmingOff = true
                 choice == LockTimeout.OFF -> onClose()
+                AppLock.timeout == LockTimeout.OFF -> scope.launch {
+                    val outcome = AppLock.turnOn(context, choice)
+                    pageFailure = AppLockCopy.pageFailed(outcome, turningOn = true)
+                    if (outcome == LockOutcome.Opened) onClose()
+                }
                 else -> AppLock.set(context, choice)
             }
         },
         onClose = onClose,
-        caption = if (AppLock.timeout == LockTimeout.OFF) AppLockCopy.OFF_DETAIL else AppLockCopy.ON,
-        stays = { it == LockTimeout.OFF },
+        caption = pageFailure ?: if (AppLock.timeout == LockTimeout.OFF) AppLockCopy.OFF_DETAIL else AppLockCopy.ON,
+        stays = { it == LockTimeout.OFF || AppLock.timeout == LockTimeout.OFF },
     )
     // D-224 (Design 3): turning the lock off asks first; the question warns as it opens.
     HapticWarning(confirmingOff)
@@ -346,9 +550,12 @@ fun AppLockPage(dark: Boolean, onClose: () -> Unit) {
             text = { Text(AppLockCopy.CONFIRM_BODY) },
             confirmButton = {
                 TextButton(onClick = {
-                    AppLock.set(context, LockTimeout.OFF)
                     confirmingOff = false
-                    onClose()
+                    scope.launch {
+                        val outcome = AppLock.turnOff(context)
+                        pageFailure = AppLockCopy.pageFailed(outcome, turningOn = false)
+                        if (outcome == LockOutcome.Opened) onClose()
+                    }
                 }) { Text(AppLockCopy.CONFIRM_OFF, color = Tok.owed(dark)) }
             },
             dismissButton = {

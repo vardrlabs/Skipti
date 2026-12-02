@@ -62,6 +62,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 import uniffi.skipti_core.skiptiCoreVersion
 import java.io.File
 
@@ -165,6 +167,10 @@ class MainActivity : ComponentActivity() {
         Appearance.load(applicationContext)
         // D-163: the app lock's setting, before the first frame too.
         AppLock.load(applicationContext)
+        // D-269 (decisions 384, 394): the lock decides here, BEFORE anything opens the vault (a bound key needs the
+        // person first) and before onResume could start the cloud: from the vault file and the bound record, never the
+        // vault itself. Once per activity; C1 keeps a re-creation in front as it was. Proof launches skip the lock.
+        if (proofArg() == null) AppLock.launch(applicationContext, CloudSync.vaultPathOf(applicationContext))
         // D-164: screen privacy (off by default), applied before the first
         // frame so a screenshot never catches one.
         ScreenPrivacy.load(applicationContext)
@@ -258,7 +264,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (proofArg() == null) {
+        AppLock.resumed = true
+        // D-269 (decision 344): never while locked (the listeners read the vault, whose key is not held); the unlock
+        // starts them.
+        if (proofArg() == null && !AppLock.locked) {
             // D-192: coming to the front reaches the cloud sync (Firestore
             // listeners from the plan's unit 4; nothing yet).
             CloudSync.appIsActive(true)
@@ -266,6 +275,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        AppLock.resumed = false
         CloudSync.appIsActive(false)
         // D-247 fix wave (review M1): a settle held for Undo lands as SKIPTI stops being the one in front (Recents, a
         // split screen), the twin of iOS's inactive phase: a task removed from Recents may get no onStop. Not for a
@@ -283,6 +293,9 @@ class MainActivity : ComponentActivity() {
         // D-244: a return after a real stop (a re-creation sets no time away), read before the lock's decision clears it.
         val returned = AppLock.away
         AppLock.cameToFront(this)
+        // D-269: the screen lock removed while the key was held: the key is kept as before, never lost with the
+        // Keystore key the platform invalidated.
+        AppLock.keepIfScreenLockGone(this)
         if (Build.VERSION.SDK_INT >= 33) {
             setRecentsScreenshotEnabled(!(AppLock.available(this) && AppLock.timeout != LockTimeout.OFF))
         }
@@ -407,7 +420,10 @@ fun AppRoot(
 
     suspend fun readVault(): VaultRecovery.Launch =
         withContext(Dispatchers.IO) {
-            VaultRecovery.launch(LAUNCHED_KEY, firstLaunch = { WelcomeGate.mark(it) }) { LedgerStore(vaultPath) }
+            VaultRecovery.launch(LAUNCHED_KEY, firstLaunch = { WelcomeGate.mark(it) }) { LedgerStore(vaultPath) }.also {
+                // D-269 (decisions 386, 394): the vault opened, so the launch flags' mirrors are rewritten from it.
+                if (it is VaultRecovery.Launch.Opened) LaunchMirror.seed(vaultPath) { key -> LedgerStore(vaultPath).rawKvGet(key) }
+            }
         }
 
     // D-245: whether the welcome shows: a new install, or the flag still set (a welcome killed midway); a forced one.
@@ -417,9 +433,9 @@ fun AppRoot(
     // The vault opened, at launch or from Try again: the app goes on as a normal launch.
     fun goOn(opened: VaultRecovery.Launch.Opened, welcomeShows: Boolean) {
         vaultScreen = null
-        // D-163: locked BEFORE the ledger first renders, so it never flashes.
-        // A first launch has nothing to lock, and a lock prompt is no welcome.
-        if (opened.launchedBefore) AppLock.launch(context)
+        // D-163: locked BEFORE the ledger first renders, so it never flashes. D-269: the lock decided in onCreate, before
+        // the vault opened, and this runs only once it is open (the launch below waits for the unlock). A first launch
+        // has no vault file, so nothing to lock, and a lock prompt is no welcome.
         // D-244 (ADR-0043): signed in, the account's settings the vault holds are applied, then (once per process) an
         // icon change still pending, at the front only, after the lock's decision above.
         SettingsSync.launched(context)
@@ -435,6 +451,8 @@ fun AppRoot(
     // erase, and after the recovery screen's confirmed erase.
     LaunchedEffect(vaultPath, erased, vaultRetry) {
         kitLoaded = null
+        // D-269 (decision 384): a locked launch opens nothing until the unlock has put the key in the holder.
+        snapshotFlow { AppLock.locked }.first { !it }
         when (val launch = readVault()) {
             is VaultRecovery.Launch.Unavailable -> vaultScreen = VaultRecovery.Screen(launch.reason)
             is VaultRecovery.Launch.Opened -> goOn(launch, readWelcome(launch))
@@ -491,7 +509,12 @@ fun AppRoot(
     }
 
     when (kitLoaded) {
-        null -> Loading()
+        // D-269: a locked launch shows the lock before the vault opens (it waits for the unlock above).
+        null -> if (AppLock.locked) {
+            AppLockScreen()
+        } else {
+            Loading()
+        }
         else -> if (AppLock.locked) {
             // D-163: instead of everything while locked (SPEC §3.7).
             AppLockScreen()

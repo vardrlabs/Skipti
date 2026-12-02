@@ -598,8 +598,16 @@ class SkiptiMessagingService : FirebaseMessagingService() {
         return LedgerStore(CloudSync.vaultPathOf(applicationContext))
     }
 
+    // D-269 (decision 385): with the vault key bound and not held (the lock is closed, or this cold process never
+    // unlocked), nothing here opens the vault: the token waits outside it and is written at the unlock, and an approved
+    // push is read by the unlock's front instead.
+    private fun waits(): Boolean {
+        VaultGate.appContextRef = applicationContext
+        return VaultKeys.needsUser(CloudSync.vaultPathOf(applicationContext))
+    }
+
     override fun onNewToken(token: String) {
-        Push.tokenChanged(token, store())
+        LockedPaths.newToken(token, waits(), PendingToken.Prefs(applicationContext)) { Push.tokenChanged(it, store()) }
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
@@ -610,7 +618,7 @@ class SkiptiMessagingService : FirebaseMessagingService() {
             device = PushRoute.isDevice { message.data[it] }, group = PushRoute.groupId { message.data[it] },
         )
         // D-264: approval arrived while SKIPTI is in front: read it now (the tap, or the next front event, reads it too).
-        if (PushRoute.isApproved { message.data[it] }) Approval.approvedPushArrived(store())
+        if (PushRoute.isApproved { message.data[it] }) LockedPaths.approvedPush(waits()) { Approval.approvedPushArrived(store()) }
     }
 }
 

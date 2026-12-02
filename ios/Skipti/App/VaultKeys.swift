@@ -96,8 +96,12 @@ final class KeyHolder: @unchecked Sendable {
         }
     }
 
-    /// For the tests only: a fresh copy of the raw buffer as it stands, held or not (proves `zero` overwrote it).
+    #if DEBUG
+    /// For the tests only: a fresh copy of the raw buffer as it stands, held or not (proves `zero` overwrote it). D-269
+    /// Task 2 (Task 1's review): Debug builds only, because the copy has no zeroing deallocator; a Release build has no
+    /// way to copy the key out of the holder.
     func storageSnapshot() -> [UInt8] { lock.withLock { bytes.map { $0 } } }
+    #endif
 }
 
 /// D-269 (decision 384): a keystore that answers from a `KeyHolder`, for the key-bound lock's opens (Tasks 2 and 3).

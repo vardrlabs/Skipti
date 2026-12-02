@@ -861,9 +861,11 @@ class SettingsSyncTest {
         // D-245: goOn also takes whether the welcome shows.
         val goOn = root.substringAfter("fun goOn(opened: VaultRecovery.Launch.Opened, welcomeShows: Boolean) {").substringBefore("\n    }\n")
         assertTrue("goOn found", "kitLoaded = true" in goOn)
-        val lock = goOn.indexOf("if (opened.launchedBefore) AppLock.launch(context)")
-        val launched = goOn.indexOf("SettingsSync.launched(context)")
-        assertTrue("after the lock's decision: $lock $launched", lock in 0 until launched)
+        // D-269: the lock decides in onCreate and goOn runs only after the launch waited for the unlock.
+        val effect = root.substringAfter("LaunchedEffect(vaultPath, erased, vaultRetry) {").substringBefore("\n    }\n")
+        val lock = effect.indexOf("snapshotFlow { AppLock.locked }.first { !it }")
+        val launched = effect.indexOf("goOn(launch, readWelcome(launch))")
+        assertTrue("after the lock's decision: $lock $launched", lock in 0 until launched && "SettingsSync.launched(context)" in goOn)
         val start = root.substringAfter("override fun onStart() {").substringBefore("\n    }\n")
         val proof = start.indexOf("if (proofArg() != null) return")
         val away = start.indexOf("val returned = AppLock.away")
@@ -871,7 +873,10 @@ class SettingsSyncTest {
         val front = start.indexOf("if (returned) SettingsSync.frontMoment(this)")
         assertTrue("never a proof; the return read before the lock decides, the moment after: $proof $away $came $front", proof in 0 until away && away < came && came < front)
         val unlock = files.getValue("AppLock.kt").substringAfter("suspend fun unlock(context: Context) {").substringBefore("\n    }\n")
-        assertTrue("the unlock is a front moment", unlock.indexOf("moved(life.copy(locked = false))") in 0 until unlock.indexOf("SettingsSync.frontMoment(context)"))
+        // D-269: the unlock's key steps live in unlockWith, which opens the lock; the front moment follows its success.
+        val unlockWith = files.getValue("AppLock.kt").substringAfter("internal suspend fun unlockWith(keys: LockKeys): Boolean {").substringBefore("\n    }\n")
+        assertTrue("the unlock opens the lock", "moved(life.copy(locked = false))" in unlockWith)
+        assertTrue("the unlock is a front moment", unlock.indexOf("if (unlockWith(") in 0 until unlock.indexOf("SettingsSync.frontMoment(context)"))
         assertTrue("away is the lock's own time away", "val away: Boolean get() = life.backgroundedAtMs != null" in files.getValue("AppLock.kt"))
         val hub = files.getValue("AccountHubScreen.kt")
         assertTrue("onDispose { if (activity?.isChangingConfigurations != true) SettingsSync.pageClosed(context) }" in hub)

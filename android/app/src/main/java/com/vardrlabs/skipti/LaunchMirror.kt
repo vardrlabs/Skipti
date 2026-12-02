@@ -7,8 +7,9 @@ import java.io.File
  * D-269 (decision 385): the launch flags read from the vault before the lock decides (whether this phone launched
  * before and whether the welcome is pending: `readVault` / `readWelcome` in AppRoot.kt, then `goOn`'s
  * `AppLock.launch`), plus decision 385's "whether an account exists" and the owed push token delete iOS's launch also
- * reads, mirrored as booleans outside the vault, so a key-bound lock can decide without opening it (Task 2 switches the
- * launch to the mirror; today the launch still reads the vault).
+ * reads, mirrored as booleans outside the vault, so a key-bound lock can decide without opening it. D-269 Task 2: on
+ * Android the launch decides from the vault file and the bound record (AppLockRules.launchedBefore says why the
+ * launched mirror can only confirm the file under decision 394); [seed] rewrites every mirror after each launch's open.
  *
  * The vault stays the truth: the mirror is written only after a vault write of one of these keys succeeded
  * ([LedgerStore.rawKvSet], the only writer of these keys), and forgotten when the vault is erased ([LedgerErase.erase]).
@@ -90,6 +91,22 @@ class LaunchMirror(val store: Store, vaultPath: String) {
         fun follow(path: String, key: String, value: ByteArray) {
             val flag = LaunchFlag.of(key) ?: return
             mirrorFor(path)?.set(flag, flag.mirrored(value))
+        }
+
+        /** D-269 Task 2 (decisions 386, 394): the vault opened at a launch, so every flag's mirror is rewritten from it:
+         *  an install from before the mirrors gets them at its first launch after the update, and a mirror a crash left
+         *  one write behind is repaired. A vault value that is absent removes the mirror; a read that fails leaves that
+         *  flag's mirror as it was. */
+        fun seed(path: String, read: (String) -> ByteArray?) {
+            val mirror = mirrorFor(path) ?: return
+            for (flag in LaunchFlag.entries) {
+                val value = try {
+                    read(flag.vaultKey)
+                } catch (_: Exception) {
+                    continue
+                }
+                mirror.set(flag, value?.let { flag.mirrored(it) })
+            }
         }
 
         /** The vault at [vaultPath] was erased: every flag of it is forgotten (absent, as on a new install). */

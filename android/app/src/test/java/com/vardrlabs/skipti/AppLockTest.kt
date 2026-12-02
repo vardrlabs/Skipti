@@ -155,7 +155,9 @@ class AppLockTest {
         assertTrue("onCreate tells the lock", made >= 0)
         assertTrue("before anything opens the vault", made < create.indexOf("VaultGate.appContextRef") && made < create.indexOf("setContent {"))
         assertEquals("one call", 1, root.split("AppLock.created()").size - 1)
-        assertEquals("the launch is the vault's", 1, root.split("AppLock.launch(context)").size - 1)
+        // D-269 (decision 394): the launch decides in onCreate, after this activity's mark and before the vault opens.
+        assertEquals("one launch", 1, root.split("AppLock.launch(").size - 1)
+        assertTrue("after the mark", made < create.indexOf("AppLock.launch(applicationContext, CloudSync.vaultPathOf(applicationContext))"))
     }
 
     @Test
@@ -249,12 +251,18 @@ class AppLockTest {
             "ChoicePage(", "LockTimeout.entries.map { ChoiceOption(it, it.label) }",
             "AppLockRules.asksToTurnOff(choice, AppLock.timeout) -> confirmingOff = true",
             "choice == LockTimeout.OFF -> onClose()", "else -> AppLock.set(context, choice)",
-            "stays = { it == LockTimeout.OFF }", "HapticWarning(confirmingOff)", "title = { Text(AppLockCopy.CONFIRM_TITLE) }",
+            "HapticWarning(confirmingOff)", "title = { Text(AppLockCopy.CONFIRM_TITLE) }",
             "AppLockCopy.UNAVAILABLE",
+            // D-269 (decision 386): turning it on from Off binds the key after one authentication; the page stays while
+            // it is asked.
+            "AppLock.timeout == LockTimeout.OFF -> scope.launch {", "val outcome = AppLock.turnOn(context, choice)",
+            "stays = { it == LockTimeout.OFF || AppLock.timeout == LockTimeout.OFF }",
         )) assertTrue("AppLockPage: $s", s in page)
-        val off = "AppLock.set(context, LockTimeout.OFF)"
-        assertEquals("Off is written in one place", 1, s225("AppLock.kt").split(off).size - 1)
+        // D-269: Off is written by turnOff alone (after its one authentication), which only the alert's Turn off calls.
+        val off = "AppLock.turnOff(context)"
+        assertEquals("Off is turned in one place", 1, s225("AppLock.kt").split(off).size - 1)
         assertTrue("only inside the alert's Turn off", page.indexOf("confirmButton = {") in 0 until page.indexOf(off))
+        assertEquals("the setting's Off is stored by turnOff's own steps", 1, s225("AppLock.kt").split("store(context, LockTimeout.OFF)").size - 1)
         assertFalse("no chips", "FilterChip" in s225("AppLock.kt"))
         assertFalse("AppLockSettings is gone", "fun AppLockSettings(" in s225("AppLock.kt"))
         // D-225 fix wave (M6): Off asks only when the lock is on; Off while off just goes back.

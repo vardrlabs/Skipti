@@ -123,7 +123,9 @@ class AccountOwnerTest {
         val root = File("src/main/java/com/vardrlabs/skipti/AppRoot.kt").readText()
         // D-245: goOn also takes whether the welcome shows (read from the vault by the same two paths).
         val goOn = root.substringAfter("fun goOn(opened: VaultRecovery.Launch.Opened, welcomeShows: Boolean) {").substringBefore("\n    }\n")
-        assertTrue("the lock for a ledger opened before", "if (opened.launchedBefore) AppLock.launch(context)" in goOn)
+        // D-269: the lock for a ledger opened before is decided in onCreate, before the vault opens; goOn runs after it.
+        assertTrue("the lock for a ledger opened before", "AppLock.launch(applicationContext, CloudSync.vaultPathOf(applicationContext))" in root)
+        assertFalse("never again in goOn", "AppLock.launch(" in goOn)
         assertTrue("the screen goes", "vaultScreen = null" in goOn)
         assertEquals("the launch and the retry both go on through it", 2, Regex("""goOn\(""").findAll(root).count() - 1)
         val retry = root.substringAfter("onRetry = {").substringBefore("onErase = {")
