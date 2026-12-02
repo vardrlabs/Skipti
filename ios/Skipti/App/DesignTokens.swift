@@ -141,9 +141,40 @@ struct PrimaryButtonStyle: ButtonStyle {
     var compact = false
     /// D-221 (S3, SPEC 11.7): the compact button's touch height; its drawing keeps to the label (about 40).
     static let minTouch: CGFloat = 44
+    /// D-267: a second, smaller line under the label (the add flow's "You paid, split equally"), `ActionWords`.
+    var sub: String? = nil
 
     func makeBody(configuration: Configuration) -> some View {
-        PrimaryButtonBody(configuration: configuration, tint: tint, compact: compact)
+        PrimaryButtonBody(configuration: configuration, tint: tint, compact: compact, sub: sub)
+    }
+}
+
+/// D-267: a button's words: the label, and under it an optional second line at `AddFlowLook.subSize` in the body face,
+/// the label's colour at `subAlpha` (the prototype's 12 at .75), never upper case or tracked (Vardr Labs' label is). A
+/// button with a second line is padded `subPadH` a side and `subPadV` above and below (the default leaves page 2's two
+/// buttons too little room; the width tables measure them at this padding). Android's twin is `ActionWords`.
+struct ActionWords<Label: View>: View {
+    let label: Label
+    let sub: String?
+
+    static var subAlpha: Double { 0.75 }
+    static var subPadH: CGFloat { 12 }
+    static var subPadV: CGFloat { 8 }
+
+    var body: some View {
+        if let sub {
+            VStack(spacing: 0) {
+                label.lineLimit(1)
+                Text(verbatim: sub)
+                    .font(TypeRole.body(AddFlowLook.subSize))
+                    .textCase(nil)
+                    .tracking(0)
+                    .lineLimit(1)
+                    .opacity(Self.subAlpha)
+            }
+        } else {
+            label
+        }
     }
 }
 
@@ -156,7 +187,12 @@ private struct PrimaryButtonBody: View {
     let configuration: ButtonStyle.Configuration
     let tint: Color
     let compact: Bool
+    var sub: String? = nil
     @Environment(\.isEnabled) private var isEnabled
+
+    /// D-267: the padding with a second line (`ActionWords`), else the button's own.
+    private var padV: CGFloat { sub != nil ? ActionWords<EmptyView>.subPadV : (compact ? 10 : 15) }
+    private var padH: CGFloat { sub != nil ? ActionWords<EmptyView>.subPadH : (compact ? 16 : 18) }
 
     /// D-221: the compact button keeps to its label; the full one fills the width.
     private var maxWidth: CGFloat? { compact ? nil : .infinity }
@@ -166,13 +202,13 @@ private struct PrimaryButtonBody: View {
         if ButtonLook.of(AppearanceState.shared.theme) == .outlined {
             // D-213 (the founder, 2026-10-15): Vardr Labs' main button is outlined: a 1 pt border and the words
             // in the tint, IBM Plex Mono uppercase at .08 em, square (art.py measures words and border).
-            configuration.label
+            ActionWords(label: configuration.label, sub: sub)
                 .font(TypeRole.label(labelSize))
                 .textCase(ButtonLook.labelCase(AppearanceState.shared.theme, keepsCase: false))
                 .tracking(ButtonLook.tracking(labelSize))
                 .frame(maxWidth: maxWidth)
-                .padding(.vertical, compact ? 10 : 15)
-                .padding(.horizontal, compact ? 16 : 18)
+                .padding(.vertical, padV)
+                .padding(.horizontal, padH)
                 .contentShape(Rectangle())
                 .foregroundStyle(tint)
                 .background(tint.opacity(configuration.isPressed ? 0.12 : 0))
@@ -186,11 +222,11 @@ private struct PrimaryButtonBody: View {
         } else {
             // D-174 (ADR-0038): taller, rounder and a weight heavier; the label
             // is on-accent, measured against the fill in every mode.
-            configuration.label
+            ActionWords(label: configuration.label, sub: sub)
                 .font(TypeRole.label(labelSize))
                 .frame(maxWidth: maxWidth)
-                .padding(.vertical, compact ? 10 : 15)
-                .padding(.horizontal, compact ? 16 : 18)
+                .padding(.vertical, padV)
+                .padding(.horizontal, padH)
                 .background(tint.opacity(configuration.isPressed ? 0.8 : 1))
                 .foregroundStyle(Tokens.onAccent)
                 .clipShape(ThemeArt.controlShape(AppearanceState.shared.theme))
@@ -222,9 +258,11 @@ struct SecondaryButtonStyle: ButtonStyle {
     var destructive = false
     /// D-213: an identifier (an @username suggestion) keeps its case in Vardr Labs; the face and tracking stay.
     var keepsCase = false
+    /// D-267: a second line under the label (`ActionWords`).
+    var sub: String? = nil
 
     func makeBody(configuration: Configuration) -> some View {
-        SecondaryButtonBody(configuration: configuration, destructive: destructive, keepsCase: keepsCase)
+        SecondaryButtonBody(configuration: configuration, destructive: destructive, keepsCase: keepsCase, sub: sub)
     }
 }
 
@@ -232,18 +270,22 @@ private struct SecondaryButtonBody: View {
     let configuration: ButtonStyle.Configuration
     var destructive = false
     var keepsCase = false
+    var sub: String? = nil
     @Environment(\.isEnabled) private var isEnabled
+
+    private var padV: CGFloat { sub != nil ? ActionWords<EmptyView>.subPadV : 15 }
+    private var padH: CGFloat { sub != nil ? ActionWords<EmptyView>.subPadH : 18 }
 
     var body: some View {
         if ButtonLook.of(AppearanceState.shared.theme) == .outlined {
             // D-213: Vardr Labs' second action is plain text in the accent (or the owe colour).
-            configuration.label
+            ActionWords(label: configuration.label, sub: sub)
                 .font(TypeRole.label(17))
                 .textCase(ButtonLook.labelCase(AppearanceState.shared.theme, keepsCase: keepsCase))
                 .tracking(ButtonLook.tracking(17))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-                .padding(.horizontal, 18)
+                .padding(.vertical, padV)
+                .padding(.horizontal, padH)
                 .contentShape(Rectangle())
                 .foregroundStyle(destructive ? Tokens.owed : Tokens.accent)
                 .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : ButtonLook.disabledAlpha)
@@ -251,11 +293,11 @@ private struct SecondaryButtonBody: View {
         } else {
             // D-174 (ADR-0038): tonal, not a hairline outline: the accent's
             // soft fill reads as a button without competing with the primary.
-            configuration.label
+            ActionWords(label: configuration.label, sub: sub)
                 .font(TypeRole.label(17))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-                .padding(.horizontal, 18)
+                .padding(.vertical, padV)
+                .padding(.horizontal, padH)
                 .foregroundStyle(destructive ? Tokens.owed : Tokens.accent)
                 .background(
                     (destructive ? Tokens.owedSoft : Tokens.accentSoft).opacity(configuration.isPressed ? 0.7 : 1),

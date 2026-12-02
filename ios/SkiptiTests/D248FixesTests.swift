@@ -142,8 +142,9 @@ final class D248FixesTests: XCTestCase {
         XCTAssertTrue(sample.contains("ffiMoneyParseMinor(digits: wholeAmount"), "the fixed \"48\", not a typed field")
         let add = try appSource("AddExpenseScreen.swift")
         XCTAssertTrue(add.contains("let total = try AmountEntry.parse(amountText, currency: currency)"), "Save")
-        XCTAssertEqual(add.components(separatedBy: "AmountEntry.minor(amountText, currency: currency)").count, 3,
-                       "the summary and the split's live line")
+        // D-267 (amended on purpose): one live read (`amountMinor`), shared by Next, the card, the split and its result line.
+        XCTAssertEqual(add.components(separatedBy: "AmountEntry.minor(amountText, currency: currency)").count, 2,
+                       "the one live read")
         XCTAssertTrue(try appSource("SettleAll.swift").contains("guard let minor = AmountEntry.minor(text, currency: currency, locale: locale)"))
         XCTAssertTrue(try appSource("RemovalFlow.swift").contains("guard let minor = AmountEntry.minor(typed[id] ?? \"\", currency: currency)"))
     }
@@ -456,7 +457,9 @@ final class D248FixesTests: XCTestCase {
     /// out, as the person's own data the ellipsis is for: a group's, a person's or an expense's name ("Remove {name}").
     private var sheetTitles: [(title: String, pill: String?)] {
         [
-            ("Your name", "Cancel"), ("New group", "Cancel"), ("Add expense", "Cancel"), ("Edit expense", "Cancel"),
+            // D-267 (amended on purpose): the add flow's titles (an edit keeps Cancel on every page).
+            ("Your name", "Cancel"), ("New group", "Cancel"), ("New expense", "Cancel"), ("Edit expense", "Cancel"),
+            ("Details", "Cancel"), ("Split", "Cancel"),
             (UsernameCopy.title, UsernameCopy.cancel), (UsernameCopy.change, UsernameCopy.cancel), (AddPersonCopy.title, "Done"),
             ("Expense", "Cancel"), ("Expense", "Close"), (InviteCopy.joinTitle, "Cancel"), (PeopleCopy.invitations, "Close"),
             (PhonesCopy.title, "Close"), (GroupPictures.title, GroupPictures.cancel), (SettleAllCopy.howMuchPaid, nil),

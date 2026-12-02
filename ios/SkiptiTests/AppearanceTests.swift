@@ -1612,8 +1612,10 @@ final class AppearanceTests: XCTestCase {
         XCTAssertTrue(field.contains(".accessibilityLabel(Text(verbatim: spoken ?? placeholder))"), field)
         XCTAssertTrue(field.contains(".multilineTextAlignment(fieldAlignment)"), field)
         let add = try appFile("AddExpenseScreen.swift")
+        // D-267 (amended on purpose): the kinds' entries are Who's in's fields (the person's name on the row before them),
+        // each spoken with the name.
         for kind in ["Amount", "Percent", "Shares", "Adjustment"] {
-            XCTAssertEqual(occurrences(add, "FieldRow(\"\(kind) for \\(m.name)\", label: m.name, text:"), 1, kind)
+            XCTAssertEqual(occurrences(add, "spoken: \"\(kind) for \\(spoken)\""), 1, kind)
         }
     }
 

@@ -159,38 +159,40 @@ final class CategoryWiringTests: XCTestCase {
                      "listRowSeparator", "CurrencyCopy.allCurrencies", "TextField(\"Amount for", "TextField(AddSheetCopy.whatFor"] {
             XCTAssertEqual(t6Count(screen, gone), 0, "AddExpenseScreen.swift still has \(gone)")
         }
-        // The four choice pages, each opened from its value row; D-249: the Ledger row opens decision 193's rich page.
-        for title in ["CategoryCopy.category", "CategoryCopy.subcategory", "AddSheetCopy.splitType", "AddSheetCopy.paidBy"] {
+        // D-267 (amended on purpose, decisions 359 and 387): the form is three pages. Its pushed pages are All categories'
+        // two steps, More's kinds, Pick a day and the currency list; Paid by is page 3's chips and the split kind its
+        // control (Equal, Exact, Shares, More); the Ledger opens in place on page 2 (decision 193's rows, New group).
+        for title in ["CategoryCopy.category", "CategoryCopy.subcategory", "AddFlowCopy.more"] {
             XCTAssertEqual(t6Count(flat, "ChoicePage(title: \(title),"), 1, "a choice page for \(title)")
-            XCTAssertEqual(t6Count(flat, "ListRow(title: \(title), trailing: .value("), 1, "the value row for \(title)")
         }
-        XCTAssertEqual(t6Count(flat, "ListRow(title: AddSheetCopy.ledger, trailing: .value("), 2, "the Ledger row, chooser and plain")
-        XCTAssertEqual(t6Count(flat, "LedgerChoicePage(options: LedgerOptions.build("), 1, "the Ledger page")
-        XCTAssertEqual(t6Count(screen, "NavigationLink {"), 5, "every chooser row pushes its page")
-        XCTAssertTrue(screen.contains("switch AddExpenseRows.ledgerRow(editing: editing != nil, writableCount: groups.count) {"))
-        // The fields, each a FieldRow with today's placeholder, the share fields in the one share face.
-        for field in ["FieldRow(AddSheetCopy.whatFor, text: $note)", "FieldRow(\"Amount for \\(m.name)\"",
-                      "FieldRow(\"Percent for \\(m.name)\"", "FieldRow(\"Shares for \\(m.name)\"",
-                      "FieldRow(\"Adjustment for \\(m.name)\"", "FieldRow(\"Line amount\"", "FieldRow(\"Tax\"",
-                      "FieldRow(\"Tip\""] {
+        XCTAssertEqual(t6Count(screen, ".navigationDestination(isPresented: $"), 5, "every pushed page")
+        XCTAssertEqual(t6Count(screen, "NavigationLink {"), 0, "no value row pushes a page any more")
+        XCTAssertTrue(screen.contains("let options = LedgerOptions.build(groups: groups, created: ledgerCreated)"))
+        XCTAssertTrue(screen.contains("let changeable = AddExpenseRows.ledgerRow(editing: editingMode, writableCount: groups.count) == .chooser"))
+        // D-267 (amended on purpose): the note is page 1's own field and each kind's entry is Who's in's `ShareField`
+        // (AddFlowTests pins both); Itemised's line amount, tax and tip stay FieldRows in the one share face.
+        for field in ["FieldRow(\"Line amount\"", "FieldRow(\"Tax\"", "FieldRow(\"Tip\""] {
             XCTAssertEqual(t6Count(screen, field), 1, field)
         }
-        XCTAssertEqual(t6Count(screen, "font: shareFont)"), 7, "every share field in the share face")
+        XCTAssertEqual(t6Count(screen, "font: shareFont)"), 3, "every share field row in the share face")
         XCTAssertEqual(t6Count(screen, "TypeRole.numeric(TypeScale.shareInput)"), 1, "one share face")
-        // People in or out, and an item line's people, as drawn switch rows.
-        XCTAssertTrue(screen.contains("ListRow(title: member.name, trailing: .toggle(Binding("))
-        XCTAssertTrue(screen.contains("ListRow(title: \"Line for \\(m.name)\", trailing: .toggle(lineMemberBinding(line.id, member: m.id)))"))
+        // People in or out: Who's in's rows, each one switch to VoiceOver; an item line's people as drawn switch rows.
+        XCTAssertTrue(screen.contains(".onTapGesture { toggle(member.id) }"))
+        XCTAssertTrue(screen.contains(".accessibilityAddTraits(.isToggle)"))
+        XCTAssertTrue(screen.contains("ListRow(title: \"Line for \\(spokenName(m.id))\", trailing: .toggle(lineMemberBinding(line.id, member: m.id)))"))
         XCTAssertTrue(screen.contains("Button(\"Add line\") { itemLines.append(ItemLineDraft()) }\n            .buttonStyle(SecondaryButtonStyle())"))
         // The pill opens the currency list page itself.
         XCTAssertTrue(screen.contains("Button { listingCurrencies = true } label: {"))
         XCTAssertTrue(screen.contains(".navigationDestination(isPresented: $listingCurrencies) {\n            CurrencyListScreen(selection: $currency)"))
-        // The page: list cards on the ground, the keyboard put away by a scroll, the action bar as before.
-        for kept in ["ScrollView {", ".auroraBackground()", ".scrollDismissesKeyboard(.interactively)", ".formActionBar {",
-                     "Button(editing == nil ? \"Add expense\" : \"Save changes\") { save() }",
-                     ".disabled(amountText.isEmpty || saved || (named == nil && !justMe))", "header(AddSheetCopy.split)"] {
-            XCTAssertEqual(t6Count(screen, kept), 1, kept)
+        // The pages: list cards on the ground, the keyboard put away by a scroll, the main actions in the bar under the
+        // form. D-267 (amended on purpose): three scrolling pages (the flow's `FlowPage`, the finish, Pick a day), each on the
+        // ground; the bar holds Next, Split beside Add expense, or Add expense (AddFlowTests pins each and its hold).
+        for (kept, n) in [("ScrollView {", 3), (".auroraBackground()", 3), (".scrollDismissesKeyboard(.interactively)", 1), (".formActionBar {", 1),
+                          ("Button { next() } label: { Text(verbatim: AddFlowCopy.next) }", 1),
+                          ("Text(verbatim: AddFlow.addLabel(editing: editingMode)) }", 3)] {
+            XCTAssertEqual(t6Count(screen, kept), n, kept)
         }
-        XCTAssertEqual(t6Count(screen, "ListCard {"), 4, "what and where, the split, an item line, tax and tip")
+        XCTAssertEqual(t6Count(screen, "ListCard {"), 7, "an edit's day, the ledger (closed, open), Paid by, Who's in, an item line, tax and tip")
     }
 
     /// D-225 (A6, A8, the founder 2026-10-17): the four hints under the split card, one table on both phones: each kind's

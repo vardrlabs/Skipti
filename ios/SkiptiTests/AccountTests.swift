@@ -1827,7 +1827,8 @@ final class D235ShellTests: XCTestCase {
                        "the emoji is not split")
         XCTAssertLessThanOrEqual(NoteLimit.capped(String(repeating: family, count: 300)).unicodeScalars.count, 1_000)
         let screen = try s2Source("AddExpenseScreen.swift")
-        s2InOrder(screen, ["FieldRow(AddSheetCopy.whatFor, text: $note)", ".onChange(of: note) { _, typed in",
+        // D-267 (amended on purpose): the note is page 1's own field (the prototype's panel), capped the same way.
+        s2InOrder(screen, ["TextField(text: $note, prompt: Text(verbatim: AddFlowCopy.notePlaceholder)", ".onChange(of: note) { _, typed in",
                            "let capped = NoteLimit.capped(typed)", "if capped != typed { note = capped }"])
         XCTAssertEqual(s2Count(screen, "NoteLimit.capped(typed)"), 1)
     }

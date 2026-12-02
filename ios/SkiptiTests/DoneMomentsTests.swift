@@ -511,9 +511,9 @@ final class DoneMomentsTests: XCTestCase {
     /// string literal; no screen builds a moment of its own.
     func testEverySmallMomentIsPosted() throws {
         let table: [String: (Int, [String])] = [
-            // D-249: a Just me save posts the same moment (edited or not).
-            "AddExpenseScreen.swift": (3, ["DoneMoments.expense(edited: false", "DoneMoments.expense(edited: true",
-                                           "DoneMoments.expense(edited: editing != nil"]),
+            // D-249: a Just me save posts the same moment (edited or not). D-267 (amended on purpose, decision 387 (17)):
+            // a new expense ends on the finish and posts no toast; an edit's two saves (a group's, Just me's) post theirs.
+            "AddExpenseScreen.swift": (2, ["DoneMoments.expense(edited: true"]),
             "GroupSheets.swift": (1, ["DoneMoments.groupCreated("]),
             "People.swift": (1, ["AddPersonCopy.done(who, invited: invited)"]),
             "GroupPicker.swift": (1, ["DoneCopy.personRemoved(member.name)"]),
@@ -604,7 +604,12 @@ final class DoneMomentsTests: XCTestCase {
         let source = try appSource("AddExpenseScreen.swift")
         XCTAssertFalse(source.contains("asyncAfter"), "nothing holds the sheet open")
         XCTAssertFalse(source.contains("\"Saved\""), "no Saved label")
-        for (from, edited) in [("    private func save() {", "false"), ("    private func saveEdit(", "true")] {
+        // D-267 (amended on purpose): a new expense ends on the finish (no toast, nothing held open: `showFinish` at once);
+        // an edit's two saves post their moment, then close.
+        let save = try slice(source, from: "    private func save() {", to: "\n    }\n")
+        XCTAssertFalse(save.contains("DoneCenter.shared.post("), "a new expense posts no toast")
+        XCTAssertTrue(save.contains("saved = true\n            showFinish(total: total)"), "the finish at once")
+        for (from, edited) in [("    private func saveJustMe(", "true"), ("    private func saveEdit(", "true")] {
             let branch = try slice(source, from: from, to: "\n    }\n")
             let post = try XCTUnwrap(branch.range(of: "DoneCenter.shared.post(DoneMoments.expense(edited: \(edited)"), from)
             let close = try XCTUnwrap(branch.range(of: "if let onSaved { onSaved() } else { dismiss() }"), from)

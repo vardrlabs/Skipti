@@ -380,6 +380,85 @@ class AddFlowTest {
         assertEquals(-0.5, AddFlowLook.shake(0.325), 1e-9)
     }
 
+    // ---- iOS's tables are the source (Task 3): every value here matches AddFlow.swift's ----
+
+    private val swiftFlow by lazy { java.io.File("../../ios/Skipti/App/AddFlow.swift").readText() }
+
+    /** The body of a Swift `enum <name> {` block in AddFlow.swift, up to its closing brace at the start of a line. */
+    private fun swiftEnum(name: String): String = swiftFlow.substringAfter("enum $name {\n").substringBefore("\n}\n")
+
+    /** SNAKE_CASE to the Swift twin's lowerCamel ("TITLE_AMOUNT" to "titleAmount"). */
+    private fun camel(snake: String): String =
+        snake.lowercase().split("_").mapIndexed { i, w -> if (i == 0) w else w.replaceFirstChar { it.uppercase() } }.joinToString("")
+
+    private fun statics(type: Class<*>, of: Class<*>): Map<String, Any?> = type.declaredFields
+        .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == of && it.name != "INSTANCE" && !it.name.startsWith("$") }
+        .associate { f -> f.isAccessible = true; f.name to f.get(null) }
+
+    /** D-267 (Task 3): the copy table is iOS's (AddFlow.swift is the source): every word Android draws has its twin there,
+     *  letter for letter, and the functions build the same words; More's page and the day picker's words too. */
+    @Test
+    fun the_copy_table_is_ioss() {
+        val swift = swiftEnum("AddFlowCopy")
+        val sheet = java.io.File("../../ios/Skipti/App/AddExpenseScreen.swift").readText()
+        val lets = Regex("""static let `?(\w+)`? = (?:"((?:[^"\\]|\\.)*)"|AddSheetCopy\.(\w+))""").findAll(swift).associate { m ->
+            val value = m.groupValues[2].ifEmpty {
+                Regex("""static let ${m.groupValues[3]} = "([^"]*)"""").find(sheet)!!.groupValues[1]
+            }
+            m.groupValues[1] to value
+        }
+        val ours = statics(AddFlowCopy::class.java, String::class.java)
+        assertTrue("the table is whole: ${ours.size}", ours.size >= 60)
+        for ((name, value) in ours) assertEquals("iOS's ${camel(name)} for $name", value, lets[camel(name)])
+        assertEquals("no word only one phone draws", ours.keys.map { camel(it) }.toSet(), lets.keys)
+        // The functions: the same template on both phones.
+        for (template in listOf(
+            "static func stepOf(_ step: Int, _ steps: Int) -> String { \"\\(step) of \\(steps)\" }",
+            "static func equallyWith(_ count: Int) -> String { \"\\(equallyWith as String) \\(count)\" }",
+            "static func addSub(_ payer: String, _ how: String) -> String { \"\\(payer) paid, \\(how)\" }",
+            "static func owe(_ first: String) -> String { \"You owe \\(first)\" }",
+            "static func howWays(_ count: Int) -> String { \"split \\(count) ways\" }",
+            "return trimmed.isEmpty ? \"In \\(ledger)\" : \"\\(trimmed) in \\(ledger)\"",
+        )) assertTrue(template, template in swift)
+        assertEquals("2 of 3", AddFlowCopy.stepOf(2, 3))
+        assertEquals("equally with 4", AddFlowCopy.equallyWith(4))
+        assertEquals("You paid, split equally", AddFlowCopy.addSub("You", "split equally"))
+        assertEquals("You owe Sam", AddFlowCopy.owe("Sam"))
+        assertEquals("split 3 ways", AddFlowCopy.howWays(3))
+        assertEquals("In Just me", AddFlowCopy.finishSub(" ", "Just me"))
+        val days = swiftEnum("DayPicker")
+        assertTrue("static let previous = \"${DayPicker.PREVIOUS}\"" in days)
+        assertTrue("static let next = \"${DayPicker.NEXT}\"" in days)
+    }
+
+    /** D-267 (Task 3): the look table is iOS's: every measure and timing Android draws in dp, sp and ms is the Swift twin's
+     *  in points and ms (named from the shared type scale where iOS names it), the travel's curve and the shake's keyframes
+     *  too, and a button's second line is drawn alike. */
+    @Test
+    fun the_look_table_is_ioss() {
+        val swift = swiftEnum("AddFlowLook")
+        val lets = Regex("""static let (\w+)(?:: CGFloat)? = (TypeScale\.(\w+)|-?[0-9.]+)\n""").findAll(swift).associate { m ->
+            val value = if (m.groupValues[3].isNotEmpty()) {
+                TypeScale::class.java.getDeclaredField(m.groupValues[3]).getFloat(null).toDouble()
+            } else m.groupValues[2].toDouble()
+            m.groupValues[1] to value
+        }
+        val ours = statics(AddFlowLook::class.java, java.lang.Float.TYPE).mapValues { (it.value as Float).toDouble() } +
+            statics(AddFlowLook::class.java, Integer.TYPE).mapValues { (it.value as Int).toDouble() }
+        assertTrue("the table is whole: ${ours.size}", ours.size >= 35)
+        for ((name, value) in ours) assertEquals("iOS's ${camel(name)} for $name", value, lets[camel(name)] ?: Double.NaN, 1e-6)
+        assertEquals("no measure only one phone takes", ours.keys.map { camel(it) }.toSet(), lets.keys)
+        assertTrue("the travel's curve", "static let travelEase: [Double] = ${AddFlowLook.TRAVEL_EASE.joinToString(", ", "[", "]")}" in swift)
+        val points = AddFlowLook.SHAKE_POINTS.joinToString(", ", "[", "]") { (t, x) -> "($t, $x)" }
+        assertTrue("the shake's keyframes $points", "static let shakePoints: [(Double, Double)] = $points" in swift)
+        // A button's second line: .75 of the label's colour, padded 12 a side and 8 above and below (iOS's ActionWords).
+        val words = java.io.File("../../ios/Skipti/App/DesignTokens.swift").readText()
+        assertTrue("static var subAlpha: Double { $SUB_ALPHA }".replace("0.75f", "0.75") in words || "static var subAlpha: Double { 0.75 }" in words)
+        assertEquals(0.75f, SUB_ALPHA, 0f)
+        assertTrue("static var subPadH: CGFloat { ${SubPadding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr).value.toInt()} }" in words)
+        assertTrue("static var subPadV: CGFloat { ${SubPadding.calculateTopPadding().value.toInt()} }" in words)
+    }
+
     // ---- Widths: every fixed-width row fits the narrowest phone in every theme ----
 
     private val fonts = java.io.File("src/main/res/font")
