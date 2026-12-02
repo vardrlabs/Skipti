@@ -2379,6 +2379,16 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   asked whether the bound record and the vault file's presence make them redundant on Android: iOS's launch still reads
   them before the lock decides, the twins keep one shape, and 394's rules make a wrong mirror fail closed. Overturn: drop
   them on both phones once each launch decides from the bound record and the file alone. Status: in D-269.
+- **401 (mine; 343 and 271 HELD for your word on return):** building 343 ("find-by-email goes from both phones and the
+  server: usernames only") found that the server's `emailHash` also carries contacts matching (D-197, "Find friends in
+  contacts", the app's one sensitive permission, READ_CONTACTS: `firebase/functions/index.js` ~600 to 627 match contacts'
+  email fingerprints against `users.emailHash`). So "usernames only" removes contacts matching too, a feature you chose
+  (2026-10-02, "match all contacts"), and makes 271 (keyed email fingerprints) unnecessary. My recommendation: take
+  343 as written, both email paths go, the READ_CONTACTS permission and its disclosure leave both apps, the stored
+  fingerprints are deleted by a one-time server job on a deploy day, and 271 is retired; it removes the app's only
+  sensitive permission and the last email the server keeps for discovery, and closes 328's twin gap. Not built while
+  you are away because it removes a feature you asked for. Overturn: keep contacts matching on Android only (iPhone
+  accounts carry no email) or ask the iPhone for the email. Status: held.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
