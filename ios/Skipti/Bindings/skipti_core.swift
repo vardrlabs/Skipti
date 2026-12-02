@@ -4438,13 +4438,15 @@ public func FfiConverterTypeOverviewGroupIn_lower(_ value: OverviewGroupIn) -> R
  */
 public struct OverviewInsightsOut: Equatable, Hashable {
     /**
-     * "Owes you the most": in the currency of the largest positive total,
-     * the group with the largest positive net.
+     * "Owes you the most": in the currency of the largest positive total
+     * (else the first currency with a group owing you), the group with the
+     * largest positive net.
      */
     public var owedMost: GroupInsightOut?
     /**
-     * "You owe the most": in the currency of the most negative total, the
-     * group with the most negative net.
+     * "You owe the most": in the currency of the most negative total (else
+     * the first currency with a group you owe), the group with the most
+     * negative net.
      */
     public var oweMost: GroupInsightOut?
 
@@ -4452,12 +4454,14 @@ public struct OverviewInsightsOut: Equatable, Hashable {
     // declare one manually.
     public init(
         /**
-         * "Owes you the most": in the currency of the largest positive total,
-         * the group with the largest positive net.
+         * "Owes you the most": in the currency of the largest positive total
+         * (else the first currency with a group owing you), the group with the
+         * largest positive net.
          */owedMost: GroupInsightOut?, 
         /**
-         * "You owe the most": in the currency of the most negative total, the
-         * group with the most negative net.
+         * "You owe the most": in the currency of the most negative total (else
+         * the first currency with a group you owe), the group with the most
+         * negative net.
          */oweMost: GroupInsightOut?) {
         self.owedMost = owedMost
         self.oweMost = oweMost

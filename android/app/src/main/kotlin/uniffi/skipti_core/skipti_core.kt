@@ -4978,14 +4978,16 @@ public object FfiConverterTypeOverviewGroupIn: FfiConverterRustBuffer<OverviewGr
  */
 data class OverviewInsightsOut (
     /**
-     * "Owes you the most": in the currency of the largest positive total,
-     * the group with the largest positive net.
+     * "Owes you the most": in the currency of the largest positive total
+     * (else the first currency with a group owing you), the group with the
+     * largest positive net.
      */
     var `owedMost`: GroupInsightOut?
     , 
     /**
-     * "You owe the most": in the currency of the most negative total, the
-     * group with the most negative net.
+     * "You owe the most": in the currency of the most negative total (else
+     * the first currency with a group you owe), the group with the most
+     * negative net.
      */
     var `oweMost`: GroupInsightOut?
     

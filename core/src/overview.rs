@@ -374,11 +374,13 @@ pub struct GroupInsightOut {
 /// The Balance hero's two group rows. A row with nothing to say is None.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct OverviewInsightsOut {
-    /// "Owes you the most": in the currency of the largest positive total,
-    /// the group with the largest positive net.
+    /// "Owes you the most": in the currency of the largest positive total
+    /// (else the first currency with a group owing you), the group with the
+    /// largest positive net.
     pub owed_most: Option<GroupInsightOut>,
-    /// "You owe the most": in the currency of the most negative total, the
-    /// group with the most negative net.
+    /// "You owe the most": in the currency of the most negative total (else
+    /// the first currency with a group you owe), the group with the most
+    /// negative net.
     pub owe_most: Option<GroupInsightOut>,
 }
 
@@ -410,20 +412,15 @@ fn tie_key<'a>(name: &Option<String>, id: &'a str) -> (bool, String, &'a str) {
     )
 }
 
-fn pick(overview: &OverviewOut, named: &[NamedGroupWire], side: Side) -> Option<GroupInsightOut> {
-    // Currencies are never converted: the row works in the currency of the
-    // largest total in this side's direction (ties by code, as `totals` is
-    // sorted).
-    let code = &overview
-        .totals
-        .iter()
-        .filter(|t| side.toward(t.amount_minor) > 0)
-        .min_by(|a, b| {
-            side.toward(b.amount_minor)
-                .cmp(&side.toward(a.amount_minor))
-                .then_with(|| a.currency_code.cmp(&b.currency_code))
-        })?
-        .currency_code;
+/// The group with the largest net in `side`'s direction in currency `code`;
+/// ties by `tie_key`. An overflowed group, or one whose net there runs the
+/// other way, is never picked.
+fn best_in(
+    overview: &OverviewOut,
+    named: &[NamedGroupWire],
+    side: Side,
+    code: &str,
+) -> Option<GroupInsightOut> {
     let mut best: Option<(i128, GroupInsightOut)> = None;
     for g in &overview.groups {
         // D-259: an overflowed group adds nothing to the totals and is never
@@ -435,7 +432,7 @@ fn pick(overview: &OverviewOut, named: &[NamedGroupWire], side: Side) -> Option<
         let Some(net) = g
             .nets
             .iter()
-            .find(|n| &n.currency_code == code)
+            .find(|n| n.currency_code == code)
             .map(|n| n.amount_minor)
         else {
             continue;
@@ -450,7 +447,7 @@ fn pick(overview: &OverviewOut, named: &[NamedGroupWire], side: Side) -> Option<
                 .iter()
                 .find(|n| n.group.id == g.group_id)
                 .map(|n| n.group.name.clone()),
-            currency_code: code.clone(),
+            currency_code: code.to_string(),
             net_minor: net,
         };
         let better = match &best {
@@ -469,12 +466,42 @@ fn pick(overview: &OverviewOut, named: &[NamedGroupWire], side: Side) -> Option<
     best.map(|(_, row)| row)
 }
 
+fn pick(overview: &OverviewOut, named: &[NamedGroupWire], side: Side) -> Option<GroupInsightOut> {
+    // Currencies are never converted: the row works in the currency of the
+    // largest total in this side's direction (ties by code, as `totals` is
+    // sorted).
+    let primary = overview
+        .totals
+        .iter()
+        .filter(|t| side.toward(t.amount_minor) > 0)
+        .min_by(|a, b| {
+            side.toward(b.amount_minor)
+                .cmp(&side.toward(a.amount_minor))
+                .then_with(|| a.currency_code.cmp(&b.currency_code))
+        });
+    match primary {
+        Some(total) => best_in(overview, named, side, &total.currency_code),
+        // Decision 380: no total runs this way, so the first currency in
+        // the totals' order (largest first, ties by code) with a group that
+        // does.
+        None => {
+            let mut totals = overview.totals.clone();
+            sort_amounts(&mut totals);
+            totals
+                .iter()
+                .find_map(|t| best_in(overview, named, side, &t.currency_code))
+        }
+    }
+}
+
 /// The Balance hero's "Owes you the most" and "You owe the most" rows
-/// (D-268, decision 372), from `overview`'s own result. Each row names a
-/// group and your net there in one currency: the currency of the largest
-/// total in its direction, then the group with the largest net in that
-/// direction in it; ties by group name (case ignored; a group `named` does
-/// not list after the named ones), then by id. An overflowed group is never a
+/// (D-268, decisions 372 and 380), from `overview`'s own result. Each row
+/// names a group and your net there in one currency: the currency of the
+/// largest total in its direction, then the group with the largest net in
+/// that direction in it. When no total runs its way, the first currency in
+/// the totals' order that has a group running its way, and the largest such
+/// group there. Ties by group name (case ignored; a group `named` does not
+/// list after the named ones), then by id. An overflowed group is never a
 /// row. Pure: no money is added here, only compared.
 pub fn overview_insights(overview: &OverviewOut, named: &[NamedGroupWire]) -> OverviewInsightsOut {
     OverviewInsightsOut {
@@ -2341,8 +2368,9 @@ mod tests {
         let out = overview(&groups, &expenses, &[], &[]).unwrap();
         assert!(out.groups[1].overflowed);
         let insights = overview_insights(&out, &[]);
-        // USD: Flat -45.00 + Goa +30.00 = -15.00, so no "owes you" row.
-        assert_eq!(insights.owed_most, None);
+        // USD: Flat -45.00 + Goa +30.00 = -15.00; no total is positive, so
+        // decision 380 falls back to USD's group owing you: Goa.
+        assert_eq!(insights.owed_most, row(0xc0, None, "USD", 3_000));
         assert_eq!(insights.owe_most, row(0xb0, None, "USD", -4_500));
     }
 
@@ -2367,8 +2395,9 @@ mod tests {
         };
         let insights = overview_insights(&out, &[]);
         assert_eq!(insights.owed_most, None);
-        // No negative total, so no "You owe" row either.
-        assert_eq!(insights.owe_most, None);
+        // No negative total: decision 380's fallback finds USD's group you
+        // owe, which is a true row.
+        assert_eq!(insights.owe_most, row(0x10, None, "USD", -100));
     }
 
     #[test]
@@ -2406,6 +2435,48 @@ mod tests {
         let empty = overview(&[], &[], &[], &[]).unwrap();
         assert_eq!(
             overview_insights(&empty, &[]),
+            OverviewInsightsOut {
+                owed_most: None,
+                owe_most: None
+            }
+        );
+    }
+
+    /// Decision 380: when no total runs a row's way, the first currency in
+    /// the totals' order with a group running that way names it.
+    #[test]
+    fn with_no_total_its_way_a_row_falls_back_to_the_first_currency_with_a_group() {
+        // You owe 15.00 in all, yet Goa owes you 30.00: both rows are true.
+        let out = insights_of(&[
+            (0xb0, Some("Flat"), &[("USD", -4_500)]),
+            (0xc0, Some("Goa"), &[("USD", 3_000)]),
+        ]);
+        assert_eq!(out.owed_most, row(0xc0, Some("Goa"), "USD", 3_000));
+        assert_eq!(out.owe_most, row(0xb0, Some("Flat"), "USD", -4_500));
+        // Every total negative (USD -80.00, EUR -30.00, JPY -100): USD has no
+        // group owing you, EUR is next and has Dublin; JPY's larger Kyoto
+        // (+4,000) comes later in the totals' order.
+        let out = insights_of(&[
+            (0xe0, Some("Austin"), &[("USD", -8_000)]),
+            (0xe1, Some("Cork"), &[("EUR", -5_000)]),
+            (0xe2, Some("Dublin"), &[("EUR", 2_000)]),
+            (0xe3, Some("Kyoto"), &[("JPY", 4_000)]),
+            (0xe4, Some("Nara"), &[("JPY", -4_100)]),
+        ]);
+        assert_eq!(out.owed_most, row(0xe2, Some("Dublin"), "EUR", 2_000));
+        assert_eq!(out.owe_most, row(0xe0, Some("Austin"), "USD", -8_000));
+    }
+
+    /// The fallback reads only the totals: a currency whose total is zero is
+    /// not among them, so its groups make no row (the hero reads settled).
+    #[test]
+    fn the_fallback_never_reaches_a_currency_whose_total_is_zero() {
+        let out = insights_of(&[
+            (0xf0, Some("Flat"), &[("USD", -3_000)]),
+            (0xf1, Some("Goa"), &[("USD", 3_000)]),
+        ]);
+        assert_eq!(
+            out,
             OverviewInsightsOut {
                 owed_most: None,
                 owe_most: None
