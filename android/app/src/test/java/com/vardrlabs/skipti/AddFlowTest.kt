@@ -536,6 +536,9 @@ class AddFlowTest {
         assertTrue("keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)" in t)
         assertTrue("the note brings the letter keyboard", "KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next)" in t)
         assertTrue("every amount drawn is core's", "BalanceUi.moneyFormat(amountMinor ?: 0, currency, AppLocale.current)" in t)
+        // Add and Save wait while the split does not add up (core's live refusal), for a group's expense.
+        assertTrue("val held = !justMe && AddFlow.addHeld(liveProblem)" in t)
+        assertTrue("val canAdd = amountReady && !saved && !saving.busy && (named != null || justMe) && !held" in t)
     }
 
     // ---- A whole new expense, through the real store ----
