@@ -483,7 +483,7 @@ final class TypeThemeTests: XCTestCase {
             ("HomeParts.swift", ".font(TypeRole.name(TypeScale.emptyTitle))", 1),
             ("OverviewScreen.swift", ".font(TypeRole.name(TypeScale.emptyTitle))", 1), // Balance's empty title matches
             ("OverviewScreen.swift", "TypeRole.numeric(TypeScale.statValue, weight: 600)", 1),
-            ("OverviewScreen.swift", ".font(TypeRole.body(TypeScale.detail))", 3), // decision 122: the could-not-sync line
+            ("OverviewScreen.swift", ".font(TypeRole.body(TypeScale.detail))", 4), // decision 122: the could-not-sync line; D-273: the cap line
             ("GroupsScreen.swift", ".font(TypeRole.body(TypeScale.detail))", 4),
             ("ExpenseListView.swift", ".font(TypeRole.body(TypeScale.groupCount))", 1),
             ("ExpenseDetailView.swift", ".font(TypeRole.body(TypeScale.detail))", 1),

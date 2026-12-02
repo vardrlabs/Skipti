@@ -218,6 +218,8 @@ final class CloudSync {
     /// Offline, it stops and the next push carries on. Returns how many
     /// records were uploaded.
     static func pushAll(uid: String, store: LedgerStore) async -> Int {
+        // D-273 (decision 406): once per install, the group records an older build parked go up again, counted.
+        if (try? RecordCap.unparkGroupsOnce(store)) == true { SyncStatus.shared.changed() }
         // D-195: this account's claim on its own place in every group it is
         // in, so the other members' phones know that person has joined.
         if let p = try? LedgerStore.Sync.projectGroups(store), let device = try? LedgerStore.Sync.deviceId(store) {
@@ -244,6 +246,8 @@ final class CloudSync {
             try? CloudRecords.addUploaded(store, out.superseded)
         }
         guard !pending.isEmpty else {
+            // D-273: nothing waits, so no group is held at its cap.
+            if (try? RecordCap.clearCapped(store)) == true { SyncStatus.shared.changed() }
             // D-229: nothing waits, so every group this phone knows is up has its records there: the aliases go now.
             await AliasShare.share(store: store)
             // D-230: then the places this account holds, for the server to mark.
@@ -282,63 +286,113 @@ final class CloudSync {
         var offline = false
         // D-227 (Design 8): the groups this push wrote records to.
         var written = Set<String>()
-        for chunk in stride(from: 0, to: pending.count, by: 100).map({ Array(pending[$0..<min($0 + 100, pending.count)]) }) {
+        // D-273: the groups whose daily record cap this push reached (their records wait, never parked).
+        var capped = Set<String>()
+        var reachedCap = false
+        let cappedBefore = (try? RecordCap.capped(store)) ?? []
+        /// D-235 round 2 (wave B review I2), after a batch or a counted write failed: one by one. A record the rules
+        /// refuse for good (it is not on the server, and the write was refused, not lost) is set aside and the rest go
+        /// on; only an error that may pass (offline, auth) stops the push, as before, and it is tried again next time.
+        /// D-273: a group record goes as its own counted write; the cap reached stops that group only.
+        func oneByOne(_ chunk: [RecordWire], write: @escaping (RecordWire) async throws -> Void) async {
+            let one = await uploadOneByOne(chunk, write: { record in
+                try await write(record)
+            }, onServer: { record in
+                // D-235 look F4: a refused read is told apart from no answer, and trusted only while this phone
+                // is still signed in as the account pushing (signed out, the rules refuse everything).
+                await serverCopy(signedIn: Account.shared.uid == uid) {
+                    try await collection(uid: uid, groupId: record.groupId).document(CloudRecords.documentId(record))
+                        .getDocument(source: .server).exists
+                }
+            }, approval: {
+                // D-254 fix wave (M1): before parking a permission refusal, the account's approval from the server.
+                await serverApproval(uid: uid)
+            }, phone: {
+                // D-258 (G-26, decision 269): and this phone's own entry, which may say it was signed out elsewhere.
+                await serverPhone(uid: uid, store: store)
+            })
+            // D-254 fix wave (M1): approval taken away while this phone still held approved: nothing is parked,
+            // the push stops, and the phone hears it now (the cloud stops as `Approval.heard` decides).
+            if let state = one.heard, state != .unknown, Account.shared.uid == uid {
+                Approval.shared.heard(state, uid: uid, store: store)
+            }
+            // D-258 (G-26, decision 269): signed out from another phone: nothing was parked, and this phone signs out
+            // now, as its entry's listener would. Its records wait in the ledger, unsynced, and go up after the next
+            // sign-in as records made offline do. A flag from before this sign-in signs nothing out: the registration
+            // remakes the entry, and the records go up at the next push.
+            if one.phone == .signedOut, Account.shared.uid == uid {
+                await signedOutElsewhere()
+            }
+            uploaded.formUnion(one.uploaded)
+            written.formUnion(chunk.filter { one.written.contains(CloudRecords.documentId($0)) }.compactMap(\.groupId))
+            count += one.written.count
+            if !one.refused.isEmpty {
+                try? CloudRecords.park(store, Set(one.refused), nowMs: CloudRecords.nowMs())
+                NSLog("CLOUD-SYNC %d record(s) refused by the rules were set aside", one.refused.count)
+                // Decision 122: the group's page says so.
+                SyncStatus.shared.changed()
+            }
+            reachedCap = one.capped
+            offline = one.offline
+        }
+        // Personal records: plain batches (never counted).
+        let personal = pending.filter { $0.groupId == nil }
+        for chunk in stride(from: 0, to: personal.count, by: 100).map({ Array(personal[$0..<min($0 + 100, personal.count)]) }) {
             let batch = Cloud.db.batch()
             for record in chunk {
                 batch.setData(CloudRecords.document(record, uid: uid, notice: notices[CloudRecords.documentId(record)]),
-                              forDocument: collection(uid: uid, groupId: record.groupId)
-                                  .document(CloudRecords.documentId(record)))
+                              forDocument: collection(uid: uid, groupId: nil).document(CloudRecords.documentId(record)))
             }
             do {
                 try await batch.commit()
                 chunk.forEach { uploaded.insert(CloudRecords.documentId($0)) }
-                written.formUnion(chunk.compactMap(\.groupId))
                 count += chunk.count
             } catch {
-                // D-235 round 2 (wave B review I2): one by one. A record the rules refuse for good (it is not on the
-                // server, and the write was refused, not lost) is set aside and the rest go on; only an error that may
-                // pass (offline, auth) stops the push, as before, and it is tried again next time.
-                let one = await uploadOneByOne(chunk, write: { record in
-                    try await collection(uid: uid, groupId: record.groupId).document(CloudRecords.documentId(record))
+                await oneByOne(chunk, write: { record in
+                    try await collection(uid: uid, groupId: nil).document(CloudRecords.documentId(record))
                         .setData(CloudRecords.document(record, uid: uid, notice: notices[CloudRecords.documentId(record)]))
-                }, onServer: { record in
-                    // D-235 look F4: a refused read is told apart from no answer, and trusted only while this phone
-                    // is still signed in as the account pushing (signed out, the rules refuse everything).
-                    await serverCopy(signedIn: Account.shared.uid == uid) {
-                        try await collection(uid: uid, groupId: record.groupId).document(CloudRecords.documentId(record))
-                            .getDocument(source: .server).exists
-                    }
-                }, approval: {
-                    // D-254 fix wave (M1): before parking a permission refusal, the account's approval from the server.
-                    await serverApproval(uid: uid)
-                }, phone: {
-                    // D-258 (G-26, decision 269): and this phone's own entry, which may say it was signed out elsewhere.
-                    await serverPhone(uid: uid, store: store)
                 })
-                // D-254 fix wave (M1): approval taken away while this phone still held approved: nothing is parked,
-                // the push stops, and the phone hears it now (the cloud stops as `Approval.heard` decides).
-                if let state = one.heard, state != .unknown, Account.shared.uid == uid {
-                    Approval.shared.heard(state, uid: uid, store: store)
-                }
-                // D-258 (G-26, decision 269): signed out from another phone: nothing was parked, and this phone signs out
-                // now, as its entry's listener would. Its records wait in the ledger, unsynced, and go up after the next
-                // sign-in as records made offline do. A flag from before this sign-in signs nothing out: the registration
-                // remakes the entry, and the records go up at the next push.
-                if one.phone == .signedOut, Account.shared.uid == uid {
-                    await signedOutElsewhere()
-                }
-                uploaded.formUnion(one.uploaded)
-                written.formUnion(chunk.filter { one.written.contains(CloudRecords.documentId($0)) }.compactMap(\.groupId))
-                count += one.written.count
-                if !one.refused.isEmpty {
-                    try? CloudRecords.park(store, Set(one.refused), nowMs: CloudRecords.nowMs())
-                    NSLog("CLOUD-SYNC %d record(s) refused by the rules were set aside", one.refused.count)
-                    // Decision 122: the group's page says so.
-                    SyncStatus.shared.changed()
-                }
-                offline = one.offline
             }
             if offline { break }
+        }
+        // D-273 (decisions 317, 406): a group's records, oldest first, in counted transactions of up to
+        // `RecordCap.chunk`, each with the group's counter (`countedWrite`). The cap reached leaves the group's
+        // remaining records waiting on the phone (not parked) and goes on to the next group.
+        groups: for groupId in RecordCap.groupOrder(pending) where !offline {
+            var rest = pending.filter { $0.groupId == groupId }
+            while !rest.isEmpty {
+                let chunk = Array(rest.prefix(RecordCap.chunk))
+                do {
+                    let took = try await countedWrite(chunk, groupId: groupId, uid: uid, notices: notices)
+                    chunk.prefix(took).forEach { uploaded.insert(CloudRecords.documentId($0)) }
+                    written.insert(groupId)
+                    count += took
+                    rest.removeFirst(took)
+                } catch is RecordCap.Reached {
+                    capped.insert(groupId)
+                    continue groups
+                } catch {
+                    await oneByOne(chunk, write: { record in
+                        _ = try await countedWrite([record], groupId: groupId, uid: uid, notices: notices)
+                    })
+                    if reachedCap {
+                        reachedCap = false
+                        capped.insert(groupId)
+                        continue groups
+                    }
+                    if offline { break groups }
+                    rest.removeFirst(chunk.count)
+                }
+            }
+        }
+        // D-273: the group pages read the cap line from here: added where reached, dropped where records went up.
+        if !offline || !capped.isEmpty {
+            let next = RecordCap.nextCapped(before: cappedBefore, reached: capped, wroteTo: written,
+                                            waiting: Set(pending.compactMap(\.groupId)))
+            if next != cappedBefore {
+                try? RecordCap.saveCapped(store, next)
+                SyncStatus.shared.changed()
+            }
         }
         if !offline {
             var refused = refusedBefore
@@ -455,13 +509,15 @@ final class CloudSync {
         _ records: [RecordWire], write: (RecordWire) async throws -> Void, onServer: (RecordWire) async -> ServerCopy,
         approval: () async -> ApprovalState = { .approved }, phone: () async -> PhoneFlag = { .signedIn }
     ) async -> (uploaded: [String], written: [String], refused: [String], offline: Bool, heard: ApprovalState?,
-                phone: PhoneFlag?) {
+                phone: PhoneFlag?, capped: Bool) {
         var uploaded: [String] = [], written: [String] = [], refused: [String] = []
         var flag: PhoneFlag?
         for record in records {
             let id = CloudRecords.documentId(record)
             var failure: Error?
             do { try await write(record) } catch { failure = error }
+            // D-273: the group's daily record cap: this record and the rest wait on the phone, never parked.
+            if failure is RecordCap.Reached { return (uploaded, written, refused, false, nil, flag, true) }
             let server: ServerCopy = failure == nil ? .there : await onServer(record)
             switch uploadOutcome(writeError: failure, onServer: server, inGroup: record.groupId != nil) {
             case .uploaded:
@@ -470,16 +526,63 @@ final class CloudSync {
             case .refused:
                 if let failure, isPermissionDenied(failure) {
                     let state = await approval()
-                    if !Approval.allowsCloud(state) { return (uploaded, written, refused, true, state, nil) }
+                    if !Approval.allowsCloud(state) { return (uploaded, written, refused, true, state, nil, false) }
                     if flag == nil { flag = await phone() }
-                    if let flag, flag.flagged { return (uploaded, written, refused, true, nil, flag) }
+                    if let flag, flag.flagged { return (uploaded, written, refused, true, nil, flag, false) }
                 }
                 refused.append(id)
             case .offline:
-                return (uploaded, written, refused, true, nil, flag)
+                return (uploaded, written, refused, true, nil, flag, false)
             }
         }
-        return (uploaded, written, refused, false, nil, flag)
+        return (uploaded, written, refused, false, nil, flag, false)
+    }
+
+    /// D-273 (decisions 317, 406): writes a prefix of `records` (all of group `groupId`, oldest first) in one
+    /// transaction with the group's counter (`groups/{g}/quota/records`), as the rules' `counted` and `validQuota`
+    /// require: the counter is read from the server, `RecordCap.plan` decides how many go and the counter's next value,
+    /// and the records and the counter are written together. Returns how many went up (at least one). Two phones
+    /// writing at once: Firestore runs the loser's transaction again on the new counter. A refusal while the counter
+    /// was full inside its window (`RecordCap.isCapRefusal`) throws `RecordCap.Reached`; any other error is thrown as
+    /// it came, for `uploadOneByOne` to judge. Android's twin: `CloudSync.countedWrite`.
+    static func countedWrite(
+        _ records: [RecordWire], groupId: String, uid: String, notices: [String: PushNotice.Notice]
+    ) async throws -> Int {
+        let quota = Cloud.db.collection("groups").document(groupId).collection("quota").document(RecordCap.document)
+        let target = collection(uid: uid, groupId: groupId)
+        final class Seen { var counter: RecordCap.Counter?; var plan: RecordCap.Plan? }
+        let seen = Seen()
+        do {
+            let took = try await Cloud.db.runTransaction { transaction, errorPointer -> Any? in
+                let snapshot: DocumentSnapshot
+                do { snapshot = try transaction.getDocument(quota) } catch {
+                    errorPointer?.pointee = error as NSError
+                    return nil
+                }
+                let counter = RecordCap.counter(snapshot.exists ? snapshot.data() : nil)
+                let plan = RecordCap.plan(counter, want: records.count)
+                seen.counter = counter
+                seen.plan = plan
+                let taken = Array(records.prefix(plan.take))
+                for record in taken {
+                    let id = CloudRecords.documentId(record)
+                    transaction.setData(CloudRecords.document(record, uid: uid, notice: notices[id]), forDocument: target.document(id))
+                }
+                transaction.setData(RecordCap.counterData(plan, start: snapshot.exists ? snapshot.get("start") : nil,
+                                                          ids: taken.map(CloudRecords.documentId)),
+                                    forDocument: quota)
+                return plan.take
+            }
+            // Never 0: the plan takes at least one; anything else is no answer (the push stops and tries again).
+            guard let n = (took as? NSNumber)?.intValue, n > 0 else { throw RecordCap.NoAnswer() }
+            return n
+        } catch {
+            if isPermissionDenied(error), let plan = seen.plan,
+               RecordCap.isCapRefusal(counter: seen.counter, plan: plan, nowMs: CloudRecords.nowMs()) {
+                throw RecordCap.Reached()
+            }
+            throw error
+        }
     }
 
     /// D-258 (G-26, decision 269): this phone's own entry (`users/{uid}/devices/{device}`) as the server holds it, read
@@ -1773,5 +1876,137 @@ final class SingleFlight<Value> {
         let value = await task.value
         if running?.token == token { running = nil }
         return value
+    }
+}
+
+/// D-273 (decisions 317, 406; ADR-0044): the per-group record cap, as the phone keeps it. Every record this phone
+/// writes in a group goes in a transaction with the group's counter (`CloudSync.countedWrite`); the rules
+/// (`recordCap`, `counted`, `validQuota` in firebase/firestore.rules) take at most `cap` such records in a window, and
+/// open a new window only a day after the last one began. The numbers and the counter's fields are the rules' own
+/// (read from that file by the tests). Android's twin: `RecordCap` in CloudSync.kt.
+enum RecordCap {
+    /// The rules' `recordCap()`.
+    static let cap = 2000
+    /// Records per counted transaction: the counter lists at most 100 ids, and this leaves one spare.
+    static let chunk = 99
+    /// The counter document under `groups/{g}/quota/`, and its fields (the rules' `hasOnly`).
+    static let document = "records"
+    static let fields = ["n", "start", "records"]
+    /// A window lasts a day; a refusal while the counter was full counts as the cap until an hour past the day by this
+    /// phone's clock (a clock a little behind still reads the cap; one far ahead reads a plain refusal, which parks).
+    static let windowMs: Int64 = 86_400_000
+    static let slackMs: Int64 = 3_600_000
+
+    /// The cap was reached: the group's remaining records wait on the phone.
+    struct Reached: Error {}
+    /// A counted write that came back without its count (never expected): treated as no answer.
+    struct NoAnswer: Error {}
+
+    struct Counter: Equatable {
+        var n: Int
+        var startMs: Int64
+    }
+
+    /// How many of the waiting records go now, the counter's next `n`, and whether this write opens a new window
+    /// (`start` the server's time) or continues the one it read.
+    struct Plan: Equatable {
+        let take: Int
+        let n: Int
+        let fresh: Bool
+    }
+
+    /// The counter as read (nil: none yet). A counter missing its numbers reads as full and old, so the next write
+    /// asks for a new window and the server decides.
+    static func counter(_ data: [String: Any]?) -> Counter? {
+        guard let data else { return nil }
+        let n = (data["n"] as? NSNumber)?.intValue ?? cap
+        let startMs = (data["start"] as? Timestamp).map { Int64($0.seconds) * 1000 + Int64($0.nanoseconds / 1_000_000) } ?? 0
+        return Counter(n: n, startMs: startMs)
+    }
+
+    /// The pure plan for `want` (at least 1) waiting records: no counter opens a window; room in the window takes up to
+    /// the room; a full counter asks for a new window (the rules take it only once a day has passed).
+    static func plan(_ counter: Counter?, want: Int) -> Plan {
+        let want = max(1, want)
+        guard let counter else {
+            let take = min(want, cap)
+            return Plan(take: take, n: take, fresh: true)
+        }
+        let room = cap - counter.n
+        if room > 0 {
+            let take = min(want, room)
+            return Plan(take: take, n: counter.n + take, fresh: false)
+        }
+        let take = min(want, cap)
+        return Plan(take: take, n: take, fresh: true)
+    }
+
+    /// Whether a refused counted write was the cap: it asked for a new window over a full counter whose window, by
+    /// this phone's clock, has not clearly ended.
+    static func isCapRefusal(counter: Counter?, plan: Plan, nowMs: Int64) -> Bool {
+        guard let counter, plan.fresh, counter.n >= cap else { return false }
+        return nowMs < counter.startMs + windowMs + slackMs
+    }
+
+    /// The counter's next value: `start` the server's time for a new window, else the window's own (as read).
+    static func counterData(_ plan: Plan, start: Any?, ids: [String]) -> [String: Any] {
+        ["n": plan.n, "start": plan.fresh ? FieldValue.serverTimestamp() : (start ?? FieldValue.serverTimestamp()),
+         "records": ids]
+    }
+
+    /// The groups of `pending`, in the order their first record waits.
+    static func groupOrder(_ pending: [RecordWire]) -> [String] {
+        var seen = Set<String>()
+        return pending.compactMap(\.groupId).filter { seen.insert($0).inserted }
+    }
+
+    // MARK: the groups held at their cap (the group page's line)
+
+    static let cappedKey = "sync/capped"
+
+    static func capped(_ store: LedgerStore) throws -> Set<String> {
+        guard let data = try store.kvGet(key: cappedKey), !data.isEmpty else { return [] }
+        return Set(String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init))
+    }
+
+    static func saveCapped(_ store: LedgerStore, _ groups: Set<String>) throws {
+        try store.kvSet(key: cappedKey, value: Data(groups.sorted().joined(separator: "\n").utf8))
+    }
+
+    /// No group held (nothing waits). True when one was.
+    @discardableResult
+    static func clearCapped(_ store: LedgerStore) throws -> Bool {
+        guard try !capped(store).isEmpty else { return false }
+        try saveCapped(store, [])
+        return true
+    }
+
+    /// The pure next set: a group held before stays held while it still has records waiting and none went up this
+    /// push; a group whose cap this push reached is held.
+    static func nextCapped(before: Set<String>, reached: Set<String>, wroteTo: Set<String>, waiting: Set<String>) -> Set<String> {
+        before.intersection(waiting).subtracting(wroteTo).union(reached)
+    }
+
+    // MARK: the version gate's one-time unpark
+
+    /// Decision 406: a phone older than 0.5.2 parked the group records the rules refused once the gate was on (no
+    /// counter). Once per install of this build, every parked record of a group is unparked, so it goes up with the
+    /// counter (decision 114's tries start again; a record refused for another reason parks again). Personal records
+    /// stay as they are. Runs once (marked even when nothing was parked); true when it unparked a record now (the group
+    /// pages read again).
+    static let unparkKey = "sync/migrations/unpark-groups-d273"
+
+    @discardableResult
+    static func unparkGroupsOnce(_ store: LedgerStore) throws -> Bool {
+        if let done = try store.kvGet(key: unparkKey), !done.isEmpty { return false }
+        let parked = try CloudRecords.parked(store)
+        var unparked = Set<String>()
+        if !parked.isEmpty {
+            let inGroups = Set(try store.allRecords().filter { $0.groupId != nil }.map(CloudRecords.documentId))
+            unparked = Set(parked.keys).intersection(inGroups)
+            try CloudRecords.unpark(store, unparked)
+        }
+        try store.kvSet(key: unparkKey, value: Data("1".utf8))
+        return !unparked.isEmpty
     }
 }

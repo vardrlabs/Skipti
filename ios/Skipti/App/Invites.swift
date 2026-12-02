@@ -172,6 +172,8 @@ enum CloudFunctions {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        // D-273 (monitoring): the App Check token when one comes in time; the Function logs the verdict, refuses nothing.
+        if let appCheck = await AppCheckSetup.token() { request.setValue(appCheck, forHTTPHeaderField: AppCheckSetup.header) }
         request.httpBody = try JSONSerialization.data(withJSONObject: ["data": data])
         let body: Data
         do { (body, _) = try await URLSession.shared.data(for: request) } catch { throw Failure.offline }

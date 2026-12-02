@@ -11,6 +11,9 @@ enum OverviewCopy {
     /// Decision 122 (the founder): a group with a change of this phone's the cloud refused (parked). One quiet line, no
     /// count, no button. Android's twin is `OverviewCopy.COULD_NOT_SYNC`.
     static let couldNotSync = "One change could not sync. It is still on this phone."
+    /// D-273 (decision 406, ADR-0044): the group's daily record cap was reached; this phone's changes wait for the next
+    /// window. One quiet line, as `couldNotSync`. Android's twin is `OverviewCopy.CAP_REACHED`.
+    static let capReached = "This group reached its daily limit for changes. Yours are still on this phone and go up later."
     static let getBack = "You'll get back"
     static let owe = "You owe"
     static let settled = "You're all settled up"
@@ -1015,6 +1018,8 @@ struct GroupPageScreen: View {
     @State private var historyNames: [String: String] = [:]
     /// Decision 122: a record of this group the cloud refused is parked on this phone (`CloudRecords.hasParked`).
     @State private var parkedHere = false
+    /// D-273: this group's daily record cap held this phone's changes back (`RecordCap.capped`).
+    @State private var cappedHere = false
     private var isCopy: Bool { readOnly != nil || loadFailed }
     /// What a refreshed card line needs: what each request's person owes.
     @State private var cardBalances: [String: String] = [:]
@@ -1053,6 +1058,10 @@ struct GroupPageScreen: View {
                         Text(verbatim: pictureError).font(TypeRole.body()).foregroundStyle(Tokens.owed)
                     }
                     // Decision 122: one quiet line under the header, as the header's own meta line.
+                    if cappedHere {
+                        Text(verbatim: OverviewCopy.capReached)
+                            .font(TypeRole.body(TypeScale.detail)).foregroundStyle(Tokens.textDim)
+                    }
                     if parkedHere {
                         Text(verbatim: OverviewCopy.couldNotSync)
                             .font(TypeRole.body(TypeScale.detail)).foregroundStyle(Tokens.textDim)
@@ -1283,6 +1292,7 @@ struct GroupPageScreen: View {
                 now: UInt64(Date().timeIntervalSince1970 * 1000))
             historyNames = try store.historyNames(group: groupID)
             parkedHere = try CloudRecords.hasParked(store, group: groupID)
+            cappedHere = try RecordCap.capped(store).contains(groupID)
             people = loaded
             named = n
             cardBalances = RequestCards.balanceLines(store: store, group: groupID, items: notices.requests(in: groupID))

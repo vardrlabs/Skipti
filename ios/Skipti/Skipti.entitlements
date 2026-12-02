@@ -13,6 +13,10 @@
 	     ID needs the Push Notifications capability in the developer portal. -->
 	<key>aps-environment</key>
 	<string>development</string>
+	<!-- D-273 (decision 405, ADR-0044): App Attest, Firebase App Check's provider on iPhone. The App ID needs the
+	     App Attest capability in the developer portal (the founder's step). -->
+	<key>com.apple.developer.devicecheck.appattest-environment</key>
+	<string>production</string>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<!-- D-159 (ADR-0037): invite links (/join) open the app once the AASA
