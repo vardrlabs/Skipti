@@ -2341,6 +2341,18 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   review; Android's launch decides from the bound record and the vault file's presence (394's mirror cannot change that
   answer); a bound key always locks whatever the setting says; time spent in the unlock prompt is not time away; no
   in-front idle lock. StrongBox is unproven (emulators have none): a real-device run is owed. Status: in D-269.
+- **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
+  body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
+  (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
+  every changed production package read), `npm audit` at high clean in `firebase/functions`; a new framework test runs
+  the real framework the way Cloud Run does (the emulator suite never did). ONE exception, accepted: `firebase/` (the
+  CLI, never in production) keeps one high, tar 7.5.24 (node-tar's advisories of 2026-12-01/02, first patch 8.0.0),
+  because firebase-tools 15.37.0 requires tar ^7.5.21, uses tar only to create App Hosting archives (SKIPTI does not use
+  App Hosting), and every advisory is about extracting or parsing; forcing tar 8 (a four-day-old rewrite) under the tool
+  that deploys production, against its declared range, is the larger risk. Risk if wrong: a tar path we did not trace.
+  Overturn: an override after reading tar 8's diff and rerunning the suite, or a firebase-tools release on tar 8 (check
+  before the next deploy). Nothing deployed: the next Functions deploy changes the runtime as the report says (for
+  Fable's pre-deploy pass and CLOUD-SECURITY that day). Status: in D-270.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
