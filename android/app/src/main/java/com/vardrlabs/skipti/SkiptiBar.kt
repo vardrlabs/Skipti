@@ -275,6 +275,13 @@ object BarDecisions {
      *  padding. The tab root and the large sheet both fold their title by it. */
     fun largeTitleBottomPx(positionY: Int, heightPx: Int, topPadPx: Int): Int = positionY + heightPx + topPadPx
 
+    /** D-268 fix wave (decision 393, the verify review's Minor 1): how far a tab root's large title has folded, 0 to 1:
+     *  the share of its box that has gone under the bar's lower edge ([underPx]: how far the box's top is above that
+     *  edge, negative while it is still below; [heightPx]: the box's height). 1 once the whole title is under the bar,
+     *  where the inline title takes over. What sits behind the large title (Balance's sky scrim) fades by it, so nothing
+     *  dark shows through the bar's glass. The twin of iOS's `LargeTitleScrim.fold(under:height:)`. */
+    fun largeTitleFold(underPx: Float, heightPx: Float): Float = if (heightPx <= 0f) 1f else (underPx / heightPx).coerceIn(0f, 1f)
+
     /** D-234 (L4, decision 92): where a large-title page comes to rest, as UIKit's large title does: a scroll that
      *  stopped with the title partly under the bar (between 0 and [foldPx], the scroll at which its bottom reaches the
      *  bar's) goes back to 0 when less than half way, else on to [foldPx]; anywhere else, or before the title is
@@ -388,17 +395,24 @@ private fun Density.groundPx(size: Size): Int {
     return groundPx
 }
 
+/** D-268 fix wave (decision 393): the large title's fold (0 open, 1 folded under the bar), handed to what is drawn
+ *  behind the title ([TabRootScaffold]'s `titleBehind`: Balance's sky scrim fades by it); null anywhere else. */
+val LocalLargeTitleFold = compositionLocalOf<(() -> Float)?> { null }
+
 /** The height a [fillRemainingHeight] state takes, in px (see [BarDecisions.fillRemainingPx]); -1 while unmeasured. */
 private val LocalTabRootFillPx = compositionLocalOf { 0 }
 
 /** A tab root's state (loading, error, empty) that fills the free space under the title and centres its own content:
  *  use it on the state's box, whose `contentAlignment` is Center. Hidden for the one frame before the space is
- *  measured. Only meaningful inside [TabRootScaffold]. */
+ *  measured ([hideUnmeasured]). Only meaningful inside [TabRootScaffold]. D-268 fix wave (decision 393, M4): Balance's
+ *  whole page column takes it to end a short page on its scene, and must not vanish for that frame (at worst the scene
+ *  sits under the content for one frame before it moves to the foot), so it passes false. */
 @Composable
-fun Modifier.fillRemainingHeight(): Modifier {
+fun Modifier.fillRemainingHeight(hideUnmeasured: Boolean = true): Modifier {
     val px = LocalTabRootFillPx.current
     val height = with(LocalDensity.current) { px.coerceAtLeast(0).toDp() }
-    return this.fillMaxWidth().heightIn(min = height).graphicsLayer { alpha = if (px >= 0) 1f else 0f }
+    val filled = this.fillMaxWidth().heightIn(min = height)
+    return if (hideUnmeasured) filled.graphicsLayer { alpha = if (px >= 0) 1f else 0f } else filled
 }
 
 /** The bar's ground and the hairline under it, faded in once scrolled. D-220 (L-D217-3): the ground is the tab bar's
@@ -541,6 +555,8 @@ fun TabRootScaffold(
     iosPadding: Int = BarDecisions.TAB_ROOT_BASE_PADDING,
     /** D-223 fix wave (F5): the iOS twin's stack spacing under its Norse ornament (Balance's empty state: 12). */
     iosOrnamentSpacing: Int = BarDecisions.CONTENT_SPACING,
+    /** D-268 (decision 388): drawn behind the large title (Balance's sky scrim); nothing by default. */
+    titleBehind: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
@@ -560,6 +576,13 @@ fun TabRootScaffold(
     // bar's height, that is its distance below the bar's lower edge at scroll 0.
     val topPadPx = with(LocalDensity.current) { BarDecisions.CONTENT_TOP_PAD.dp.roundToPx() }
     var titleBottom by remember { mutableIntStateOf(Int.MAX_VALUE) }
+    // D-268 fix wave (decision 393): the large title's top in the content and its height, for its fold (what sits behind
+    // it fades by it: LocalLargeTitleFold).
+    var titleTop by remember { mutableIntStateOf(0) }
+    var titleHeight by remember { mutableIntStateOf(0) }
+    val fold = remember(scroll, barPx) {
+        { BarDecisions.largeTitleFold((barPx - (titleTop - scroll.value)).toFloat(), titleHeight.toFloat()) }
+    }
     // How far the large title's box ends under its baseline, dp: the ornament hangs 8 dp under the BASELINE (iOS's
     // measurement was on the glyph bottom), so it cancels this as well as the column's spacing.
     var belowBaseline by remember { mutableIntStateOf(0) }
@@ -579,18 +602,25 @@ fun TabRootScaffold(
                 .padding(start = 16.dp, end = 16.dp, top = BarDecisions.CONTENT_TOP_PAD.dp, bottom = BarDecisions.CONTENT_BOTTOM_PAD.dp + shellInset),
             verticalArrangement = Arrangement.spacedBy(BarDecisions.CONTENT_SPACING.dp),
         ) {
-            Text(
-                title,
-                style = Type.title(dark, BarDecisions.titleSize(BarForm.TAB_ROOT, collapsed = false)),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                onTextLayout = { layout ->
-                    belowBaseline = with(density) { (layout.size.height - layout.getLineBaseline(0)).toDp().value.roundToInt() }
-                },
-                modifier = Modifier
-                    .semantics { heading() }
-                    .onGloballyPositioned { titleBottom = BarDecisions.largeTitleBottomPx(it.positionInParent().y.roundToInt(), it.size.height, topPadPx) },
-            )
+            CompositionLocalProvider(LocalLargeTitleFold provides fold) {
+                Text(
+                    title,
+                    style = Type.title(dark, BarDecisions.titleSize(BarForm.TAB_ROOT, collapsed = false)),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { layout ->
+                        belowBaseline = with(density) { (layout.size.height - layout.getLineBaseline(0)).toDp().value.roundToInt() }
+                    },
+                    modifier = titleBehind
+                        .semantics { heading() }
+                        .onGloballyPositioned {
+                            val y = it.positionInParent().y.roundToInt()
+                            titleBottom = BarDecisions.largeTitleBottomPx(y, it.size.height, topPadPx)
+                            titleTop = y + topPadPx
+                            titleHeight = it.size.height
+                        },
+                )
+            }
             if (ornament) TitleOrnament(dark, above = BarDecisions.CONTENT_SPACING, belowBaseline = belowBaseline)
             CompositionLocalProvider(LocalTabRootFillPx provides fillPx) {
                 Column(

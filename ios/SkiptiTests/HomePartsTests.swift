@@ -6,35 +6,9 @@ import XCTest
 /// `.drafts/d223/art.out` sections 35 and 36 (worked in Python by `.drafts/d223/art.py`), typed here from that output,
 /// never read back from the Swift. Android's twin is HomePartsTest.
 final class HomePartsTests: XCTestCase {
-    private func person(_ name: String, _ code: String, _ net: Int64) -> PersonNetOut {
-        PersonNetOut(name: name, currencyCode: code, netMinor: net, groupIds: ["g"])
-    }
 
-    /// art.out 36, cases A to F, with a stub formatter so the words are pinned apart from core's money format.
-    func testWhoOwesGoldens() {
-        let stub: (Int64, String) -> String = { minor, _ in "\(minor)" }
-        let cases: [(String, [PersonNetOut], String, [String])] = [
-            ("A the Look Book", [person("Meera", "INR", 180000), person("Sam", "INR", -56000)], "INR",
-             ["Meera owes you 180000", "you owe Sam 56000"]),
-            ("B you owe first", [person("Sam", "INR", -90000), person("Meera", "INR", 20000)], "INR",
-             ["You owe Sam 90000", "Meera owes you 20000"]),
-            ("C three people, two shown",
-             [person("Asha", "INR", 50000), person("Ravi", "INR", 40000), person("Sam", "INR", 1000)], "INR",
-             ["Asha owes you 50000", "Ravi owes you 40000"]),
-            ("D another currency skipped", [person("Lea", "EUR", 9000), person("Meera", "INR", 180000)], "INR",
-             ["Meera owes you 180000"]),
-            ("E one person", [person("Meera", "INR", -2500)], "INR", ["You owe Meera 2500"]),
-            // The negative: nobody in the hero's currency, so the line is not drawn.
-            ("F nobody in the currency", [person("Lea", "EUR", 9000)], "INR", []),
-        ]
-        for (name, people, currency, expected) in cases {
-            let parts = WhoOwes.parts(people, currency: currency, format: stub)
-            XCTAssertEqual(parts, expected, name)
-            XCTAssertLessThanOrEqual(parts.count, 2, name)
-        }
-        XCTAssertEqual(WhoOwes.parts([], currency: "INR", format: stub), [])
-        XCTAssertEqual(WhoOwes.parts([person("Meera", "INR", 100)], currency: nil, format: stub), [], "no hero currency")
-    }
+    // D-268 fix wave (decision 393, M3): the who-owes goldens (art.out 36, A to F) went with `WhoOwes`: they pinned the
+    // old hero's who-owes line (D-223 Q4 a), which D-268's growing hero replaced with core's rows; nothing drew it.
 
     /// art.out 35: ms since the change to words; a negative delta reads as now.
     func testRelativeWhenGoldens() {
@@ -166,9 +140,6 @@ final class HomePartsTests: XCTestCase {
         XCTAssertEqual(LedgerCopy.settledPercent(72), "72% settled")
         XCTAssertEqual(LedgerCopy.loadError, "Could not load the ledger")
         XCTAssertEqual(LatelyCopy.title, "Lately")
-        XCTAssertEqual(OverviewCopy.owesYou("Meera", "₹1,800.00"), "Meera owes you ₹1,800.00")
-        XCTAssertEqual(OverviewCopy.youOwe("Sam", "₹560.00", first: true), "You owe Sam ₹560.00")
-        XCTAssertEqual(OverviewCopy.youOwe("Sam", "₹560.00", first: false), "you owe Sam ₹560.00")
         XCTAssertEqual(RelativeWhen.text(.now), "now")
         XCTAssertEqual(RelativeWhen.text(.minutes(5)), "5 min")
         XCTAssertEqual(RelativeWhen.text(.hours(5)), "5 h")
@@ -176,7 +147,7 @@ final class HomePartsTests: XCTestCase {
         XCTAssertEqual(RelativeWhen.text(.days(5)), "5 days")
         XCTAssertEqual(OverviewCopy.settledShort, "Settled", "kept")
         let all = [LedgerCopy.title, LedgerCopy.owed, LedgerCopy.youOwe, LedgerCopy.settledPercent(1), LedgerCopy.loadError,
-                   LatelyCopy.title, OverviewCopy.owesYou("a", "b"), OverviewCopy.youOwe("a", "b", first: true)]
+                   LatelyCopy.title]
         for text in all { XCTAssertFalse(text.contains("\u{2014}"), "no em dash: \(text)") } // em-dash-ok: the test asserts this dash is absent
     }
 
@@ -201,7 +172,8 @@ final class HomePartsTests: XCTestCase {
         let body = try slice(try appSource("OverviewScreen.swift"), from: "struct OverviewScreen: View {",
                              to: "private func loadUsername()")
         var last = body.startIndex
-        for anchor in ["HomeGreeting(", "hero(overview)", "section(LedgerCopy.title)", "LedgerGrid(", "LatelyCard(",
+        // D-268 (amended on purpose): the growing hero in the old hero's place.
+        for anchor in ["HomeGreeting(", "growingHero(overview)", "section(LedgerCopy.title)", "LedgerGrid(", "LatelyCard(",
                        "section(OverviewCopy.people)"] {
             XCTAssertEqual(count(body, anchor), 1, "once: \(anchor)")
             guard let found = body.range(of: anchor, range: last..<body.endIndex) else {
@@ -221,18 +193,18 @@ final class HomePartsTests: XCTestCase {
         XCTAssertFalse(overview.contains("\"By group\""), "By group's copy")
     }
 
-    /// Design 2 (Q4 a): the who-owes line under the amount, at the hero line's size in the hero's dim, joined by the
-    /// theme's separator; Settle up stays.
+    /// Design 2's who-owes line under the amount is gone: D-268 (amended on purpose, decision 364) gives the hero its
+    /// insight rows instead (core's group rows and the month's spending, BalanceSkyTests), and Settle up stays, as a chip
+    /// (decision 376). The hero's dim in the card themes is unchanged. Android's twin is `the_hero_names_who_owes`.
     func testTheHeroNamesWhoOwes() throws {
-        let hero = try slice(try appSource("OverviewScreen.swift"), from: "private func hero(", to: "private func personRow(")
-        XCTAssertEqual(count(hero, "WhoOwes.parts("), 1)
-        XCTAssertTrue(hero.contains("Separator.text("), "joined by the theme's separator")
-        XCTAssertTrue(hero.contains("size: TypeScale.heroLine)"), "the separator at the line's size")
+        let source = try appSource("OverviewScreen.swift")
+        XCTAssertEqual(count(source, "private func hero("), 0, "the old hero is gone")
+        let hero = try slice(source, from: "private func growingHero(", to: "private var heroRows:")
+        XCTAssertEqual(count(hero, "WhoOwes.parts("), 0, "no who-owes line")
+        XCTAssertTrue(hero.contains("let rows = heroRows"), "the rows instead")
+        XCTAssertTrue(source.contains("return BalanceHero.rows(BalanceHero.state(overview.totals), insights: insights, spent: spending?.out.currencies.first,"))
         XCTAssertTrue(hero.contains("Tokens.onHero.opacity(0.82)"), "the hero's dim")
-        XCTAssertTrue(hero.contains("OverviewCopy.settleUp"), "Settle up stays")
-        let who = try slice(hero, from: "WhoOwes.parts(", to: "FlowChips(")
-        XCTAssertTrue(who.contains(".font(TypeRole.body(TypeScale.heroLine))"), "the line's size")
-        XCTAssertTrue(who.contains(".lineLimit(2)"), "at most two lines")
+        XCTAssertTrue(hero.contains("Button(action: onSettle) { Text(verbatim: OverviewCopy.settleUp) }"), "Settle up stays")
     }
 
     /// L52, L54: the Look Book's card: the tile and name in a row, the line, the small meter, on the glass card; the
@@ -574,12 +546,9 @@ final class HomePartsTests: XCTestCase {
         XCTAssertTrue(load.contains("group: id)"), "core scopes by the group's id")
     }
 
-    /// Views-extra 3: a zero net is settled on a card and skipped by the who-owes line (the next person is then first).
+    /// Views-extra 3: a zero net is settled on a card. (D-268 fix wave, M3: its who-owes half went with `WhoOwes`.)
     func testZeroNetsAreSettledAndSkipped() {
         XCTAssertEqual(LedgerCards.line([CurrencyAmountOut(currencyCode: "INR", amountMinor: 0)]), .settled)
-        let stub: (Int64, String) -> String = { minor, _ in "\(minor)" }
-        XCTAssertEqual(WhoOwes.parts([person("Meera", "INR", 0), person("Sam", "INR", -500)], currency: "INR", format: stub),
-                       ["You owe Sam 500"])
     }
 
     /// D-223 follow-up (R4): Lately's "3 min" words must not go stale while Home is kept alive. Home owns the clock

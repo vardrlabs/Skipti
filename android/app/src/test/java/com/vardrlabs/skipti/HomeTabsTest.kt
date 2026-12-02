@@ -120,6 +120,15 @@ class HomeTabsTest {
                     "M10.268 21a2 2 0 0 0 3.464 0",
                     "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326",
                 ),
+                // D-268: arrow-up, arrow-down and calendar, from upstream's SVGs (lucide-static v1.59.0) read 2026-12-01
+                // (.drafts/052/u5/lucide/); calendar's rect (x 3, y 3, 18 x 18, rx 2) as SVG 2's equivalent path.
+                "arrow-up" to listOf("m5 12 7-7 7 7", "M12 19V5"),
+                "arrow-down" to listOf("M12 5v14", "m19 12-7 7-7-7"),
+                "calendar" to listOf(
+                    "M8 2v3", "M16 2v3",
+                    "M5 3 L19 3 A2 2 0 0 1 21 5 L21 19 A2 2 0 0 1 19 21 L5 21 A2 2 0 0 1 3 19 L3 5 A2 2 0 0 1 5 3 Z",
+                    "M3 9h18",
+                ),
             ),
             TabIcons.PATHS,
         )

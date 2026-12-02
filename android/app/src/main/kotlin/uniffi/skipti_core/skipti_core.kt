@@ -863,6 +863,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_overview(
     ): Int
+    external fun uniffi_skipti_core_checksum_func_ffi_overview_insights(
+    ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_spending(
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_your_effect(
@@ -1089,6 +1091,8 @@ internal object UniffiLib {
     external fun uniffi_skipti_core_fn_func_ffi_group_stats(`expenses`: RustBuffer.ByValue,`viewer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_overview(`groups`: RustBuffer.ByValue,`expenses`: RustBuffer.ByValue,`settlements`: RustBuffer.ByValue,`redistributions`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_skipti_core_fn_func_ffi_overview_insights(`overview`: RustBuffer.ByValue,`named`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_spending(`expenses`: RustBuffer.ByValue,`groups`: RustBuffer.ByValue,`fromMs`: Long,`untilMs`: Long,`view`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1445,6 +1449,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_skipti_core_checksum_func_ffi_overview() != 11671) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_skipti_core_checksum_func_ffi_overview_insights() != 64319) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_skipti_core_checksum_func_ffi_spending() != 10839) {
@@ -3556,6 +3563,66 @@ public object FfiConverterTypeFxRateSetWire: FfiConverterRustBuffer<FxRateSetWir
 
 
 /**
+ * One of the Balance hero's group rows: a group and your net in it, in one
+ * currency.
+ */
+data class GroupInsightOut (
+    var `groupId`: kotlin.String
+    , 
+    /**
+     * The group's name as `named` gives it; None when `named` does not list
+     * the group.
+     */
+    var `groupName`: kotlin.String?
+    , 
+    var `currencyCode`: kotlin.String
+    , 
+    /**
+     * Your net in this group in `currency_code`: positive = money comes to
+     * you.
+     */
+    var `netMinor`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupInsightOut: FfiConverterRustBuffer<GroupInsightOut> {
+    override fun read(buf: ByteBuffer): GroupInsightOut {
+        return GroupInsightOut(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupInsightOut) = (
+            FfiConverterString.allocationSize(value.`groupId`) +
+            FfiConverterOptionalString.allocationSize(value.`groupName`) +
+            FfiConverterString.allocationSize(value.`currencyCode`) +
+            FfiConverterLong.allocationSize(value.`netMinor`)
+    )
+
+    override fun write(value: GroupInsightOut, buf: ByteBuffer) {
+            FfiConverterString.write(value.`groupId`, buf)
+            FfiConverterOptionalString.write(value.`groupName`, buf)
+            FfiConverterString.write(value.`currencyCode`, buf)
+            FfiConverterLong.write(value.`netMinor`, buf)
+    }
+}
+
+
+
+/**
  * D-158: one group key the account holds.
  */
 data class GroupKeyOut (
@@ -4901,6 +4968,57 @@ public object FfiConverterTypeOverviewGroupIn: FfiConverterRustBuffer<OverviewGr
             FfiConverterString.write(value.`viewer`, buf)
             FfiConverterSequenceTypeMemberWire.write(value.`members`, buf)
             FfiConverterSequenceTypeMemberWire.write(value.`removed`, buf)
+    }
+}
+
+
+
+/**
+ * The Balance hero's two group rows. A row with nothing to say is None.
+ */
+data class OverviewInsightsOut (
+    /**
+     * "Owes you the most": in the currency of the largest positive total
+     * (else the first currency with a group owing you), the group with the
+     * largest positive net.
+     */
+    var `owedMost`: GroupInsightOut?
+    , 
+    /**
+     * "You owe the most": in the currency of the most negative total (else
+     * the first currency with a group you owe), the group with the most
+     * negative net.
+     */
+    var `oweMost`: GroupInsightOut?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOverviewInsightsOut: FfiConverterRustBuffer<OverviewInsightsOut> {
+    override fun read(buf: ByteBuffer): OverviewInsightsOut {
+        return OverviewInsightsOut(
+            FfiConverterOptionalTypeGroupInsightOut.read(buf),
+            FfiConverterOptionalTypeGroupInsightOut.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: OverviewInsightsOut) = (
+            FfiConverterOptionalTypeGroupInsightOut.allocationSize(value.`owedMost`) +
+            FfiConverterOptionalTypeGroupInsightOut.allocationSize(value.`oweMost`)
+    )
+
+    override fun write(value: OverviewInsightsOut, buf: ByteBuffer) {
+            FfiConverterOptionalTypeGroupInsightOut.write(value.`owedMost`, buf)
+            FfiConverterOptionalTypeGroupInsightOut.write(value.`oweMost`, buf)
     }
 }
 
@@ -10145,6 +10263,38 @@ public object FfiConverterOptionalTypeExpenseInput: FfiConverterRustBuffer<Expen
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeGroupInsightOut: FfiConverterRustBuffer<GroupInsightOut?> {
+    override fun read(buf: ByteBuffer): GroupInsightOut? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeGroupInsightOut.read(buf)
+    }
+
+    override fun allocationSize(value: GroupInsightOut?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeGroupInsightOut.allocationSize(value)
+        }
+    }
+
+    override fun write(value: GroupInsightOut?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeGroupInsightOut.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeGroupPictureOut: FfiConverterRustBuffer<GroupPictureOut?> {
     override fun read(buf: ByteBuffer): GroupPictureOut? {
         if (buf.get().toInt() == 0) {
@@ -11215,6 +11365,34 @@ public object FfiConverterSequenceTypeMerchantEntry: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeMerchantEntry.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeNamedGroupWire: FfiConverterRustBuffer<List<NamedGroupWire>> {
+    override fun read(buf: ByteBuffer): List<NamedGroupWire> {
+        val len = buf.getInt()
+        return List<NamedGroupWire>(len) {
+            FfiConverterTypeNamedGroupWire.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<NamedGroupWire>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeNamedGroupWire.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<NamedGroupWire>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeNamedGroupWire.write(it, buf)
         }
     }
 }
@@ -13206,6 +13384,22 @@ public object FfiConverterSequenceTypeCondition: FfiConverterRustBuffer<List<Con
         FfiConverterSequenceTypeExpenseInput.lower(`expenses`),
         FfiConverterSequenceTypeSettlementInput.lower(`settlements`),
         FfiConverterSequenceTypeRedistributionInput.lower(`redistributions`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The Balance hero's two group rows (D-268), over the `OverviewOut` that
+         * `ffi_overview` returned and the groups it was given (for their names).
+         */ fun `ffiOverviewInsights`(`overview`: OverviewOut, `named`: List<NamedGroupWire>): OverviewInsightsOut {
+            return FfiConverterTypeOverviewInsightsOut.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_skipti_core_fn_func_ffi_overview_insights(
+    
+        
+        FfiConverterTypeOverviewOut.lower(`overview`),
+        FfiConverterSequenceTypeNamedGroupWire.lower(`named`),_status)
 }
     )
     }

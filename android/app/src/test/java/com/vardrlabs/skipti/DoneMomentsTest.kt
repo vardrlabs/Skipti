@@ -489,7 +489,8 @@ class DoneMomentsTest {
         assertTrue("the window's colour", "DoneDim.window(dark)" in dim)
         assertTrue("out to the window's edges", "positionInRoot()" in dim)
         val shell = kt("AppRoot.kt").substringAfter("internal fun HomeShell(").substringBefore("\n}\n")
-        val ground = shell.indexOf(".auroraBackground(dark)\n    ) {")
+        // D-268 (amended on purpose): the shell's ground is the page art with the tab's sky (decision 375).
+        val ground = shell.indexOf(".pageArt(dark, shellSky)\n    ) {")
         val refresh = shell.indexOf("PullToRefreshBox(")
         assertTrue("the shell's ground is drawn before (under) the dimmed content: $ground $refresh", ground in 0 until refresh)
     }

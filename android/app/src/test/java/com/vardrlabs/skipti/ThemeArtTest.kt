@@ -365,7 +365,8 @@ class ThemeArtTest {
         assertTrue("records the art and its one blur", "content.record(" in ground && "art.recordArtBlur(this)" in ground)
         val root = src("AppRoot.kt")
         val content = root.substringAfter("setContent {").substringBefore("    /** D-158:")
-        val provides = content.indexOf("CompositionLocalProvider(LocalArtBackdrop provides rememberArtBackdrop())")
+        // D-268 fix wave (decision 393, amended on purpose): Balance's word zones are provided beside it.
+        val provides = content.indexOf("CompositionLocalProvider(\n                            LocalArtBackdrop provides rememberArtBackdrop(),\n                            LocalWordZones provides remember { WordZones() },\n                        ) {")
         assertTrue("the root provides it", provides >= 0)
         assertTrue("over AppRoot (and so HomeShell)", content.indexOf("AppRoot(", provides) > provides)
         val backdrop = src("Backdrop.kt")
@@ -1583,7 +1584,8 @@ class ThemeArtTest {
             // plus tile, and the result line take the panel shape.
             "About.kt" to 0, "AddExpenseScreen.kt" to 6, "ExpenseDetailScreen.kt" to 3, "ExpenseListScreen.kt" to 0,
             "GroupScreens.kt" to 0, "GroupSettings.kt" to 2, "RemovalFlow.kt" to 2, "SettleAll.kt" to 1, "SettleScreenProof.kt" to 1,
-            "OverviewTab.kt" to 1,
+            // D-268 (amended on purpose): OverviewTab.kt 2, the insight row's icon tile is a panel too.
+            "OverviewTab.kt" to 2,
         )
         val own = Regex("""RoundedCornerShape\((8|10|12|14|16|18)\.dp\)|RoundedCornerShape\(radius\.dp\)""")
         for ((file, count) in sites) {
@@ -2080,12 +2082,15 @@ class ThemeArtTest {
         assertTrue("the emoji at half the size", "fontSize = (size * 0.5f).sp" in tile)
     }
 
-    /** D-220 (L24): Vardr Labs' hero Settle up is outlined: transparent, a 1 dp onHero border, its words through
-     *  ButtonLook at .08 em, an onHero film when pressed. Aurora and Norse keep the filled slab. */
+    /** D-220 (L24): Vardr Labs' hero button is outlined: transparent, a 1 dp onHero border, its words through
+     *  ButtonLook at .08 em, an onHero film when pressed. Aurora and Norse keep the filled slab. D-268 (amended on purpose,
+     *  decision 376): Settle up is a chip now (the hero pill in Vardr Labs, outlined by PillPaint); the no-group hero's
+     *  Create a group is the HeroButton left. */
     @Test
     fun vardr_hero_settle_is_outlined() {
-        // D-249: both heroes' one action is HeroButton (Settle up, and the no-group hero's Create a group).
-        assertTrue("Settle up is the hero's button", "if (first != null) HeroButton(OverviewCopy.SETTLE_UP, dark, onSettle)" in funBody("OverviewTab.kt", "private fun Hero("))
+        assertTrue("Create a group is the hero's button", "HeroButton(NoGroupHeroCopy.CREATE, dark, onCreate)" in funBody("OverviewTab.kt", "private fun NoGroupHero("))
+        assertFalse("Settle up is no HeroButton", "HeroButton(OverviewCopy.SETTLE_UP" in src("OverviewTab.kt"))
+        assertTrue("Settle up takes the hero pill in the card themes", "Modifier.themePill(PillTone.HERO, dark)" in funBody("OverviewTab.kt", "private fun HeroChip("))
         val hero = funBody("OverviewTab.kt", "private fun HeroButton(")
         val branch = hero.indexOf("if (ButtonLook.of(Appearance.theme) == ButtonLook.OUTLINED)")
         assertTrue("the hero branches on the look", branch >= 0)
