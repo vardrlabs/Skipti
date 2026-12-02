@@ -143,9 +143,12 @@ struct PrimaryButtonStyle: ButtonStyle {
     static let minTouch: CGFloat = 44
     /// D-267: a second, smaller line under the label (the add flow's "You paid, split equally"), `ActionWords`.
     var sub: String? = nil
+    /// D-272 (decision 411): the filled button in the theme's pill shape (Balance's Settle up; Android's
+    /// `PrimaryAction(pill)`); Vardr Labs' outlined button is square either way.
+    var pill = false
 
     func makeBody(configuration: Configuration) -> some View {
-        PrimaryButtonBody(configuration: configuration, tint: tint, compact: compact, sub: sub)
+        PrimaryButtonBody(configuration: configuration, tint: tint, compact: compact, sub: sub, pill: pill)
     }
 }
 
@@ -189,6 +192,7 @@ private struct PrimaryButtonBody: View {
     let tint: Color
     let compact: Bool
     var sub: String? = nil
+    var pill = false
     @Environment(\.isEnabled) private var isEnabled
 
     /// D-267: the padding with a second line (`ActionWords`), else the button's own.
@@ -230,7 +234,7 @@ private struct PrimaryButtonBody: View {
                 .padding(.horizontal, padH)
                 .background(tint.opacity(configuration.isPressed ? 0.8 : 1))
                 .foregroundStyle(Tokens.onAccent)
-                .clipShape(ThemeArt.controlShape(AppearanceState.shared.theme))
+                .clipShape(pill ? ThemeArt.pillShape(AppearanceState.shared.theme) : ThemeArt.controlShape(AppearanceState.shared.theme))
                 // D-234 (L13): dimmed once, as a group: the label over the fill, then both at the disabled alpha
                 // (Android's look); per layer the label sank into the dimmed fill.
                 .compositingGroup()
@@ -393,6 +397,10 @@ struct GlassCard: ViewModifier {
     /// D-213: a wash on the card's own shape, between its fill and its strokes, so a tinted card (a group's
     /// header) keeps Norse's notches and edge and Vardr Labs' frame marks on top.
     var tint: Color? = nil
+    /// D-272 (decision 411's "no borders, soft surface only"): the ground alone (Aurora's material, film and tint,
+    /// Norse's notched gradient, Vardr Labs' surface), without the rim and shadow, Norse's edge and glow, or the hairline
+    /// and frame marks: Balance's facts. Android's `glassCard(soft)`.
+    var soft = false
 
     /// D-212: the theme's radius; Aurora keeps a radius a call site asks for.
     static func resolvedRadius(_ asked: CGFloat?, theme: AppTheme) -> CGFloat {
@@ -407,6 +415,10 @@ struct GlassCard: ViewModifier {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
+                if soft {
+                    // D-272: the ground alone, no line or glow around it (`soft`).
+                    SoftCardGround(theme: theme, radius: r, tint: tint)
+                } else {
                 switch CardStyle.of(theme) {
                 case .glass:
                     // D-226 (L36): the film, the rim and the shadow from the art table (iOS is the reference: the same
@@ -435,14 +447,40 @@ struct GlassCard: ViewModifier {
                         .overlay(FrameMarks(inset: ThemeArt.m("frameInset"), length: ThemeArt.m("frameLength"))
                             .stroke(Tokens.textDim.opacity(Double(ThemeArt.m("frameAlpha"))), lineWidth: 1))
                 }
+                }
             }
+    }
+}
+
+/// D-272 (decision 411's "no borders, soft surface only"): a card's ground alone, per theme: Aurora's material, film and
+/// tint (no rim, no shadow), Norse's notched gradient (no edge, no glow), Vardr Labs' surface (no hairline, no frame
+/// marks). Balance's facts. Android's `glassCard(soft = true)`.
+struct SoftCardGround: View {
+    let theme: AppTheme
+    let radius: CGFloat
+    var tint: Color?
+
+    var body: some View {
+        switch CardStyle.of(theme) {
+        case .glass:
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            shape.fill(.ultraThinMaterial)
+                .overlay(shape.fill(Tokens.surface.opacity(Double(ThemeArt.m("glassFilm")))))
+                .overlay(shape.fill(tint ?? .clear))
+        case .notched:
+            let notch = NotchedRectangle(chamfer: ThemeArt.m("chamfer"))
+            notch.fill(LinearGradient(colors: [ThemeArt.norseCardTop, ThemeArt.norseCardBottom], startPoint: .top, endPoint: .bottom))
+                .overlay(notch.fill(tint ?? .clear))
+        case .framed:
+            Rectangle().fill(Tokens.surface).overlay(Rectangle().fill(tint ?? .clear))
+        }
     }
 }
 
 extension View {
     /// D-176: a frosted card; D-212: the corners and the glass follow the theme.
-    func glassCard(radius: CGFloat? = nil, padding: CGFloat = 16, tint: Color? = nil) -> some View {
-        modifier(GlassCard(radius: radius, padding: padding, tint: tint))
+    func glassCard(radius: CGFloat? = nil, padding: CGFloat = 16, tint: Color? = nil, soft: Bool = false) -> some View {
+        modifier(GlassCard(radius: radius, padding: padding, tint: tint, soft: soft))
     }
 
     /// D-176: the theme's ground behind a scrolling screen: the Aurora glow, or the plain page colour (D-212).

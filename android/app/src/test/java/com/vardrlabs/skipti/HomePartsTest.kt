@@ -348,11 +348,12 @@ class HomePartsTest {
         val body = overviewScreen()
         // D-249: the no-group hero in the hero's place, and Your spending (its label and card) under the ledgers.
         // D-268 (amended on purpose): the growing hero in the old hero's place, and the scene the page's last child;
-        // decision 388: Home's section labels sit on Balance's sky scrim.
+        // decision 388: Home's section labels sit on Balance's sky scrim. D-272 (amended on purpose): the greeting is the
+        // scaffold's headline (before the page), the labels star zones.
         val anchors = listOf(
-            "HomeGreeting(", "NoGroupHero(", "GrowingHero(", "SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))",
-            "LedgerGrid(", "SectionLabel(SpendingCopy.TITLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))", "SpendingCard(",
-            "LatelyCard(", "SectionLabel(OverviewCopy.PEOPLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))",
+            "HomeGreeting(", "NoGroupHero(", "GrowingHero(", "SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp).starZone(dark), color = Tok.text(dark))",
+            "LedgerGrid(", "SectionLabel(SpendingCopy.TITLE, dark, Modifier.padding(top = 4.dp).starZone(dark), color = Tok.text(dark))", "SpendingCard(",
+            "LatelyCard(", "SectionLabel(OverviewCopy.PEOPLE, dark, Modifier.padding(top = 4.dp).starZone(dark), color = Tok.text(dark))",
             "BalanceSceneView(",
         )
         val at = anchors.map { a -> body.indexOf(a).also { assertTrue("'$a' on Home", it >= 0) } }
@@ -368,18 +369,20 @@ class HomePartsTest {
         assertFalse("no By group words", "\"By group\"" in kt("OverviewTab.kt"))
     }
 
-    /** Design 2's who-owes line under the amount is gone: D-268 (amended on purpose, decision 364) gives the hero its
-     *  insight rows instead (core's group rows and the month's spending, BalanceSkyTest), and Settle up stays, as a chip
-     *  (decision 376). The hero's dim in the card themes is unchanged. */
+    /** Design 2's who-owes line under the amount is gone: D-268 (amended on purpose, decision 364) gave the hero its
+     *  insight rows instead; D-272 (amended on purpose, decision 411) makes them the two facts (core's group rows,
+     *  BalanceSkyTest) and folds the month's spending into the context line; Settle up stays, a filled pill. The hero is
+     *  on the page's own ground in every theme (no card, so no on-hero dim). */
     @Test
     fun the_hero_names_who_owes() {
         assertEquals("the old hero is gone", 0, kt("OverviewTab.kt").split("private fun Hero(").size - 1)
         val hero = fn("OverviewTab.kt", "private fun GrowingHero(")
         assertFalse("no who-owes line", "WhoOwes.parts(" in hero)
         assertFalse("no who-owes line", "Separator.annotated(owes)" in hero)
-        assertTrue("the rows instead", "BalanceHero.rows(state, insights, spent, viewLabel, spendingOnHome)" in hero)
-        assertTrue("the hero's dim", "Tok.onHero(dark).copy(alpha = 0.82f)" in hero)
-        assertTrue("Settle up stays", "HeroChip(OverviewCopy.SETTLE_UP, onSky, dark, onClick = onSettle)" in hero)
+        assertTrue("the facts instead", "val facts = BalanceHero.facts(state, insights)" in hero)
+        assertTrue("the context line", "Separator.annotated(BalanceHero.context(groupCount, spentText))" in hero)
+        assertFalse("the page's inks in every theme", "Tok.onHero" in hero)
+        assertTrue("Settle up stays", "OverviewCopy.SETTLE_UP, dark, compact = true, pill = true," in hero)
     }
 
     /** Design 3 and 4 (L52, L54): the Look Book's card, its values and its line, and the grid. */
@@ -549,8 +552,8 @@ class HomePartsTest {
         assertTrue("the tab root's sides", "padding(start = 16.dp, end = 16.dp," in kt("SkiptiBar.kt"))
         assertTrue("iOS's", "        .padding(16)\n        .frame(maxWidth: .infinity, maxHeight: .infinity)" in swift("HomeParts.swift"))
         // Balance's own empty title takes the same role and size.
-        // D-268 fix wave (decision 393, amended on purpose): with its own star zone and scrim on Balance's sky.
-        assertTrue("Text(title, style = Type.name(dark, TypeScale.emptyTitle.toInt()), modifier = Modifier.skyScrim(dark))" in fn("OverviewTab.kt", "private fun EmptyHome("))
+        // D-268 fix wave (decision 393), D-272 (amended on purpose): a star zone on Balance's night sky.
+        assertTrue("Text(title, style = Type.name(dark, TypeScale.emptyTitle.toInt()), modifier = Modifier.starZone(dark))" in fn("OverviewTab.kt", "private fun EmptyHome("))
     }
 
     /** Design 8 (L-D217-1): the plain Groups card's spacing is iOS's, from the one table, and its row has no 48 dp floor
@@ -634,11 +637,11 @@ class HomePartsTest {
     /** F4: Home's two section labels take iOS's `section()` top padding (4). */
     @Test
     fun home_section_labels_take_ioss_top_padding() {
-        // D-268 (decision 388, amended on purpose): iOS's label carries Balance's sky scrim inside its top padding.
-        assertTrue("iOS's", "Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).skyScrim().padding(.top, 4)" in swift("OverviewScreen.swift"))
+        // D-268 (decision 388), D-272 (amended on purpose): iOS's label is a star zone inside its top padding.
+        assertTrue("iOS's", "Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).starZone().padding(.top, 4)" in swift("OverviewScreen.swift"))
         val home = overviewScreen()
         // D-249: + Your spending's. D-268 (decision 388, amended on purpose): each on Balance's sky scrim.
-        assertEquals("the three labels", 3, home.split("dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))").size - 1)
+        assertEquals("the three labels", 3, home.split("dark, Modifier.padding(top = 4.dp).starZone(dark), color = Tok.text(dark))").size - 1)
     }
 
     /** F5: Norse's ornament on a tab root. iOS draws it in the scroll content with a negative top padding whose padded
@@ -657,11 +660,14 @@ class HomePartsTest {
         assertTrue("static let titleBottomInset: CGFloat = 15" in swift("ThemeArt.swift"))
         // The scaffold applies it in Norse only, and Home's empty state hands over iOS's empty VStack spacing.
         val bar = kt("SkiptiBar.kt")
+        // D-272 (amended on purpose): a headline root (Balance) takes none of it (it has no title and no ornament).
         assertTrue(
-            "val extraTop = BarDecisions.tabRootExtra(iosPadding) + " +
+            "val extraTop = if (headline != null) 0 else BarDecisions.tabRootExtra(iosPadding) + " +
                 "(if (ornament && TitleOrnaments.shows(Appearance.theme)) TitleOrnaments.contentShift(iosPadding, iosOrnamentSpacing) else 0)" in bar,
         )
-        assertTrue("iOS's empty()", "VStack(alignment: .leading, spacing: 12) {\n            if TitleOrnament.shows(AppearanceState.shared.theme) { TitleOrnament(above: 16) }" in swift("OverviewScreen.swift"))
+        // D-272 (amended on purpose): Balance has no title, so no ornament (iOS's empty() starts with the headline).
+        assertTrue("iOS's empty()", "VStack(alignment: .leading, spacing: 14) {\n            // D-272" in swift("OverviewScreen.swift"))
+        assertFalse("TitleOrnament(" in swift("OverviewScreen.swift"))
         assertEquals(12, HomeEmpty.SPACING)
         assertTrue("iosOrnamentSpacing = if (emptyHome) HomeEmpty.SPACING else BarDecisions.CONTENT_SPACING," in overviewScreen())
         // D-249: only "Add your name" is an empty state now (with no group yet the hero asks, in the page's stack).

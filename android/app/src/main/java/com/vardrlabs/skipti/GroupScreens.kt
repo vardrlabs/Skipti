@@ -815,11 +815,14 @@ private fun MemberRow(
 /** Filled accent; dims when disabled (the D-128 rule, Android's shape). D-213: Vardr Labs draws it outlined.
  *  [modifier] is the layout the call site wants (full width by default). D-221 (Design 10): [compact] is iOS's
  *  `PrimaryButtonStyle(compact: true)`, the next cards' trailing button: its own width (no full width unless the call
- *  site asks), the label at 15, padding 16 / 10, the same looks, shape and dimming. */
+ *  site asks), the label at 15, padding 16 / 10, the same looks, shape and dimming. D-272 (decision 411): [pill] draws the
+ *  filled button in the theme's pill shape (Balance's Settle up; iOS's `PrimaryButtonStyle(pill:)`); Vardr Labs'
+ *  outlined button is square either way. */
 @Composable
 internal fun PrimaryAction(
     label: String, dark: Boolean, enabled: Boolean = true, tint: Color? = null,
     compact: Boolean = false,
+    pill: Boolean = false,
     modifier: Modifier = if (compact) Modifier else Modifier.fillMaxWidth(),
     /** D-267: a second, smaller line under the label (the add flow's "You paid, split equally"). */
     sub: String? = null,
@@ -859,7 +862,7 @@ internal fun PrimaryAction(
             disabledContainerColor = tint ?: Tok.accent(dark),
             disabledContentColor = Tok.onAccent(dark),
         ),
-        shape = ThemeArt.controlShape(Appearance.theme),
+        shape = if (pill) ThemeArt.pillShape(Appearance.theme) else ThemeArt.controlShape(Appearance.theme),
         contentPadding = padding,
         modifier = modifier.heightIn(min = minHeight).alpha(enabledAlpha(enabled)),
     ) {

@@ -1371,7 +1371,8 @@ class ThemeMotionTest {
         // and handed to the one drawing (auroraArt, [field]); decision 388: at the strength the glass allows.
         // Decision 393 (amended on purpose): and the words' zones, in the bled area's frame.
         assertTrue("curtains", "val field = if (balance && dark) {\n                BalanceStars(\n                    t, still = !motion.tick, BalanceSky.starStrength(TabBarGround.blurs(Build.VERSION.SDK_INT)),\n                    zones?.local(origin[0] - b.left, origin[1] - b.top).orEmpty(),\n                )\n            } else {\n                null\n            }\n            bled(b) {" in curtains)
-        assertEquals("the art drawn or recorded, bled", 2, curtains.split("auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field)").size - 1)
+        // D-272 (amended on purpose): and Balance's soft fade, the drawing's last layer.
+        assertEquals("the art drawn or recorded, bled", 2, curtains.split("auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field, veil)").size - 1)
         val art = motion.substringAfter("private fun DrawScope.auroraArt(").substringBefore("\n}\n")
         assertTrue("night and dawn", "if (dark) nightSkyBody() else dawnBody()" in art)
         assertTrue("then the curtains", "with(ArtDraw) { curtains(t, dark, curtainStrength, starStrength, layer, cache) }" in art)
@@ -1453,7 +1454,8 @@ class ThemeMotionTest {
         // D-245: the welcome's Skip, its back chevron (decision 198) and its "Welcome to" lead sit on the ground: + 3
         // (iOS's twin went 2 to 5).
         // D-267: 7, the add flow's section links on the page ground (All categories, Change), one call.
-        assertEquals(7, count("Tok.groundAccent("))
+        // D-272: 8, Balance's "See all N groups" on the page ground (iOS's twin went 6 to 7).
+        assertEquals(8, count("Tok.groundAccent("))
     }
 
     @Test

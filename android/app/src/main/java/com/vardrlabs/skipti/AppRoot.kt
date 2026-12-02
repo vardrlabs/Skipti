@@ -1473,6 +1473,8 @@ internal fun HomeShell(
                                 onSeeAllActivity = { route = "activity" },
                                 keep = homeKeep,
                                 onOpenSpending = { spendingOpen = SpendingOpen.CARD },
+                                // D-272: the hero's "See all N groups" (iOS: the Groups tab).
+                                onSeeGroups = { selectedName = HomeTab.GROUPS.name },
                             )
                         } else {
                             GroupsTab(

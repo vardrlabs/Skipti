@@ -112,7 +112,9 @@ class SkiptiBarTest {
         // D-217 look fix 1: the tab root's alone now (the scaffold's padding and its collapse arithmetic) and the proof
         // rows'; a pushed page and a sheet start where iOS's container does ([scrollTop], [formTop], [LARGE_SHEET_TOP]).
         // D-260 (G-13): the proof rows moved to src/debug's BarProof.kt.
-        assertEquals(2, src.split("BarDecisions.CONTENT_TOP_PAD").size - 1)
+        // D-272 (amended on purpose): one read, the scaffold's `topPad` (a headline root starts at the bar's top instead).
+        assertEquals(1, src.split("BarDecisions.CONTENT_TOP_PAD").size - 1)
+        assertTrue(src.contains("val topPad = if (headline != null) BarDecisions.HEADLINE_TOP_PAD else BarDecisions.CONTENT_TOP_PAD"))
         assertEquals(1, AppSources.read("BarProof.kt").split("BarDecisions.CONTENT_TOP_PAD").size - 1)
         assertEquals(1, src.split("= CONTENT_TOP_PAD + LARGE_SHEET_TITLE_EXTRA").size - 1)
     }
@@ -147,7 +149,9 @@ class SkiptiBarTest {
         val detail = swift("ExpenseDetailView.swift")
         assertTrue(detail.contains("ScrollView { content(expense) }"))
         assertTrue(detail.contains("        .padding(16)\n        .frame(maxWidth: .infinity, alignment: .leading)\n    }"))
-        assertTrue(swift("OverviewScreen.swift").contains("                    .padding(16)\n                    .shellScrollTop() // D-205"))
+        // D-272 (amended on purpose): Balance's content starts at the bar's top (its headline in the bar's band).
+        assertTrue(swift("OverviewScreen.swift").contains("                    .padding(.horizontal, 16)\n                    .padding(.bottom, 16)\n"))
+        assertTrue(swift("OverviewScreen.swift").contains("                    .padding(.top, BalanceHeadline.topInset)\n                    .shellScrollTop() // D-205"))
         assertTrue(swift("ExpenseListView.swift").contains("                    .padding(16)\n                    .shellScrollTop() // D-205"))
         assertTrue(swift("SettleAll.swift").contains("            .padding(16)\n            .shellScrollTop() // D-205"))
         assertTrue(swift("GroupsScreen.swift").contains("            .padding(.vertical, 8)\n            .shellScrollTop() // D-205"))
@@ -164,7 +168,8 @@ class SkiptiBarTest {
         assertTrue(bar.contains("top: Dp = BarDecisions.scrollTop(side.value).dp,"))
         assertTrue(bar.contains("top: Dp = (if (largeTitle) BarDecisions.LARGE_SHEET_TOP else BarDecisions.scrollTop(side.value)).dp,"))
         assertTrue(bar.contains("val topPadPx = with(LocalDensity.current) { top.roundToPx() }"))
-        assertTrue(bar.contains("val extraTop = BarDecisions.tabRootExtra(iosPadding)"))
+        // D-272 (amended on purpose): none for a headline root (Balance), which has no large title to clear.
+        assertTrue(bar.contains("val extraTop = if (headline != null) 0 else BarDecisions.tabRootExtra(iosPadding)"))
         for (file in listOf("OverviewTab.kt", "SettleAll.kt")) {
             assertTrue("$file pads 16", screen(file).contains("iosPadding = BarDecisions.TAB_ROOT_ROOMY_PADDING,"))
         }
@@ -429,10 +434,11 @@ class SkiptiBarTest {
         assertEquals(276, BarDecisions.largeTitleBottomPx(positionY = 0, heightPx = 120, topPadPx = 156))
         assertEquals(306, BarDecisions.largeTitleBottomPx(positionY = 30, heightPx = 120, topPadPx = 156))
         val src = source()
-        // D-268 fix wave (decision 393 fold fix, amended on purpose): the tab root reads its title's place once into `y`
-        // (its fold needs the top too); the large sheet keeps the one-line form.
-        assertEquals(1, src.split("titleBottom = BarDecisions.largeTitleBottomPx(it.positionInParent().y.roundToInt(), it.size.height, topPadPx)").size - 1)
-        assertEquals(1, src.split("titleBottom = BarDecisions.largeTitleBottomPx(y, it.size.height, topPadPx)").size - 1)
+        // D-268 fix wave (decision 393 fold fix) read the tab root's title place into `y`; D-272 (amended on purpose): the
+        // fold went with the title scrim, so the tab root's title and its headline (D-272) both take the one-line form,
+        // as the large sheet does.
+        assertEquals(3, src.split("titleBottom = BarDecisions.largeTitleBottomPx(it.positionInParent().y.roundToInt(), it.size.height, topPadPx)").size - 1)
+        assertEquals(0, src.split("titleBottom = BarDecisions.largeTitleBottomPx(y, it.size.height, topPadPx)").size - 1)
         assertFalse(src.contains("it.positionInParent().y.roundToInt() + it.size.height + topPadPx"))
         assertTrue(src.contains("val largeBottom = remember { { titleBottom } }"))
         assertTrue(src.contains("largeTitleBottom = if (largeTitle) largeBottom else null"))
@@ -703,7 +709,13 @@ class SkiptiBarTest {
             assertEquals("$file: one scaffold", 1, text.split("TabRootScaffold(").size - 1)
             val call = text.substringAfter("TabRootScaffold(").substringBefore(") {")
             assertTrue("$file: $title in $call", call.contains(title))
-            assertTrue("$file: ornament = true", call.contains("ornament = true"))
+            // D-272 (amended on purpose): Balance has no large title (decision 411): no ornament, a headline instead.
+            if (file == "OverviewTab.kt") {
+                assertTrue("$file: ornament = false", call.contains("ornament = false"))
+                assertTrue("$file: a headline", call.contains("headline = {"))
+            } else {
+                assertTrue("$file: ornament = true", call.contains("ornament = true"))
+            }
         }
         // The scaffold's own ornament is `above` the shared content spacing, with no number a root can get wrong.
         val bar = source()

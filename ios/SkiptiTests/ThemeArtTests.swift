@@ -1205,7 +1205,6 @@ final class ThemeArtTests: XCTestCase {
     /// but the pill shape itself (ThemeArt.swift) and C1's Aurora tab pill (SkiptiTabBar.swift).
     func testEveryPillIsThemePill() throws {
         let sites: [(file: String, call: String)] = [
-            ("OverviewScreen.swift", ".themePill(.hero)"),
             ("OverviewScreen.swift", ".themePill(.photo)"),
             ("ExpenseListView.swift", ".themePill(on ? .selected : .unselected, onPage: true)"),
             ("GroupsScreen.swift", ".themePill(.accent)"),
@@ -1220,7 +1219,8 @@ final class ThemeArtTests: XCTestCase {
             XCTAssertEqual(count(try appSource(site.file), site.call), 1, "\(site.file): \(site.call)")
         }
         let calls: [String: Int] = [
-            "OverviewScreen.swift": 2, "ExpenseListView.swift": 1, "GroupsScreen.swift": 2, "RemovalFlow.swift": 1,
+            // D-272 (amended on purpose): 1, the hero chips went (decision 411); Settle up is the primary pill.
+            "OverviewScreen.swift": 1, "ExpenseListView.swift": 1, "GroupsScreen.swift": 2, "RemovalFlow.swift": 1,
             "AddExpenseScreen.swift": 1, "People.swift": 1, "YouProgress.swift": 1,
         ]
         for (file, n) in calls {
@@ -1432,8 +1432,9 @@ final class ThemeArtTests: XCTestCase {
             // D-225: About's panels are glass cards.
             // D-248 (U30.4): the Expenses list's Undo foot panel went (the delete's Undo is the toast).
             ("About.swift", 0), ("ExpenseDetailView.swift", 4), ("ExpenseListView.swift", 0), ("SettleScreen.swift", 1),
-            // D-268 (amended on purpose): OverviewScreen.swift 2, the growing hero's insight tile is a panel too.
-            ("GroupSettings.swift", 2), ("RemovalFlow.swift", 2), ("SettleAll.swift", 1), ("OverviewScreen.swift", 2),
+            // D-268 (amended on purpose): OverviewScreen.swift 2, the growing hero's insight tile is a panel too. D-272
+            // (amended on purpose): 1, the facts have no icon tile (decision 411).
+            ("GroupSettings.swift", 2), ("RemovalFlow.swift", 2), ("SettleAll.swift", 1), ("OverviewScreen.swift", 1),
         ]
         for site in sites {
             let text = try appSource(site.file)
@@ -1751,7 +1752,9 @@ final class ThemeArtTests: XCTestCase {
     /// D-217: the four tab roots carry the ornament (it hangs under their large title); You has an inline title and
     /// no ornament, and no pushed page has one.
     func testTheOrnamentSitsOnTheFourRoots() throws {
-        for file in ["OverviewScreen.swift", "ExpenseListView.swift", "GroupsScreen.swift", "SettleAll.swift"] {
+        // D-272 (amended on purpose): Balance has no large title (decision 411), so no ornament: three roots carry it.
+        XCTAssertFalse(try appSource("OverviewScreen.swift").contains("TitleOrnament("))
+        for file in ["ExpenseListView.swift", "GroupsScreen.swift", "SettleAll.swift"] {
             XCTAssertTrue(try appSource(file).contains("TitleOrnament("), file)
         }
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -1760,7 +1763,7 @@ final class ThemeArtTests: XCTestCase {
         let users = try files.filter { try appSource($0).contains("TitleOrnament(") }.sorted()
         // D-245 (U9, the approved mock-up v2): the welcome's centred titles carry it in Norse too (a full-screen page with
         // its own large titles, not a pushed page).
-        XCTAssertEqual(users, ["ExpenseListView.swift", "GroupsScreen.swift", "OverviewScreen.swift", "SettleAll.swift", "Welcome.swift"],
+        XCTAssertEqual(users, ["ExpenseListView.swift", "GroupsScreen.swift", "SettleAll.swift", "Welcome.swift"],
                        "the ornament belongs to the four tab roots and the welcome (not You)")
     }
 
@@ -1779,7 +1782,7 @@ final class ThemeArtTests: XCTestCase {
         // Every call site, the empty and error states included, names its own padding: exact counts per `above:`
         // value, and the per-file total equals the sum, so a site with a wrong or missing `above:` goes red.
         let sites: [(file: String, above: [String: Int])] = [
-            ("OverviewScreen.swift", ["16": 2]),                 // the scrolling root and Balance's empty state
+            // D-272 (amended on purpose): OverviewScreen.swift none (Balance has no large title).
             ("GroupsScreen.swift", ["8": 1]),
             ("SettleAll.swift", ["16": 1]),
             ("ExpenseListView.swift", ["16": 1, "0": 2]),        // the list, then the error and empty states
@@ -2144,7 +2147,8 @@ final class ThemeArtTests: XCTestCase {
         let style = try slice(tokens, from: "struct PrimaryButtonStyle: ButtonStyle {", to: "\n}\n")
         XCTAssertTrue(style.contains("var compact = false"))
         // D-267 (amended on purpose): a second line (`sub`, ActionWords) rides along; the compact rule is unchanged.
-        XCTAssertTrue(style.contains("PrimaryButtonBody(configuration: configuration, tint: tint, compact: compact, sub: sub)"))
+        // D-272 (amended on purpose): and `pill`, the theme's pill shape on request (Balance's Settle up).
+        XCTAssertTrue(style.contains("PrimaryButtonBody(configuration: configuration, tint: tint, compact: compact, sub: sub, pill: pill)"))
         let body = try slice(tokens, from: "private struct PrimaryButtonBody: View {", to: "\n}\n")
         XCTAssertTrue(body.contains("private var maxWidth: CGFloat? { compact ? nil : .infinity }"), "no full width when compact")
         XCTAssertEqual(count(body, ".frame(maxWidth: maxWidth)"), 2, "both looks")
@@ -2160,7 +2164,7 @@ final class ThemeArtTests: XCTestCase {
         XCTAssertTrue(body.contains("private var padH: CGFloat { sub != nil ? ActionWords<EmptyView>.subPadH : (compact ? 16 : 18) }"))
         XCTAssertTrue(body.contains("ButtonLook.of("), "the same filled and outlined looks")
         XCTAssertEqual(count(body, "ButtonLook.disabledAlpha"), 2, "the same disabled alpha")
-        XCTAssertTrue(body.contains(".clipShape(ThemeArt.controlShape(AppearanceState.shared.theme))"), "the same shape")
+        XCTAssertTrue(body.contains(".clipShape(pill ? ThemeArt.pillShape(AppearanceState.shared.theme) : ThemeArt.controlShape(AppearanceState.shared.theme))"), "the same shape")
     }
 }
 
