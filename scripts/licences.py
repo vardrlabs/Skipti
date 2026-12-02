@@ -704,7 +704,8 @@ def spdx_text(ident):
 # v1.59.0): `x` and `lock` are (ISC and MIT); D-231 (read 2026-10-19, lucide-static
 # v1.59.0): `sparkles` is not (ISC only; Feather has no sparkles); D-249 (read
 # 2026-10-21, lucide-static v1.59.0): `chart-pie` is not (ISC only); D-265 (read
-# 2026-12-01, lucide-static v1.59.0): `pin` is not (ISC only; Feather has no pin).
+# 2026-12-01, lucide-static v1.59.0): `pin` is not (ISC only; Feather has no pin); D-266
+# (read 2026-12-01, lucide-static v1.59.0): `bell` is not (ISC only).
 LUCIDE_ISC = """ISC License
 
 Copyright (c) 2026 Lucide Icons and Contributors

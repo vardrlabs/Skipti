@@ -1490,7 +1490,8 @@ class ThemeArtTest {
             }
         }
         // D-245: + the welcome's five places (W1), each in the theme's person tile. D-249: + Just me's ᛁ tile.
-        assertEquals("the six tiles (group header, milestone seal, removal person, D-222 You's settings tile, D-245 W1's places, D-249 Just me)", 6, callers)
+        // D-266: + the notifications step's bell tile.
+        assertEquals("the seven tiles (group header, milestone seal, removal person, D-222 You's settings tile, D-245 W1's places, D-249 Just me, D-266 the bell)", 7, callers)
     }
 
     /** iOS's `static let disabledAlpha: Double = 0.45` (read from ThemeArt.swift) is Android's constant. */

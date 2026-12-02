@@ -167,10 +167,135 @@ class ApprovalTest {
             val m = line.matchEntire(l) ?: error("not one literal on one line: $l")
             m.groupValues[1].replace(Regex("([A-Z])"), "_$1").uppercase() to m.groupValues[2]
         }
-        assertEquals(15, ios.size)
+        // D-266: + the ask, its hint and the no-mail line.
+        assertEquals(18, ios.size)
         assertEquals(ios, copyFields())
         // Not vacuous: one changed letter is seen.
         assertNotEquals(ios + ("DONE" to "Done."), copyFields())
+    }
+
+    // ---- D-266 (decisions 341, 353): Ask for approval ----
+
+    private data class Mail(val phone: String, val name: String?, val uid: String, val body: String, val url: String)
+
+    /** The golden table, written out by hand from `.drafts/052/u3/mail_golden.py` (Python's own RFC 3986 quoting, not
+     *  this code): both phones, a name and none (null, blank), a mixed-case ending, a name needing percent-encoding
+     *  (`&`, `?`, `#`, `+`, a space, an accented letter), an id shorter than six. iOS's ApprovalTests holds the same rows. */
+    private val mailGoldens = listOf(
+        Mail("iPhone", "Sam Rivera", "kT4pQ8wLzR2vNs7F3a9C", "Hello,\n\nI just signed up for SKIPTI on my iPhone and I'm waiting for approval. My name in the app is Sam Rivera and my account id ends in 7F3a9C.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20iPhone%20and%20I%27m%20waiting%20for%20approval.%20My%20name%20in%20the%20app%20is%20Sam%20Rivera%20and%20my%20account%20id%20ends%20in%207F3a9C.%0D%0A%0D%0AThank%20you."),
+        Mail("Android phone", "Sam Rivera", "kT4pQ8wLzR2vNs7F3a9C", "Hello,\n\nI just signed up for SKIPTI on my Android phone and I'm waiting for approval. My name in the app is Sam Rivera and my account id ends in 7F3a9C.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20Android%20phone%20and%20I%27m%20waiting%20for%20approval.%20My%20name%20in%20the%20app%20is%20Sam%20Rivera%20and%20my%20account%20id%20ends%20in%207F3a9C.%0D%0A%0D%0AThank%20you."),
+        Mail("iPhone", null, "kT4pQ8wLzR2vNs7F3a9C", "Hello,\n\nI just signed up for SKIPTI on my iPhone and I'm waiting for approval. My account id ends in 7F3a9C.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20iPhone%20and%20I%27m%20waiting%20for%20approval.%20My%20account%20id%20ends%20in%207F3a9C.%0D%0A%0D%0AThank%20you."),
+        Mail("Android phone", "   ", "kT4pQ8wLzR2vNs7F3a9C", "Hello,\n\nI just signed up for SKIPTI on my Android phone and I'm waiting for approval. My account id ends in 7F3a9C.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20Android%20phone%20and%20I%27m%20waiting%20for%20approval.%20My%20account%20id%20ends%20in%207F3a9C.%0D%0A%0D%0AThank%20you."),
+        Mail("iPhone", "Zoë & Ana? #1 +x", "uSeR0000000000aBcDeF", "Hello,\n\nI just signed up for SKIPTI on my iPhone and I'm waiting for approval. My name in the app is Zoë & Ana? #1 +x and my account id ends in aBcDeF.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20iPhone%20and%20I%27m%20waiting%20for%20approval.%20My%20name%20in%20the%20app%20is%20Zo%C3%AB%20%26%20Ana%3F%20%231%20%2Bx%20and%20my%20account%20id%20ends%20in%20aBcDeF.%0D%0A%0D%0AThank%20you."),
+        Mail("Android phone", "Zoë & Ana? #1 +x", "uSeR0000000000aBcDeF", "Hello,\n\nI just signed up for SKIPTI on my Android phone and I'm waiting for approval. My name in the app is Zoë & Ana? #1 +x and my account id ends in aBcDeF.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20Android%20phone%20and%20I%27m%20waiting%20for%20approval.%20My%20name%20in%20the%20app%20is%20Zo%C3%AB%20%26%20Ana%3F%20%231%20%2Bx%20and%20my%20account%20id%20ends%20in%20aBcDeF.%0D%0A%0D%0AThank%20you."),
+        Mail("iPhone", "Sam", "abc", "Hello,\n\nI just signed up for SKIPTI on my iPhone and I'm waiting for approval. My name in the app is Sam and my account id ends in abc.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20iPhone%20and%20I%27m%20waiting%20for%20approval.%20My%20name%20in%20the%20app%20is%20Sam%20and%20my%20account%20id%20ends%20in%20abc.%0D%0A%0D%0AThank%20you."),
+    )
+
+    @Test
+    fun the_approval_email_is_the_golden_table() {
+        for (m in mailGoldens) {
+            assertEquals(m.toString(), m.body, ApprovalMail.body(m.phone, m.name, m.uid))
+            assertEquals(m.toString(), m.url, ApprovalMail.url(m.phone, m.name, m.uid))
+        }
+        assertEquals("skipti@vardrlabs.com", ApprovalMail.TO)
+        assertEquals("Please approve my SKIPTI account", ApprovalMail.SUBJECT)
+        assertEquals("Android phone", ApprovalMail.PHONE)
+        // The ending is the admin page's `uid.slice(-6)`: the same case, the whole id when shorter.
+        assertEquals("7F3a9C", ApprovalMail.ending("kT4pQ8wLzR2vNs7F3a9C"))
+        assertEquals("abc", ApprovalMail.ending("abc"))
+        // Negatives: a plus is never left as a plus (a mail app reads it as a space), a line break is CRLF, nothing
+        // lowercase-hex.
+        val url = ApprovalMail.url("iPhone", "a+b", "uid123")
+        assertTrue("%2B" in url && "a+b" !in url)
+        val lines = url.replace("%0D%0A", "")
+        assertTrue("%0D%0A" in url)
+        assertFalse("%0A" in lines || "%0D" in lines)
+        assertFalse(Regex("%(?![0-9A-F]{2})").containsMatchIn(url))
+        assertNotEquals(ApprovalMail.body("iPhone", "Sam", "abcdefgh"), ApprovalMail.body("iPhone", null, "abcdefgh"))
+    }
+
+    /** Twin parity: iOS's golden rows (ApprovalTests.swift `mailGoldens`, one row a line) are this table, row for row. */
+    @Test
+    fun the_email_goldens_are_ios_own() {
+        val text = slice(File("../../ios/SkiptiTests/ApprovalTests.swift").readText(), "static let mailGoldens", "\n    ]")
+        fun lit(s: String): String? = if (s == "nil") null else s.removeSurrounding("\"").replace("\\n", "\n")
+        val row = Regex("""^        \(("[^"]*"), ("[^"]*"|nil), ("[^"]*"), ("[^"]*"), ("[^"]*")\),$""")
+        val ios = text.lines().filter { it.startsWith("        (") }.map { l ->
+            val g = (row.matchEntire(l) ?: error("not one row on one line: $l")).groupValues
+            Mail(lit(g[1])!!, lit(g[2]), lit(g[3])!!, lit(g[4])!!, lit(g[5])!!)
+        }
+        assertEquals(7, ios.size)
+        assertEquals(ios, mailGoldens)
+        // Not vacuous: one changed letter is seen.
+        assertNotEquals(ios, mailGoldens.mapIndexed { i, m -> if (i == 0) m.copy(name = "Sam rivera") else m })
+    }
+
+    /** The button shows only for a signed-in account that waits: never without an account, never once approved, never
+     *  when not approved (that account cannot be approved by asking). */
+    @Test
+    fun ask_for_approval_shows_only_while_waiting() {
+        for (state in ApprovalState.entries) {
+            assertFalse("no account ($state)", ApprovalAsk.shows(signedIn = false, state = state))
+            assertEquals("$state", state == ApprovalState.PENDING, ApprovalAsk.shows(signedIn = true, state = state))
+        }
+        assertEquals("Ask for approval", ApprovalCopy.ASK)
+        assertEquals("Opens your email app with a message to skipti@vardrlabs.com. You can read it before you send it.", ApprovalCopy.ASK_HINT)
+        assertEquals(
+            "No email app is set up on this phone. Write to skipti@vardrlabs.com and give your account ending 7F3a9C.",
+            ApprovalCopy.noMail("kT4pQ8wLzR2vNs7F3a9C"),
+        )
+        assertTrue("the hint names the address the email goes to", ApprovalMail.TO in ApprovalCopy.ASK_HINT)
+    }
+
+    /** Where it is: the waiting Sync card, the join pages' waiting block, Find on SKIPTI's and a group's invite line; the
+     *  button draws itself only through [ApprovalAsk.shows]; the mail goes out through ACTION_SENDTO built from the
+     *  pure parts (decision 370), and no app taking it shows the no-mail line. */
+    @Test
+    fun ask_for_approval_sits_where_the_account_waits() {
+        val invites = main("Invites.kt")
+        val ask = slice(invites, "fun AskForApproval(", "\n}\n")
+        assertTrue("if (!ApprovalAsk.shows(Account.isSignedIn(), Approval.state)) return" in ask)
+        assertTrue("SecondaryAction(ApprovalCopy.ASK, dark)" in ask)
+        assertTrue("CardCaption(ApprovalCopy.ASK_HINT, dark)" in ask)
+        assertTrue("noMail = if (ApprovalMailIntent.open(context, name, uid)) null else ApprovalCopy.noMail(uid)" in ask)
+        val intent = slice(invites, "internal object ApprovalMailIntent {", "\n}\n")
+        inOrder(intent, "Intent(parts.action, android.net.Uri.parse(parts.data))",
+            ".putExtra(Intent.EXTRA_EMAIL, parts.to.toTypedArray())", ".putExtra(Intent.EXTRA_SUBJECT, parts.subject)",
+            ".putExtra(Intent.EXTRA_TEXT, parts.text)", "context.startActivity(intent(parts(name, uid)))",
+            "catch (e: android.content.ActivityNotFoundException)")
+        // Package visibility hides the mail apps from a query: no app found is the exception, never a query first.
+        assertFalse("resolveActivity" in intent)
+        assertFalse("queryIntentActivities" in intent)
+        inOrder(slice(invites, "fun ApprovalJoinBlock(", "\n}\n"), "Text(words", "AskForApproval(dark)", "PrimaryAction(ApprovalCopy.DONE")
+        inOrder(slice(main("AccountHubScreen.kt"), "private fun ApprovalSyncCard(", "\n}\n"), "Text(body", "AskForApproval(dark, Modifier.padding(top = 10.dp))")
+        inOrder(main("People.kt"), "ApprovalCopy.invite(Approval.state)?.let {", "AskForApproval(dark)", "return@PushedPage")
+        inOrder(main("GroupScreens.kt"), "CardCaption(inviteLine, dark)", "AskForApproval(dark, Modifier.padding(top = 4.dp))")
+        // Nowhere else draws it (the add-person sheet keeps its one line).
+        val sites = mainSources().sumOf { (_, text) -> Regex("""AskForApproval\(dark""").findAll(text).count() }
+        assertEquals("the declaration, the join block, the Sync card, Find on SKIPTI, a group's invite line", 5, sites)
+    }
+
+    /** Fix wave (decision 370): the intent Android's Common intents guide documents for composing an email: ACTION_SENDTO
+     *  with the bare `mailto:` (only email apps answer), and the address, subject and body in the standard extras, from
+     *  the pure builder's parts. The subject and body are never also in the data (no mail app can show them twice), and
+     *  the body keeps plain line breaks (CRLF belongs to the RFC 6068 URL alone). Words re-derived from decision 341. */
+    @Test
+    fun the_approval_intent_is_the_guides_compose_intent() {
+        val p = ApprovalMailIntent.parts("Sam Rivera", "kT4pQ8wLzR2vNs7F3a9C")
+        assertEquals("android.intent.action.SENDTO", p.action)
+        assertEquals("mailto:", p.data)
+        assertEquals(listOf("skipti@vardrlabs.com"), p.to)
+        assertEquals("Please approve my SKIPTI account", p.subject)
+        assertEquals(
+            "Hello,\n\nI just signed up for SKIPTI on my Android phone and I'm waiting for approval. My name in the app is " +
+                "Sam Rivera and my account id ends in 7F3a9C.\n\nThank you.",
+            p.text,
+        )
+        assertFalse("nothing but the scheme in the data", '?' in p.data || '@' in p.data)
+        assertFalse("plain line breaks in the extra", '\r' in p.text)
+        // No name: the shorter sentence, as the URL's body.
+        assertEquals(ApprovalMail.body(ApprovalMail.PHONE, null, "abc"), ApprovalMailIntent.parts(null, "abc").text)
+        assertTrue("My account id ends in abc." in ApprovalMailIntent.parts("  ", "abc").text)
     }
 
     // ---- The account hub ----

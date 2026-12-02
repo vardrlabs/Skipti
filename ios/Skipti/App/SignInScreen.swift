@@ -44,6 +44,9 @@ struct SignInScreen: View {
     /// C2: after a sign-in, whether the account still needs a username (nil
     /// while that is being read).
     @State private var usernameNeeded: Bool?
+    /// D-266 (decision 336): after a sign-in, whether the one-time notifications step is still owed (`NotifyStep`; nil
+    /// while the system's answer is read).
+    @State private var notifyOwed: Bool?
     /// C2: counts sign-ins and sign-outs here, so a username read still
     /// running for an earlier one never decides the page.
     @State private var attempt = 0
@@ -58,11 +61,18 @@ struct SignInScreen: View {
         // A container, not a Group: the onChange below must outlive the
         // branch it switches away from.
         ZStack {
-            switch SignInStep.decide(signedIn: signedIn != nil && Account.shared.isSignedIn, needed: usernameNeeded) {
+            switch SignInStep.decide(signedIn: signedIn != nil && Account.shared.isSignedIn, needed: usernameNeeded,
+                                     notify: notifyOwed) {
             case .step:
                 // C2: required, no close; then the usual confirmation. Once a
                 // save has failed, "Later" goes on to it (GUARANTEES #2).
                 UsernameStep(store: .defaultStore(), onLater: { usernameNeeded = false }) { usernameNeeded = false }
+            case .notifications:
+                // D-266 (decision 336): once, between the username step and the confirmation.
+                NotificationsStep { notifyOwed = false }
+                    .navigationTitle("Sign in")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .navigationBarBackButtonHidden()
             case .confirmation:
                 // decide() says .confirmation only with a method set.
                 if let signedIn {
@@ -90,6 +100,7 @@ struct SignInScreen: View {
     private func leftAccount() {
         signedIn = nil
         usernameNeeded = nil
+        notifyOwed = nil
         attempt += 1
     }
 
@@ -198,8 +209,15 @@ struct SignInScreen: View {
             refused = false
             signedIn = method
             usernameNeeded = nil
+            notifyOwed = nil
             attempt += 1
             let mine = attempt
+            // D-266: decided now, before anything asks (a later answer elsewhere cannot show it twice).
+            Task { @MainActor in
+                let status = await Push.shared.permission()
+                guard attempt == mine else { return }
+                notifyOwed = NotifyStep.shows(status: status, asked: NotifyStep.asked)
+            }
             // The wait is bounded: after 10 seconds without an answer (a
             // slow or dead network) the confirmation shows and the card asks
             // later. Whichever finishes first decides; the other does nothing.

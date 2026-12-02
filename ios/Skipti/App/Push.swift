@@ -173,6 +173,121 @@ enum PushCopy {
     static let fetching = "Bringing in this expense…"
 }
 
+/// D-266 (decisions 336, 353): the words of the one-time step after sign-in. Android's twin `NotifyStepCopy` (Push.kt)
+/// is checked against these lines by its parity test (AccountTest), so each stays one literal on one line.
+enum NotifyStepCopy {
+    static let title = "Turn on notifications?"
+    static let body = "Hear when someone adds, changes or deletes an expense in your groups, and when your account is approved."
+    static let turnOn = "Turn on notifications"
+    static let notNow = "Not now"
+    /// Decisions 365 and 369: true on both phones at every moment. The in-app card is hidden until approval, and an
+    /// iPhone shows no Notifications switch in its Settings until the app has asked (seen after "Not now", fix wave), so
+    /// the hint names no place.
+    static let hint = "You can change this later."
+}
+
+/// D-266 (decision 336): whether the sign-in flow shows the notifications step: only while the system has not decided
+/// (`notDetermined`) and "Not now" was never tapped (`asked`, this phone's own mark: the system keeps no record of it).
+/// Android's twin also skips phones below Android 13, which need no permission.
+enum NotifyStep {
+    static let askedKey = "push.step-asked"
+
+    static func shows(status: UNAuthorizationStatus, asked: Bool) -> Bool { status == .notDetermined && !asked }
+
+    static var asked: Bool { UserDefaults.standard.bool(forKey: askedKey) }
+
+    static func markAsked() { UserDefaults.standard.set(true, forKey: askedKey) }
+}
+
+/// D-266: the step's tile and glyph sizes (the mock-up's 64 and 30; Android's `NotifyStepArt`), and its padding (fix
+/// wave, decision 371: the mock-up's 16 at the sides and 22 above and below, on both phones).
+enum NotifyStepArt {
+    static let tile: CGFloat = 64
+    static let glyph: CGFloat = 30
+    static let side: CGFloat = 16
+    static let end: CGFloat = 22
+}
+
+/// D-266 (decisions 336, 353): the one-time step between the username step and "You're signed in": the bell, the title,
+/// why, "Turn on notifications" (the system's prompt, then on whatever the answer) and "Not now" (on, and it counts as
+/// asked), and where to change it later. No back button (as the confirmation). Android's twin is `NotificationsStep` in
+/// Push.kt.
+struct NotificationsStep: View {
+    var onDone: () -> Void
+    @State private var asking = false
+
+    var body: some View {
+        // Fix wave (decision 371): it scrolls at the largest text sizes, and stays centred while it fits.
+        GeometryReader { proxy in
+            ScrollView {
+                content
+                    .padding(.horizontal, NotifyStepArt.side)
+                    .padding(.vertical, NotifyStepArt.end)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .auroraBackground()
+        .accessibilityElement(children: .contain)
+    }
+
+    private var content: some View {
+        VStack(spacing: 16) {
+            BellTile()
+            Text(verbatim: NotifyStepCopy.title)
+                .font(TypeRole.display(TypeScale.displayName))
+                .foregroundStyle(Tokens.text)
+                .multilineTextAlignment(.center)
+            Text(verbatim: NotifyStepCopy.body)
+                .font(TypeRole.body())
+                .foregroundStyle(Tokens.textDim)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 10) {
+                Button {
+                    guard !asking else { return }
+                    asking = true
+                    NotifyStep.markAsked()
+                    Task {
+                        await Push.shared.askPermission()
+                        onDone()
+                    }
+                } label: { Text(verbatim: NotifyStepCopy.turnOn) }
+                    .buttonStyle(PrimaryButtonStyle())
+                Button {
+                    NotifyStep.markAsked()
+                    onDone()
+                } label: { Text(verbatim: NotifyStepCopy.notNow) }
+                    .buttonStyle(SecondaryButtonStyle())
+            }
+            Text(verbatim: NotifyStepCopy.hint)
+                .font(TypeRole.body(TypeScale.detail))
+                .foregroundStyle(Tokens.textDim)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// D-266: the step's bell, Lucide `bell` in the accent on the theme's tile (as You's row tiles, at 64 with a 30 glyph:
+/// the mock-up's). Decorative. Android's twin is `BellTile` in Push.kt.
+struct BellTile: View {
+    var body: some View {
+        let kind = TileShape.of(AppearanceState.shared.theme, person: false)
+        let size = NotifyStepArt.tile
+        let shape = TileClip.shape(kind, size: size)
+        let drawn = TileClip.drawnSide(kind, size: size)
+        LucideIcon(glyph: .bell, size: NotifyStepArt.glyph)
+            .foregroundStyle(Tokens.accent)
+            .frame(width: drawn, height: drawn)
+            .background(Tokens.accentSoft, in: shape)
+            .overlay { TileClip.edge(kind) }
+            // The whole drawn side is the footprint (no frame back down to `size`): Norse's diamond (64 x sqrt 2) keeps
+            // its distance from the title.
+            .accessibilityHidden(true)
+    }
+}
+
 /// The phone's side of push: FCM's token in this phone's device document
 /// while signed in with sync on, the permission, and taps.
 @MainActor
@@ -338,8 +453,8 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
         }
     }
 
-    /// Asks once, at a moment that explains itself (inviting someone, joining
-    /// a group, or the Settings row); never at launch.
+    /// Asks the system once it has not decided: from the notifications step right after sign-in (D-266, decision 336;
+    /// it replaced D-196's moments after inviting and joining) or the Settings card's button; never at launch.
     func askPermission() async {
         let center = UNUserNotificationCenter.current()
         guard await center.notificationSettings().authorizationStatus == .notDetermined else { return }
@@ -533,6 +648,23 @@ struct PushedExpenseView: View {
     }
 }
 
+/// D-196, made pure in D-266's fix wave (decision 368): what Settings' Notifications card offers while sync is on. "Turn on
+/// notifications" (the system prompt) while the system has not decided: the step's "Not now" never asks, so the card
+/// still offers it after Not now (`push.step-asked` is not read here); "Open phone settings" once it was denied; nothing
+/// while allowed or with sync off. Android's twin is `NotifyCard` in Push.kt.
+enum NotifyCard {
+    enum Offer: Equatable { case turnOn, openSettings }
+
+    static func offer(syncOn: Bool, status: UNAuthorizationStatus) -> Offer? {
+        guard syncOn else { return nil }
+        switch status {
+        case .notDetermined: return .turnOn
+        case .denied: return .openSettings
+        default: return nil
+        }
+    }
+}
+
 /// D-196: Settings' notifications row, shown with an account only.
 struct NotificationsCard: View {
     let syncOn: Bool
@@ -554,7 +686,8 @@ struct NotificationsCard: View {
             Text(verbatim: explanation)
                 .font(TypeRole.body(14))
                 .foregroundStyle(Color(Tokens.text))
-            if syncOn && status == .notDetermined {
+            switch NotifyCard.offer(syncOn: syncOn, status: status) {
+            case .turnOn:
                 Button(PushCopy.turnOn) {
                     Task {
                         await Push.shared.askPermission()
@@ -562,11 +695,13 @@ struct NotificationsCard: View {
                     }
                 }
                 .buttonStyle(SecondaryButtonStyle())
-            } else if syncOn && status == .denied {
+            case .openSettings:
                 Button(PushCopy.openSettings) {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
                 .buttonStyle(SecondaryButtonStyle())
+            case nil:
+                EmptyView()
             }
         }
         .glassCard()

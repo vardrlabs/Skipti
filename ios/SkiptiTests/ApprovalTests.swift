@@ -136,10 +136,94 @@ final class ApprovalTests: XCTestCase {
     func testTheCopyTableIsOneLiteralALine() throws {
         let table = try slice(try appSource("Approval.swift"), from: "enum ApprovalCopy {", to: "\n    static func ")
         let lets = table.components(separatedBy: "\n").filter { $0.hasPrefix("    static let ") }
-        XCTAssertEqual(lets.count, 15)
+        // D-266: + the ask, its hint and the no-mail line.
+        XCTAssertEqual(lets.count, 18)
         for line in lets {
             XCTAssertNotNil(line.range(of: #"^    static let [a-zA-Z]+ = "[^"\\]*"$"#, options: .regularExpression), line)
         }
+    }
+
+    // MARK: - D-266 (decisions 341, 353): Ask for approval
+
+    /// The golden table, written out by hand from `.drafts/052/u3/mail_golden.py` (Python's own RFC 3986 quoting, not
+    /// this code): both phones, a name and none (nil, blank), a mixed-case ending, a name needing percent-encoding (`&`,
+    /// `?`, `#`, `+`, a space, an accented letter), an id shorter than six. Android's ApprovalTest reads these rows (one a
+    /// line) and holds the same.
+    static let mailGoldens: [(phone: String, name: String?, uid: String, body: String, url: String)] = [
+        ("iPhone", "Sam Rivera", "kT4pQ8wLzR2vNs7F3a9C", "Hello,\n\nI just signed up for SKIPTI on my iPhone and I'm waiting for approval. My name in the app is Sam Rivera and my account id ends in 7F3a9C.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20iPhone%20and%20I%27m%20waiting%20for%20approval.%20My%20name%20in%20the%20app%20is%20Sam%20Rivera%20and%20my%20account%20id%20ends%20in%207F3a9C.%0D%0A%0D%0AThank%20you."),
+        ("Android phone", "Sam Rivera", "kT4pQ8wLzR2vNs7F3a9C", "Hello,\n\nI just signed up for SKIPTI on my Android phone and I'm waiting for approval. My name in the app is Sam Rivera and my account id ends in 7F3a9C.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20Android%20phone%20and%20I%27m%20waiting%20for%20approval.%20My%20name%20in%20the%20app%20is%20Sam%20Rivera%20and%20my%20account%20id%20ends%20in%207F3a9C.%0D%0A%0D%0AThank%20you."),
+        ("iPhone", nil, "kT4pQ8wLzR2vNs7F3a9C", "Hello,\n\nI just signed up for SKIPTI on my iPhone and I'm waiting for approval. My account id ends in 7F3a9C.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20iPhone%20and%20I%27m%20waiting%20for%20approval.%20My%20account%20id%20ends%20in%207F3a9C.%0D%0A%0D%0AThank%20you."),
+        ("Android phone", "   ", "kT4pQ8wLzR2vNs7F3a9C", "Hello,\n\nI just signed up for SKIPTI on my Android phone and I'm waiting for approval. My account id ends in 7F3a9C.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20Android%20phone%20and%20I%27m%20waiting%20for%20approval.%20My%20account%20id%20ends%20in%207F3a9C.%0D%0A%0D%0AThank%20you."),
+        ("iPhone", "Zoë & Ana? #1 +x", "uSeR0000000000aBcDeF", "Hello,\n\nI just signed up for SKIPTI on my iPhone and I'm waiting for approval. My name in the app is Zoë & Ana? #1 +x and my account id ends in aBcDeF.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20iPhone%20and%20I%27m%20waiting%20for%20approval.%20My%20name%20in%20the%20app%20is%20Zo%C3%AB%20%26%20Ana%3F%20%231%20%2Bx%20and%20my%20account%20id%20ends%20in%20aBcDeF.%0D%0A%0D%0AThank%20you."),
+        ("Android phone", "Zoë & Ana? #1 +x", "uSeR0000000000aBcDeF", "Hello,\n\nI just signed up for SKIPTI on my Android phone and I'm waiting for approval. My name in the app is Zoë & Ana? #1 +x and my account id ends in aBcDeF.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20Android%20phone%20and%20I%27m%20waiting%20for%20approval.%20My%20name%20in%20the%20app%20is%20Zo%C3%AB%20%26%20Ana%3F%20%231%20%2Bx%20and%20my%20account%20id%20ends%20in%20aBcDeF.%0D%0A%0D%0AThank%20you."),
+        ("iPhone", "Sam", "abc", "Hello,\n\nI just signed up for SKIPTI on my iPhone and I'm waiting for approval. My name in the app is Sam and my account id ends in abc.\n\nThank you.", "mailto:skipti@vardrlabs.com?subject=Please%20approve%20my%20SKIPTI%20account&body=Hello%2C%0D%0A%0D%0AI%20just%20signed%20up%20for%20SKIPTI%20on%20my%20iPhone%20and%20I%27m%20waiting%20for%20approval.%20My%20name%20in%20the%20app%20is%20Sam%20and%20my%20account%20id%20ends%20in%20abc.%0D%0A%0D%0AThank%20you."),
+    ]
+
+    func testTheApprovalEmailIsTheGoldenTable() {
+        for m in Self.mailGoldens {
+            XCTAssertEqual(ApprovalMail.body(phone: m.phone, name: m.name, uid: m.uid), m.body, "\(m)")
+            XCTAssertEqual(ApprovalMail.url(phone: m.phone, name: m.name, uid: m.uid), m.url, "\(m)")
+        }
+        XCTAssertEqual(Self.mailGoldens.count, 7)
+        XCTAssertEqual(ApprovalMail.to, "skipti@vardrlabs.com")
+        XCTAssertEqual(ApprovalMail.subject, "Please approve my SKIPTI account")
+        XCTAssertEqual(ApprovalMail.phone, "iPhone")
+        // The ending is the admin page's `uid.slice(-6)`: the same case, the whole id when shorter.
+        XCTAssertEqual(ApprovalMail.ending("kT4pQ8wLzR2vNs7F3a9C"), "7F3a9C")
+        XCTAssertEqual(ApprovalMail.ending("abc"), "abc")
+        // Negatives: a plus is never left as a plus (a mail app reads it as a space), a line break is CRLF, upper hex.
+        let url = ApprovalMail.url(phone: "iPhone", name: "a+b", uid: "uid123")
+        XCTAssertTrue(url.contains("%2B") && !url.contains("a+b"))
+        let lines = url.replacingOccurrences(of: "%0D%0A", with: "")
+        XCTAssertTrue(url.contains("%0D%0A"))
+        XCTAssertFalse(lines.contains("%0A") || lines.contains("%0D"))
+        XCTAssertNil(url.range(of: "%(?![0-9A-F]{2})", options: .regularExpression))
+        XCTAssertNotNil(URL(string: url), "a URL openURL can take")
+        XCTAssertNotEqual(ApprovalMail.body(phone: "iPhone", name: "Sam", uid: "abcdefgh"),
+                          ApprovalMail.body(phone: "iPhone", name: nil, uid: "abcdefgh"))
+    }
+
+    /// The button shows only for a signed-in account that waits: never without an account, never once approved, never
+    /// when not approved.
+    func testAskForApprovalShowsOnlyWhileWaiting() {
+        for state in ApprovalState.allCases {
+            XCTAssertFalse(ApprovalAsk.shows(signedIn: false, state: state), "no account (\(state))")
+            XCTAssertEqual(ApprovalAsk.shows(signedIn: true, state: state), state == .pending, "\(state)")
+        }
+        XCTAssertEqual(ApprovalCopy.ask, "Ask for approval")
+        XCTAssertEqual(ApprovalCopy.askHint, "Opens your email app with a message to skipti@vardrlabs.com. You can read it before you send it.")
+        XCTAssertEqual(ApprovalCopy.noMail(uid: "kT4pQ8wLzR2vNs7F3a9C"),
+                       "No email app is set up on this phone. Write to skipti@vardrlabs.com and give your account ending 7F3a9C.")
+        XCTAssertTrue(ApprovalCopy.askHint.contains(ApprovalMail.to), "the hint names the address the email goes to")
+    }
+
+    /// Where it is: the waiting Sync card, the join pages' waiting block, Find on SKIPTI's and a group's invite line; the
+    /// block draws itself only through `ApprovalAsk.shows`; the mail goes through `openURL` with its result checked, and no
+    /// app taking it shows the no-mail line.
+    func testAskForApprovalSitsWhereTheAccountWaits() throws {
+        let invites = try appSource("Invites.swift")
+        let ask = try slice(invites, from: "struct AskForApproval: View {", to: "\n}\n")
+        XCTAssertTrue(ask.contains("if ApprovalAsk.shows(signedIn: Account.shared.isSignedIn, state: Approval.shared.state) {"))
+        inOrder(ask, ["Text(verbatim: ApprovalCopy.ask)", ".buttonStyle(SecondaryButtonStyle())", "CardCaption(ApprovalCopy.askHint)"])
+        inOrder(ask, ["Task {", "await Task.detached(priority: .userInitiated) {",
+                      "CloudProfile.cloudName((try? store.loadSelf())?.name)",
+                      "URL(string: ApprovalMail.url(phone: ApprovalMail.phone, name: name, uid: uid))",
+                      "openURL(mail) { accepted in noMail = accepted ? nil : ApprovalCopy.noMail(uid: uid) }"])
+        // Fix wave (decision 371): the vault is read off the main actor (Android reads it on IO), and the no-mail line
+        // takes the scale's detail size, as Android's does.
+        XCTAssertFalse(ask.contains("CloudProfile.cloudName((try? LedgerStore.defaultStore().loadSelf())?.name)"))
+        XCTAssertTrue(ask.contains("Text(verbatim: noMail)\n                        .font(TypeRole.body(TypeScale.detail))"))
+        XCTAssertFalse(ask.contains("TypeRole.body(14)"))
+        inOrder(try slice(invites, from: "struct ApprovalJoinBlock: View {", to: "\n}\n"),
+                ["Text(verbatim: words)", "AskForApproval()", "Text(verbatim: ApprovalCopy.done)"])
+        inOrder(try slice(try appSource("AccountHubScreen.swift"), from: "private func approvalSyncCard(", to: "\n    }\n"),
+                ["Text(verbatim: body)", "AskForApproval()"])
+        inOrder(try appSource("People.swift"), ["if let line = ApprovalCopy.invite(Approval.shared.state) {",
+                                                "AskForApproval()", "findControls"])
+        inOrder(try appSource("GroupPicker.swift"), ["CardCaption(line)", "AskForApproval(top: 4)"])
+        // Nowhere else draws it (the add-person sheet keeps its one line).
+        let sites = try appSources().reduce(0) { $0 + $1.text.components(separatedBy: "AskForApproval(").count - 1 }
+        XCTAssertEqual(sites, 4, "the join block, the Sync card, Find on SKIPTI, a group's invite line")
     }
 
     // MARK: - The account hub

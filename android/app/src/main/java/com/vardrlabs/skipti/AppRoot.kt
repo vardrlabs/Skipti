@@ -719,6 +719,9 @@ internal fun HomeShell(
     /** C2: after a sign-in, whether the account still needs a username (null
      *  while that is being read; a recreation reads again only then). */
     var usernameNeeded by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    /** D-266 (decision 336): after a sign-in, whether the one-time notifications step is still owed ([NotifyStep],
+     *  decided at the sign-in itself); saved like `usernameNeeded`. */
+    var notifyOwed by rememberSaveable { mutableStateOf<Boolean?>(null) }
     /** C2: the account's username as Home, You and Find me last read it,
      *  kept across tabs and routes (iOS keeps each screen's state); a failed
      *  read never forgets it (UsernameState.merge). */
@@ -980,16 +983,20 @@ internal fun HomeShell(
                 if (signedInAs != null && !Account.isSignedIn()) {
                     signedInAs = null
                     usernameNeeded = null
+                    notifyOwed = null
                 }
             }
-            val step = SignInStep.decide(signedIn = signedInAs != null && stillIn, needed = usernameNeeded)
+            val step = SignInStep.decide(signedIn = signedInAs != null && stillIn, needed = usernameNeeded, notify = notifyOwed)
             signedInAs?.takeIf { step != SignInStep.FORM }?.let { method ->
                 fun finish() {
                     signedInAs = null
                     usernameNeeded = null
+                    notifyOwed = null
                     route = back
                 }
                 LaunchedEffect(method) {
+                    // D-266: never left unknown (a sign-in decides it; this only covers a state saved without it).
+                    if (notifyOwed == null) notifyOwed = NotifyStep.shows(context)
                     if (usernameNeeded != null) return@LaunchedEffect
                     // C2: the wait is bounded: after 10 seconds without an
                     // answer (a slow or dead network) the confirmation shows
@@ -1019,8 +1026,9 @@ internal fun HomeShell(
                     }
                 }
                 // C2: no way out of the step or the wait (iOS hides Back
-                // there); on the confirmation Back is Done.
-                BackHandler { if (usernameNeeded == false) finish() }
+                // there); on the confirmation Back is Done. D-266: on the
+                // notifications step Back is "Not now" (its own handler).
+                BackHandler { if (usernameNeeded == false && notifyOwed != true) finish() }
                 when (step) {
                     // C2: required, no Cancel; then the usual confirmation.
                     // Once a save has failed, "Later" goes on to it
@@ -1028,6 +1036,8 @@ internal fun HomeShell(
                     SignInStep.STEP -> UsernameStep(vaultPath, dark, onLater = { usernameNeeded = false }) {
                         usernameNeeded = false
                     }
+                    // D-266 (decision 336): once, between the username step and the confirmation.
+                    SignInStep.NOTIFICATIONS -> NotificationsStep(dark) { notifyOwed = false }
                     SignInStep.CONFIRMATION -> SignedInConfirmation(method) { finish() }
                     SignInStep.FORM, SignInStep.WAITING -> Box(
                         Modifier
@@ -1046,6 +1056,8 @@ internal fun HomeShell(
                         // C2: a new sign-in reads its account afresh.
                         usernameKnown = null
                         usernameNeeded = null
+                        // D-266: decided now, before anything asks (a later answer elsewhere cannot show it twice).
+                        notifyOwed = NotifyStep.shows(context)
                         signedInAs = method
                     }
                     Account.Outcome.OtherAccount -> route = "other-account"
