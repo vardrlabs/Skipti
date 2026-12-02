@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.em
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -820,10 +821,12 @@ internal fun PrimaryAction(
     label: String, dark: Boolean, enabled: Boolean = true, tint: Color? = null,
     compact: Boolean = false,
     modifier: Modifier = if (compact) Modifier else Modifier.fillMaxWidth(),
+    /** D-267: a second, smaller line under the label (the add flow's "You paid, split equally"). */
+    sub: String? = null,
     onClick: () -> Unit,
 ) {
     val size = if (compact) 15 else 17
-    val padding = if (compact) PaddingValues(horizontal = 16.dp, vertical = 10.dp) else ButtonDefaults.ContentPadding
+    val padding = if (compact) PaddingValues(horizontal = 16.dp, vertical = 10.dp) else if (sub != null) SubPadding else ButtonDefaults.ContentPadding
     val minHeight = if (compact) 0.dp else 52.dp
     if (ButtonLook.of(Appearance.theme) == ButtonLook.OUTLINED) {
         // D-213 (the founder, 2026-10-15): Vardr Labs' main button is outlined: a 1 dp border and the words in
@@ -839,7 +842,7 @@ internal fun PrimaryAction(
             contentPadding = padding,
             modifier = modifier.heightIn(min = minHeight).alpha(enabledAlpha(enabled)),
         ) {
-            Text(ButtonLook.label(label, Appearance.theme), style = Type.label(dark, size).copy(color = LocalContentColor.current, letterSpacing = 0.08.em))
+            ActionWords(ButtonLook.label(label, Appearance.theme), sub, Type.label(dark, size).copy(color = LocalContentColor.current, letterSpacing = 0.08.em), dark)
         }
         return
     }
@@ -860,9 +863,35 @@ internal fun PrimaryAction(
         contentPadding = padding,
         modifier = modifier.heightIn(min = minHeight).alpha(enabledAlpha(enabled)),
     ) {
-        Text(label, style = Type.label(dark, size).copy(color = LocalContentColor.current))
+        ActionWords(label, sub, Type.label(dark, size).copy(color = LocalContentColor.current), dark)
     }
 }
+
+/** D-267: a button's words: the label, and under it an optional [sub] at [AddFlowLook.SUB_SIZE] in the label's colour at
+ *  [SUB_ALPHA] (the prototype's 12 at .75), in the body face. */
+@Composable
+internal fun ActionWords(label: String, sub: String?, style: androidx.compose.ui.text.TextStyle, dark: Boolean) {
+    if (sub == null) {
+        Text(label, style = style)
+        return
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = style, maxLines = 1)
+        Text(
+            sub,
+            style = Type.body(dark).copy(fontSize = AddFlowLook.SUB_SIZE.sp, color = style.color.copy(alpha = SUB_ALPHA)),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** D-267: the second line's alpha on its button's colour. */
+const val SUB_ALPHA = 0.75f
+
+/** D-267: a button with a second line is padded 12 a side (the default 24 leaves page 2's two buttons too little room
+ *  for their words; the add flow's width table measures them at this padding). */
+internal val SubPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
 
 /** Hairline outline, dim text. */
 @Composable
@@ -880,8 +909,10 @@ internal fun SecondaryAction(
     enabled: Boolean = true,
     keepsCase: Boolean = false,
     modifier: Modifier = Modifier.fillMaxWidth(),
+    /** D-267: a second line under the label ([ActionWords]). */
+    sub: String? = null,
     onClick: () -> Unit,
-) = TonalAction(label, dark, destructive = false, enabled = enabled, keepsCase = keepsCase, modifier = modifier, onClick = onClick)
+) = TonalAction(label, dark, destructive = false, enabled = enabled, keepsCase = keepsCase, modifier = modifier, sub = sub, onClick = onClick)
 
 /** D-176: the Danger zone's actions, tonal in the owe coral. */
 @Composable
@@ -896,6 +927,7 @@ internal fun TonalAction(
     enabled: Boolean = true,
     keepsCase: Boolean = false,
     modifier: Modifier = Modifier.fillMaxWidth(),
+    sub: String? = null,
     onClick: () -> Unit,
 ) {
     if (ButtonLook.of(Appearance.theme) == ButtonLook.OUTLINED) {
@@ -907,9 +939,10 @@ internal fun TonalAction(
             enabled = enabled,
             shape = RectangleShape,
             colors = ButtonDefaults.textButtonColors(contentColor = words, disabledContentColor = words),
+            contentPadding = if (sub != null) SubPadding else ButtonDefaults.TextButtonContentPadding,
             modifier = modifier.heightIn(min = 52.dp).alpha(enabledAlpha(enabled)),
         ) {
-            Text(ButtonLook.label(label, Appearance.theme, keepsCase), style = Type.label(dark).copy(color = LocalContentColor.current, letterSpacing = 0.08.em))
+            ActionWords(ButtonLook.label(label, Appearance.theme, keepsCase), sub, Type.label(dark).copy(color = LocalContentColor.current, letterSpacing = 0.08.em), dark)
         }
         return
     }
@@ -929,12 +962,10 @@ internal fun TonalAction(
             disabledContentColor = if (destructive) Tok.owed(dark) else Tok.accent(dark),
         ),
         shape = ThemeArt.controlShape(Appearance.theme),
+        contentPadding = if (sub != null) SubPadding else ButtonDefaults.ContentPadding,
         modifier = modifier.heightIn(min = 52.dp).alpha(enabledAlpha(enabled)),
     ) {
-        Text(
-            label,
-            style = Type.label(dark).copy(color = if (destructive) Tok.owed(dark) else Tok.accent(dark)),
-        )
+        ActionWords(label, sub, Type.label(dark).copy(color = if (destructive) Tok.owed(dark) else Tok.accent(dark)), dark)
     }
 }
 

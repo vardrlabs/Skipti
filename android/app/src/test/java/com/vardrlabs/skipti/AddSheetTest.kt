@@ -87,8 +87,11 @@ class AddSheetTest {
         assertTrue("the hint from the table", "AddSheetCopy.hint(draft)?.let { Text(Type.kicker(it), style = Type.microLabel(dark)) }" in extras)
         for (hint in want.values.filterNotNull()) assertFalse("no literal hint on the screen: $hint", "\"$hint\"" in extras)
         assertFalse("no old dashed copy", "AMOUNTS \u2014" in screen || "owes \u2014" in screen)  // em-dash-ok: the escape builds the dash this test asserts is absent
-        // M4: the summary and problem lines at the prose size, from the scale.
-        assertEquals("prose, not a literal", 2, Regex("""fontSize = TypeScale\.prose\.sp\),\n\s+textAlign = TextAlign\.Center""").findAll(screen).count())
+        // M4: the summary and problem lines at the prose size, from the scale. D-267 (amended on purpose): they are one
+        // result line now, its words and amount at AddFlowLook.RESULT_SIZE, which is the scale's prose.
+        assertEquals(TypeScale.prose, AddFlowLook.RESULT_SIZE, 0f)
+        val result = screen.substringAfter("private fun ResultLine(").substringBefore("\n}\n")
+        assertTrue("prose, not a literal", "fontSize = AddFlowLook.RESULT_SIZE.sp" in result && "Type.numeric(AddFlowLook.RESULT_SIZE, FontWeight.Bold, dark)" in result)
         assertFalse("no literal 15", "fontSize = 15.sp" in screen)
     }
 }

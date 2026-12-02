@@ -1,21 +1,44 @@
 package com.vardrlabs.skipti
 
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.sp
-import uniffi.skipti_core.ExpenseInput
-import uniffi.skipti_core.LocaleTag
-import uniffi.skipti_core.ffiYourEffect
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,29 +51,59 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vardrlabs.skipti.AddExpenseUi.SplitDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.vardrlabs.skipti.AddExpenseUi.SplitDraft
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import uniffi.skipti_core.CategoryTree
 import uniffi.skipti_core.CoreException
+import uniffi.skipti_core.ExpenseInput
+import uniffi.skipti_core.LocaleTag
 import uniffi.skipti_core.NamedGroupWire
 import uniffi.skipti_core.ProjectedExpenseOut
 import uniffi.skipti_core.SplitSpecInput
 import uniffi.skipti_core.ffiCategoryTreeDefault
-import uniffi.skipti_core.ffiMoneyTypedDigits
 import uniffi.skipti_core.ffiMoneyParseTyped
+import uniffi.skipti_core.ffiMoneyTypedDigits
 import uniffi.skipti_core.ffiSplitCompute
+import uniffi.skipti_core.ffiYourEffect
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.WeekFields
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /** D-183: the Add sheet's words (the founder's canvas); iOS's twin is
  *  `AddSheetCopy` in AddExpenseScreen.swift. */
@@ -517,6 +570,20 @@ class SaveLatch {
     }
 }
 
+/** D-267: what the finish shows, kept with the form (its line's parts and the note line), joined for the saver. */
+private const val FINISH_JOIN = "\u0000"
+
+/**
+ * D-267 (decisions 357 to 360): Add expense in three calm pages and a finish, the approved prototype. Page 1 is the
+ * amount on the phone's number pad and what it was for (Next; a new expense needs a note), page 2 the details arriving
+ * filled in (the category core suggests from the note with two recents, When?, the ledger by today's rule, Split and Add
+ * expense), page 3 the split alone (Paid by, Equal / Exact / Shares / More, Who's in, the result line, Add expense held
+ * until the split adds up). Just me ends on page 2. A new expense ends on the finish (the done check drawing itself,
+ * "Added", one line, Go to Balance and Add another); an edit opens on its last page filled in, keeps its ledger and its
+ * date (decisions 191, 367), and saves and closes with the toast as before. The step model is [AddFlow]; the words
+ * [AddFlowCopy]; the measures [AddFlowLook]. Every amount is core's: typed amounts read by core's typed parser
+ * ([AmountEntry]), the split computed by core, every amount drawn formatted by core, every write checked by core first.
+ */
 @Composable
 fun AddExpenseScreen(
     vaultPath: String,
@@ -528,9 +595,14 @@ fun AddExpenseScreen(
     onBack: (() -> Unit)? = null,
     /** D-249: Add opened from Your spending starts on Just me. */
     startOnJustMe: Boolean = false,
+    /** D-267: a new expense was saved (the finish shows; Go to Balance is [onSaved]). */
+    onAdded: () -> Unit = {},
 ) {
     val dark = isSystemInDarkTheme()
     val scope = rememberCoroutineScope()
+    val reduce = rememberMotionState().reduce
+    val editingMode = editingId != null
+    val cancel: () -> Unit = { onBack?.invoke() }
 
     var amountText by rememberSaveable { mutableStateOf("") }
     // D-165: a fresh form starts in the default currency; a group's own
@@ -538,8 +610,12 @@ fun AddExpenseScreen(
     var currency by rememberSaveable { mutableStateOf(DefaultCurrency.current) }
     var note by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
-    /** D-181: the first of the two steps (null: follow the chosen leaf's). */
+    /** D-267: the person chose the category (a tile or All categories): page 2 no longer fills it from the note. */
+    var categoryPicked by rememberSaveable { mutableStateOf(false) }
+    /** D-181: the first of the two steps on All categories (null: follow the chosen leaf's). */
     var categoryParent by rememberSaveable { mutableStateOf<String?>(null) }
+    /** D-267: core's suggestion for the note as it was when page 2 was last opened. */
+    var suggestion by rememberSaveable { mutableStateOf<String?>(null) }
     // D-136: the selected group's people and who paid. No fixture people.
     var participants by rememberSaveable { mutableStateOf(emptySet<String>()) }
     var payer by rememberSaveable { mutableStateOf("") }
@@ -547,44 +623,66 @@ fun AddExpenseScreen(
     /** D-249 fix wave (I1): the chosen group's id, saved with the form (the group object is read again on a reload). */
     var chosenGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     var groupLoaded by remember { mutableStateOf(false) }
-    /** D-183: every group, for the Group picker inside the sheet. */
     var groups by remember { mutableStateOf<List<NamedGroupWire>>(emptyList()) }
     /** D-249 (U10): the expense goes to Just me (no group, you paid, the whole is yours); decided once per form. */
     var justMe by rememberSaveable { mutableStateOf(false) }
     var ledgerDecided by rememberSaveable { mutableStateOf(false) }
-    /** Decision 193: each group's create identity (core's projection), for the Ledger page's "Since {Month Year}". */
+    /** Decision 193: each group's create identity (core's projection), for the ledger rows' "Since {Month Year}". */
     var ledgerCreated by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var myName by remember { mutableStateOf<String?>(null) }
     var myAvatar by remember { mutableStateOf<Avatar>(Avatar.None) }
-    // D-225 T7 (Design 11): the pill opens the whole currency list page; each choice opens its choice page (by name:
-    // "category", "subcategory", "group", "split", "payer"; null while none is open).
+    /** D-267: the projected expenses, for page 2's recent categories (core picks them). */
+    var recentPool by remember { mutableStateOf<List<ProjectedExpenseOut>>(emptyList()) }
     var listingCurrencies by rememberSaveable { mutableStateOf(false) }
+    // The pushed pages a row opens, by name: "category", "subcategory", "more", "day"; null while none is open.
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
+    var thenSubcategory by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var saved by rememberSaveable { mutableStateOf(false) }
     // D-235 (H1): held from the tap until the save fails (a success closes the sheet), so a double tap saves once.
     val saving = remember { SaveLatch() }
-    // D-143: the expense being edited, filled in once (not again after a
-    // rotation, which would throw away what the person typed).
     var editing by remember { mutableStateOf<ProjectedExpenseOut?>(null) }
     var prefilled by rememberSaveable { mutableStateOf(false) }
-    // D-248 (U29.3): the amount takes the keyboard when a NEW expense opens (never on Edit), once.
+
+    // D-267: the step model's state. The page (null while an edit loads), Next's nudge and its shake count, When?, the
+    // inline ledger list and new group, the payer chips, the finish, and the round (Add another starts a new one).
+    var stepName by rememberSaveable { mutableStateOf<String?>(if (editingMode) null else AddStep.AMOUNT.name) }
+    val step = stepName?.let { AddStep.valueOf(it) }
+    var nudged by rememberSaveable { mutableStateOf(false) }
+    var shakes by rememberSaveable { mutableStateOf(0) }
+    var whenPickName by rememberSaveable { mutableStateOf(WhenPick.TODAY.name) }
+    val whenPick = WhenPick.valueOf(whenPickName)
+    var pickedDayText by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickedDay = pickedDayText?.let { LocalDate.parse(it) }
+    var ledgerOpen by rememberSaveable { mutableStateOf(false) }
+    var newGroupOpen by rememberSaveable { mutableStateOf(false) }
+    var newGroupName by rememberSaveable { mutableStateOf("") }
+    var yourName by rememberSaveable { mutableStateOf("") }
+    var creatingGroup by remember { mutableStateOf(false) }
+    var payerOpen by rememberSaveable { mutableStateOf(false) }
+    var finishText by rememberSaveable { mutableStateOf<String?>(null) }
+    var round by rememberSaveable { mutableStateOf(0) }
+    /** D-267: the one motion moment's trips (each Next from page 1 is one) and its two ends. */
+    var trips by rememberSaveable { mutableStateOf(0) }
+    var travelFrom by remember { mutableStateOf<Rect?>(null) }
+    var travelTo by remember { mutableStateOf<Rect?>(null) }
+    var hostCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    // D-248 (U29.3): the amount takes the keyboard when a NEW expense opens (never on Edit), once per round.
     val amountFocus = remember { FocusRequester() }
+    val noteFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var focusedOnce by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        // A new expense starts at its amount, once (not again after a rotation or back from a choice page, not on Edit).
-        if (AmountFocus.focusesOnOpen(editing = editingId != null, already = focusedOnce)) {
+    LaunchedEffect(round) {
+        if (AmountFocus.focusesOnOpen(editing = editingMode, already = focusedOnce)) {
             focusedOnce = true
             runCatching { amountFocus.requestFocus() }
             keyboard?.show()
         }
     }
 
-    // The split draft survives rotation and process death through the JSON
-    // saver (kotlinx handles the sealed hierarchy). Switching kinds starts
-    // that kind fresh; iOS keeps per-kind dictionaries instead: a UI-state
-    // nuance, noted in D-112.
+    // The split draft survives rotation and process death through the JSON saver (kotlinx handles the sealed hierarchy).
     var draft by rememberSaveable(stateSaver = splitDraftSaver) {
         mutableStateOf<SplitDraft>(SplitDraft.Equal)
     }
@@ -593,6 +691,10 @@ fun AddExpenseScreen(
     val tree = rememberCategoryTree()
     // D-136: the selected group. You pay and everyone takes part by default.
     LaunchedEffect(vaultPath, editingId) {
+        // D-267: the projected expenses, for the recent categories (both modes).
+        recentPool = withContext(Dispatchers.IO) {
+            runCatching { LedgerStore(vaultPath).projectedExpenses().expenses }.getOrDefault(emptyList())
+        }
         // D-143: an edit opens in the expense's OWN group, filled in once.
         if (editingId != null) {
             val loaded = withContext(Dispatchers.IO) {
@@ -603,13 +705,21 @@ fun AddExpenseScreen(
                     val own = found?.let { e ->
                         store.namedGroups().firstOrNull { it.group.id == e.expense.group }
                     }
-                    found to own
+                    val me = runCatching { store.loadSelf()?.name }.getOrNull() to runCatching { store.loadAvatar() }.getOrDefault(Avatar.None)
+                    val created = runCatching { store.projectGroups().groups.associate { it.group.id to it.created } }.getOrDefault(emptyMap())
+                    Triple(found, own, me) to created
                 }
             }
             loaded.fold(
-                onSuccess = { (found, own) ->
+                onSuccess = { (read, created) ->
+                    val (found, own, me) = read
                     editing = found
                     named = own
+                    // D-267: the ledger section shows the expense's own ledger (decision 191: an edit never moves it).
+                    groups = listOfNotNull(own)
+                    ledgerCreated = created
+                    myName = me.first
+                    myAvatar = me.second
                     // D-249: a Just me expense edits as Just me (decision 191: it never moves ledgers).
                     justMe = found != null && found.expense.group == null
                     if (found == null) {
@@ -621,6 +731,7 @@ fun AddExpenseScreen(
                                 currency = form.currency
                                 note = form.note
                                 selectedCategory = form.category
+                                categoryPicked = true
                                 payer = form.payer
                                 participants = form.participants
                                 draft = form.draft
@@ -629,8 +740,13 @@ fun AddExpenseScreen(
                             onFailure = { error = it.message ?: it.toString() },
                         )
                     }
+                    // D-267: an edit opens on its last page, everything filled in.
+                    if (stepName == null) stepName = AddFlow.opening(editing = true, justMe = justMe).name
                 },
-                onFailure = { error = it.message ?: it.toString() },
+                onFailure = {
+                    error = it.message ?: it.toString()
+                    if (stepName == null) stepName = AddStep.AMOUNT.name
+                },
             )
             groupLoaded = true
             return@LaunchedEffect
@@ -641,8 +757,7 @@ fun AddExpenseScreen(
                 // D-249 fix wave (M5): read here, set on the main thread below (Compose state is never written off it).
                 val me = runCatching { store.loadSelf()?.name }.getOrNull() to runCatching { store.loadAvatar() }.getOrDefault(Avatar.None)
                 me to try {
-                    // D-183: the sheet can file it under any group. D-210: not a
-                    // read-only copy, which takes nothing new.
+                    // D-183: the form can file it under any group. D-210: not a read-only copy, which takes nothing new.
                     val copies = store.readOnlyChecked().keys
                     val all = store.namedGroups()
                     val open = all.filter { it.group.id !in copies }
@@ -662,8 +777,7 @@ fun AddExpenseScreen(
                 myAvatar = me.second
                 groups = all
                 ledgerCreated = created
-                // Filled in once: coming back from a choice page or a rotation keeps the ledger, people and currency
-                // already chosen.
+                // Filled in once: coming back from a choice page or a rotation keeps the ledger, people and currency.
                 if (!ledgerDecided) {
                     ledgerDecided = true
                     // D-249: Just me with no group to take it, or from Your spending (the read-only case, silently).
@@ -674,8 +788,6 @@ fun AddExpenseScreen(
                         chosenGroupId = current.group.id
                         payer = current.selfId
                         if (participants.isEmpty()) participants = current.group.members.toSet()
-                        // A fresh form starts in the group's settlement currency
-                        // (twin of D-135; iOS started in USD for an INR group).
                         if (amountText.isEmpty()) currency = current.group.settlementCurrency
                     }
                 } else if (!justMe && named == null) {
@@ -704,10 +816,8 @@ fun AddExpenseScreen(
     /** D-248 (U30.3): a member's name, for an exact row left blank at Save. */
     val nameOf: (String) -> String = { id -> members.firstOrNull { it.first == id }?.second ?: "" }
 
-    /** D-183: another group: its people, you paying, everyone in, and its
-     *  currency unless one was picked for this expense. */
-    fun choose(id: String?) {
-        val next = groups.firstOrNull { it.group.id == id } ?: return
+    /** D-183: another group: its people, you paying, everyone in, and its currency unless one was picked. */
+    fun choose(next: NamedGroupWire) {
         if (!justMe && next.group.id == named?.group?.id) return
         val previousCurrency = if (justMe) DefaultCurrency.current else named?.group?.settlementCurrency
         justMe = false
@@ -732,258 +842,440 @@ fun AddExpenseScreen(
                 participants = emptySet()
                 if (amountText.isEmpty() || currency == previousCurrency) currency = DefaultCurrency.current
             }
-            is LedgerChoice.Group -> choose(choice.id)
+            is LedgerChoice.Group -> groups.firstOrNull { it.group.id == choice.id }?.let { choose(it) }
         }
     }
 
-    // D-183: the summary line, from core: the split as it stands, then
-    // ffiYourEffect. Null while the form cannot be computed yet.
-    // D-184: or, while the split does not add up, how far off it is.
+    // Core's split as it stands (null while it cannot be computed), and core's live refusal while it does not add up
+    // (an exact amount not typed yet counts as nothing here; Save still wants each one).
     val built = named?.let { g ->
         runCatching {
             AddExpenseUi.buildExpense(amountText, currency, note, selectedCategory, participants, draft, payer, g.group.id, name = nameOf)
         }
     }
-    val summaryLine = named?.let { g ->
-        built?.getOrNull()?.let { AddSheetCopy.summary(it.toInput(), g.selfId) }
-    }
-    // An amount not typed yet counts as nothing here, so the line shows while
-    // the person is still filling the amounts in; Save still wants each one.
-    val splitProblem = named?.let { g ->
+    val liveProblem = named?.let { g ->
         runCatching {
             AddExpenseUi.buildExpense(
                 amountText, currency, note, selectedCategory, participants,
                 AddExpenseUi.liveDraft(draft, participants), payer, g.group.id,
             )
-        }.exceptionOrNull()?.let { SplitWords.live(it, currency) }
+        }.exceptionOrNull()
+    }
+    val amountMinor = AmountEntry.minor(amountText, currency)
+    val amountReady = (amountMinor ?: 0) > 0
+    val held = !justMe && AddFlow.addHeld(liveProblem)
+    val canAdd = amountReady && !saved && !saving.busy && (named != null || justMe) && !held
+
+    fun goTo(next: AddStep) {
+        if (step == AddStep.AMOUNT) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
+        stepName = next.name
     }
 
-    // D-217 Task 8: iOS's sheet (HomeShell.swift, ExpenseListView.swift, ExpenseDetailView.swift): a Cancel pill in the
-    // bar on both Add and Edit (Cancel, not Back), the LARGE title "Add expense" / "Edit expense" under it, and Save as the
-    // pinned primary action (`formActionBar`), not a button in the scroll.
-    SheetPage(
-        title = if (editingId != null) "Edit expense" else "Add expense",
-        dark = dark,
-        onCancel = onBack,
-        spacing = 10.dp,
-        largeTitle = true,
-        actions = {
-            PrimaryAction(
-                // D-224 (Design 8): no label phase after a save; the toast says it on the screen Add closes to.
-                label = when {
-                    editingId != null -> "Save changes"
-                    else -> "Add expense"
+    fun back() {
+        val previous = step?.let { AddFlow.back(it) }
+        if (previous != null) goTo(previous) else onBack?.invoke()
+    }
+
+    /** D-267: Next on page 1 ([AddFlow.next]): page 2 arrives filled in from the note, or the field nudges. */
+    fun next() {
+        when (AddFlow.next(amountReady, note, editingMode)) {
+            NextResult.HELD -> Unit
+            NextResult.NUDGE -> {
+                nudged = true
+                shakes++
+                runCatching { noteFocus.requestFocus() }
+            }
+            NextResult.GO -> {
+                suggestion = AddFlow.suggestion(note, tree)
+                selectedCategory = AddFlow.arriving(selectedCategory, categoryPicked, suggestion)
+                trips++
+                goTo(AddStep.DETAILS)
+            }
+        }
+    }
+
+    fun save() {
+        if (saved || !saving.begin()) return
+        error = null
+        val pick = whenPick
+        val day = pickedDay
+        scope.launch {
+            var paid: Pair<Long, String>? = null
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    // D-267 (decisions 367, 377): a new expense's When? is its timestampMs, core's for the pick; an edit
+                    // keeps the creation's date (a revision carries none).
+                    val whenMs = AddFlow.timestamp(AddFlow.whenChoice(pick, day), System.currentTimeMillis(), ZoneId.systemDefault())
+                    if (justMe) {
+                        // D-249 (U10): a Just me expense, new or edited: you paid and the whole is yours, no group (the
+                        // personal scope). The store runs core's `ffiCheckExpense` and the note bound before anything is
+                        // written (decisions 103, 112).
+                        val total = AmountEntry.parse(amountText, currency)
+                        require(total > 0) { "the amount must be positive" }
+                        val store = LedgerStore(vaultPath)
+                        val me = store.ensureSelf()
+                        val target = editing
+                        if (target != null) {
+                            ExpenseEditingUi.revision(
+                                editing = target,
+                                money = JustMeExpense.money(target.expense.payer, total, currency),
+                                note = note,
+                                category = selectedCategory,
+                                editor = me.id,
+                            )?.let { store.reviseExpense(it) }
+                        } else {
+                            store.appendExpense(JustMeExpense.dto(me.id, total, currency, note.ifEmpty { null }, selectedCategory, nowMs = whenMs))
+                        }
+                        CloudSync.ledgerChanged(vaultPath)
+                        paid = total to currency
+                        return@withContext null
+                    }
+                    val group = named
+                        ?: throw IllegalStateException("Create a group first.")
+                    val expense = AddExpenseUi.buildExpense(
+                        amountText = amountText,
+                        currency = currency,
+                        note = note,
+                        category = selectedCategory,
+                        participants = participants,
+                        draft = draft,
+                        payer = payer,
+                        groupId = group.group.id,
+                        nowMs = whenMs,
+                        addedBy = group.selfId,
+                        name = nameOf,
+                    )
+                    val target = editing
+                    if (target != null) {
+                        // D-143: ONE revision with only what changed, or nothing when nothing did; the date and the
+                        // group stay the creation's.
+                        ExpenseEditingUi.revision(
+                            editing = target,
+                            money = expense.toInput(),
+                            note = note,
+                            category = selectedCategory,
+                            editor = group.selfId,
+                        )?.let { LedgerStore(vaultPath).reviseExpense(it) }
+                    } else {
+                        LedgerStore(vaultPath).appendExpense(expense)
+                    }
+                    // §10.3: the ledger saved locally FIRST; the sync attempt is fire-and-forget.
+                    CloudSync.ledgerChanged(vaultPath)
+                    paid = expense.paidMinor to expense.currencyCode
+                    null
+                } catch (e: AmountEntry.Refusal) {
+                    e.words
+                } catch (e: CoreException) {
+                    SplitWords.message(e, currency) ?: AddExpenseUi.humanError(e)
+                } catch (e: Exception) {
+                    e.message?.takeIf { it.isNotBlank() } ?: e.toString()
+                }
+            }
+            if (result == null) {
+                saved = true
+                if (editingId != null) {
+                    // D-224 (Design 7, 8; GUARANTEES #2): an edit's toast, posted and forgotten, then the form closes.
+                    paid?.let { (minor, code) -> DoneCenter.post(DoneMoments.expense(editingId != null, note, minor, code)) }
+                    onSaved()
+                } else {
+                    // D-267 (decision 360): a new expense ends on the finish: core's amount, the category, how it split.
+                    val (minor, code) = paid ?: (0L to currency)
+                    val parts = AddFlow.finishParts(
+                        BalanceUi.moneyFormat(minor, code, AppLocale.current),
+                        selectedCategory?.let { CategoryLevels.name(it, tree) },
+                        AddFlow.finishHow(justMe, draft, participants.size),
+                    )
+                    val ledgerName = if (justMe) SpendingCopy.JUST_ME else named?.group?.name ?: ""
+                    finishText = (parts + AddFlowCopy.finishSub(note, ledgerName)).joinToString(FINISH_JOIN)
+                    onAdded()
+                }
+            } else {
+                error = result
+                saving.release()
+            }
+        }
+    }
+
+    /** D-267: Add another: a fresh form in the same ledger, on page 1, the amount taking the keyboard again. */
+    fun again() {
+        amountText = ""
+        note = ""
+        selectedCategory = null
+        categoryPicked = false
+        categoryParent = null
+        suggestion = null
+        named?.let { g ->
+            payer = g.selfId
+            participants = g.group.members.toSet()
+        }
+        draft = SplitDraft.Equal
+        whenPickName = WhenPick.TODAY.name
+        pickedDayText = null
+        nudged = false
+        ledgerOpen = false
+        newGroupOpen = false
+        payerOpen = false
+        error = null
+        saved = false
+        saving.release()
+        finishText = null
+        stepName = AddStep.AMOUNT.name
+        focusedOnce = false
+        travelTo = null
+        round++
+        scope.launch {
+            recentPool = withContext(Dispatchers.IO) {
+                runCatching { LedgerStore(vaultPath).projectedExpenses().expenses }.getOrDefault(emptyList())
+            }
+        }
+    }
+
+    /** D-267: New group, right here: a name now (and yours, the first time), people later; it becomes the ledger. */
+    fun createGroup() {
+        val name = newGroupName.trim()
+        if (name.isEmpty() || creatingGroup) return
+        val askName = myName.isNullOrBlank()
+        if (askName && yourName.isBlank()) return
+        creatingGroup = true
+        scope.launch {
+            val made = withContext(Dispatchers.IO) {
+                runCatching {
+                    val store = LedgerStore(vaultPath)
+                    val created = CreateGroup.create(store, if (askName) yourName.trim() else null, name, currency, emptyList(), null, null) {
+                        CloudSync.ledgerChanged(vaultPath)
+                    }
+                    if (askName) Approval.nameSaved(store)
+                    created to runCatching { store.loadSelf()?.name }.getOrNull()
+                }
+            }
+            creatingGroup = false
+            made.fold(
+                onSuccess = { (created, me) ->
+                    myName = me ?: myName
+                    groups = groups + created
+                    choose(created)
+                    newGroupOpen = false
+                    newGroupName = ""
+                    ledgerOpen = false
                 },
-                dark = dark,
-                enabled = amountText.isNotEmpty() && !saved && !saving.busy && (named != null || justMe),
-                onClick = {
-                    // D-235 (H1): taken BEFORE the save is launched; a second tap in the same moment finds it held.
-                    if (saved || !saving.begin()) return@PrimaryAction
-                    error = null
-                    scope.launch {
-                        var paid: Pair<Long, String>? = null
-                        val result = withContext(Dispatchers.IO) {
-                            try {
-                                if (justMe) {
-                                    // D-249 (U10): a Just me expense, new or edited: you paid and the whole is yours, no
-                                    // group (the personal scope). The store runs core's `ffiCheckExpense` and the note
-                                    // bound before anything is written (decisions 103, 112).
-                                    val total = AmountEntry.parse(amountText, currency)
-                                    require(total > 0) { "the amount must be positive" }
-                                    val store = LedgerStore(vaultPath)
-                                    val me = store.ensureSelf()
-                                    val target = editing
-                                    if (target != null) {
-                                        ExpenseEditingUi.revision(
-                                            editing = target,
-                                            money = JustMeExpense.money(target.expense.payer, total, currency),
-                                            note = note,
-                                            category = selectedCategory,
-                                            editor = me.id,
-                                        )?.let { store.reviseExpense(it) }
-                                    } else {
-                                        store.appendExpense(JustMeExpense.dto(me.id, total, currency, note.ifEmpty { null }, selectedCategory))
-                                    }
-                                    CloudSync.ledgerChanged(vaultPath)
-                                    paid = total to currency
-                                    return@withContext null
-                                }
-                                val group = named
-                                    ?: throw IllegalStateException("Create a group first.")
-                                val expense = AddExpenseUi.buildExpense(
+                onFailure = { error = it.message?.takeIf { m -> m.isNotBlank() } ?: it.toString() },
+            )
+        }
+    }
+
+    // D-267: the finish replaces the form once a new expense is saved.
+    val finished = finishText?.split(FINISH_JOIN)
+    BackHandler(enabled = finished == null && step != null) {
+        if (AddFlow.left(step ?: AddStep.AMOUNT, editingMode) == LeftAction.CANCEL) onBack?.invoke() else back()
+    }
+    if (finished != null) {
+        AddFinish(finished.dropLast(1), finished.last(), dark, onBalance = onSaved, onAnother = { again() })
+        return
+    }
+
+    val scrolls = remember { AddStep.entries.associateWith { ScrollState(0) } }
+    // The one motion moment: the amount travels from page 1's middle into page 2's card ([AddFlowLook.AMOUNT_TRAVEL_MS]).
+    val travel by animateFloatAsState(
+        trips.toFloat(),
+        if (reduce) snap() else tween(AddFlowLook.AMOUNT_TRAVEL_MS, easing = AddFlowMotion.travelEasing),
+        label = "amountTravel",
+    )
+    val travelLeft = (trips - travel).coerceIn(0f, 1f)
+    val travelling = step == AddStep.DETAILS && travelLeft > 0f && travelFrom != null && travelTo != null
+    val cardAmount = BalanceUi.moneyFormat(amountMinor ?: 0, currency, AppLocale.current)
+
+    Column(Modifier.fillMaxSize().auroraBackground(dark)) {
+        Box(Modifier.weight(1f).onGloballyPositioned { hostCoords = it }) {
+            if (step != null) {
+                AnimatedContent(
+                    targetState = step,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = { pageTransform(AddFlow.pageMove(initialState, targetState), reduce) },
+                    label = "addStep",
+                ) { shown ->
+                    SlidingPage {
+                        var pageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                        val card: @Composable () -> Unit = {
+                            AmountCard(
+                                amount = cardAmount,
+                                note = note,
+                                meta = if (shown == AddStep.SPLIT) listOf(
+                                    selectedCategory?.let { CategoryLevels.name(it, tree) } ?: AddFlowCopy.NO_CATEGORY,
+                                    if (editingMode) AddFlow.savedDay(editing?.let { (it.timestampMs ?: it.addedAtMs).toLong() } ?: System.currentTimeMillis(), System.currentTimeMillis(), ZoneId.systemDefault(), java.util.Locale.getDefault())
+                                    else AddFlow.whenChip(whenPick, pickedDay, java.util.Locale.getDefault()),
+                                    if (justMe) SpendingCopy.JUST_ME else named?.group?.name ?: "",
+                                ) else emptyList(),
+                                hidden = shown == AddStep.DETAILS && travelling,
+                                dark = dark,
+                                onAmount = { c -> pageCoords?.let { p -> if (shown == AddStep.DETAILS) travelTo = p.localBoundingBoxOf(c) } },
+                                onClick = { AddFlow.back(shown)?.let { goTo(it) } },
+                            )
+                        }
+                        Box(Modifier.fillMaxSize().onGloballyPositioned { pageCoords = it }) {
+                            when (shown) {
+                                AddStep.AMOUNT -> AmountPage(
+                                    scroll = scrolls.getValue(AddStep.AMOUNT),
+                                    steps = AddFlow.steps(justMe),
                                     amountText = amountText,
+                                    onAmount = { amountText = it },
                                     currency = currency,
                                     note = note,
-                                    category = selectedCategory,
-                                    participants = participants,
-                                    draft = draft,
-                                    payer = payer,
-                                    groupId = group.group.id,
-                                    addedBy = group.selfId,
-                                    name = nameOf,
+                                    onNote = {
+                                        note = AddExpenseUi.capNote(it)
+                                        if (it.isNotBlank()) nudged = false
+                                    },
+                                    nudged = AddFlow.nudgeShows(note, nudged),
+                                    help = AddFlow.noteHelp(note, nudged, editingMode),
+                                    shakes = shakes,
+                                    amountFocus = amountFocus,
+                                    noteFocus = noteFocus,
+                                    dark = dark,
+                                    onCurrency = { listingCurrencies = true },
+                                    onAmountPlaced = { c -> hostCoords?.let { h -> if (c.isAttached && h.isAttached) travelFrom = h.localBoundingBoxOf(c) } },
+                                    onNext = { next() },
                                 )
-                                val target = editing
-                                if (target != null) {
-                                    // D-143: ONE revision with only what changed, or
-                                    // nothing when nothing did; the date and the
-                                    // group stay the creation's.
-                                    ExpenseEditingUi.revision(
-                                        editing = target,
-                                        money = expense.toInput(),
-                                        note = note,
-                                        category = selectedCategory,
-                                        editor = group.selfId,
-                                    )?.let { LedgerStore(vaultPath).reviseExpense(it) }
-                                } else {
-                                    LedgerStore(vaultPath).appendExpense(expense)
-                                }
-                                // §10.3: the ledger saved locally FIRST; the
-                                // sync attempt is fire-and-forget and never
-                                // blocks or breaks this flow.
-                                CloudSync.ledgerChanged(vaultPath)
-                                paid = expense.paidMinor to expense.currencyCode
-                                null
-                            } catch (e: AmountEntry.Refusal) {
-                                e.words
-                            } catch (e: CoreException) {
-                                SplitWords.message(e, currency) ?: AddExpenseUi.humanError(e)
-                            } catch (e: Exception) {
-                                e.message?.takeIf { it.isNotBlank() } ?: e.toString()
+                                AddStep.DETAILS -> DetailsPage(
+                                    scroll = scrolls.getValue(AddStep.DETAILS),
+                                    steps = AddFlow.steps(justMe),
+                                    card = card,
+                                    tiles = AddFlow.tiles(suggestion, remember(recentPool, suggestion) { AddFlow.recents(recentPool, tree, suggestion) }, if (categoryPicked) selectedCategory else null)
+                                        .map { it to CategoryLevels.name(it, tree) },
+                                    suggestion = suggestion,
+                                    category = selectedCategory,
+                                    onTile = {
+                                        selectedCategory = AddFlow.tap(it, selectedCategory)
+                                        categoryPicked = true
+                                    },
+                                    onAllCategories = { choosing = "category" },
+                                    editingDay = if (editingMode) AddFlow.savedDay(editing?.let { (it.timestampMs ?: it.addedAtMs).toLong() } ?: System.currentTimeMillis(), System.currentTimeMillis(), ZoneId.systemDefault(), java.util.Locale.getDefault()) else null,
+                                    whenPick = whenPick,
+                                    whenLine = if (whenPick == WhenPick.DAY && pickedDay != null) AddFlow.dayLine(pickedDay, java.util.Locale.getDefault()) else null,
+                                    onWhen = { pick -> if (pick == WhenPick.DAY) choosing = "day" else whenPickName = pick.name },
+                                    ledger = LedgerView(
+                                        options = LedgerOptions.build(groups, ledgerCreated),
+                                        chosen = if (justMe) LedgerChoice.JustMe else LedgerChoice.Group(named?.group?.id ?: ""),
+                                        changeable = AddExpenseRows.ledgerRow(editingMode, groups.size) == AddExpenseRows.LedgerRow.CHOOSER,
+                                        creatable = !editingMode,
+                                        open = ledgerOpen,
+                                        newGroupOpen = newGroupOpen,
+                                        newGroupName = newGroupName,
+                                        asksYourName = myName.isNullOrBlank(),
+                                        yourName = yourName,
+                                        creating = creatingGroup,
+                                        myName = myName,
+                                        myAvatar = myAvatar,
+                                    ),
+                                    onLedgerOpen = { ledgerOpen = it },
+                                    onLedger = {
+                                        chooseLedger(it)
+                                        ledgerOpen = false
+                                    },
+                                    onNewGroupOpen = { newGroupOpen = it },
+                                    onNewGroupName = { newGroupName = it },
+                                    onYourName = { yourName = it },
+                                    onCreateGroup = { createGroup() },
+                                    error = error,
+                                    dark = dark,
+                                )
+                                AddStep.SPLIT -> SplitPage(
+                                    scroll = scrolls.getValue(AddStep.SPLIT),
+                                    card = card,
+                                    members = members,
+                                    selfId = named?.selfId ?: "",
+                                    myAvatar = myAvatar,
+                                    payer = payer,
+                                    payerOpen = payerOpen,
+                                    onPayerOpen = { payerOpen = it },
+                                    onPayer = {
+                                        payer = it
+                                        participants = AddFlow.withPayer(it, participants)
+                                        payerOpen = false
+                                    },
+                                    draft = draft,
+                                    onDraft = { draft = it },
+                                    onMore = { choosing = "more" },
+                                    participants = participants,
+                                    onToggle = { participants = AddFlow.toggle(it, participants, payer) },
+                                    shares = built?.getOrNull()?.shares?.associate { it.id to BalanceUi.moneyFormat(it.amountMinor, currency, AppLocale.current) } ?: emptyMap(),
+                                    currency = currency,
+                                    result = run {
+                                        val effect = built?.getOrNull()?.let { b -> named?.let { g -> runCatching { ffiYourEffect(b.toInput(), g.selfId) }.getOrNull() } }
+                                        AddFlow.result(
+                                            effect = effect?.amountMinor,
+                                            formatted = effect?.let { BalanceUi.moneyFormat(kotlin.math.abs(it.amountMinor), it.currencyCode, AppLocale.current) },
+                                            payerIsYou = payer == named?.selfId,
+                                            payerName = nameOf(payer),
+                                            problem = liveProblem,
+                                            money = { BalanceUi.moneyFormat(it, currency, AppLocale.current) },
+                                            currency = currency,
+                                        )
+                                    },
+                                    error = error,
+                                    dark = dark,
+                                )
                             }
                         }
-                        if (result == null) {
-                            // §10.3 is the sync rule this screen already honours
-                            // structurally: the expense is SAVED locally, and
-                            // nothing here waits on a relay. The shell switches
-                            // to the Balance tab so the recorded debt is what
-                            // the user sees next (iOS dismisses after save).
-                            // D-224 (Design 7, 8; GUARANTEES #2): the toast, posted and forgotten, then Add closes at once.
-                            saved = true
-                            paid?.let { (minor, code) -> DoneCenter.post(DoneMoments.expense(editingId != null, note, minor, code)) }
-                            onSaved()
-                        } else {
-                            error = result
-                            saving.release()
-                        }
                     }
-                },
-            )
-        },
-    ) {
-        // D-183 (the founder's canvas): the amount first, big and centred,
-        // its currency on a pill.
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(AddSheetCopy.HOW_MUCH, style = Type.bodyDim(dark).copy(fontSize = 14.sp))
-            val big = Type.numeric(48, dark = dark).copy(textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-            BasicTextField(
-                value = amountText,
-                onValueChange = { amountText = it },
-                singleLine = true,
-                textStyle = big,
-                cursorBrush = SolidColor(Tok.accent(dark)),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(amountFocus)
-                    .semantics { contentDescription = "Amount" },
-                decorationBox = { field ->
-                    Box(contentAlignment = Alignment.Center) {
-                        // A hint, not an amount. D-248 (U29.4): `groundFaint` at full opacity on the page ground (the old
-                        // 45% textFaint came to about 2:1 in Norse), as iOS's prompt.
-                        if (amountText.isEmpty()) Text(AmountEntry.HINT, style = big.copy(color = Tok.groundFaint(dark)))
-                        field()
-                    }
-                },
-            )
-            // D-220 (L19): the currency pill, on the page ground. D-225 T7 (Design 11): it opens the currency list page
-            // directly, as iOS's does (the list's "Common" section holds the promoted codes; the chip row is gone).
-            Text(
-                currency,
-                style = Type.label(dark, 13).copy(color = ThemePills.text(PillTone.ACCENT, dark)),
-                modifier = Modifier
-                    .themePill(PillTone.ACCENT, dark, onPage = true)
-                    .clickable(role = Role.Button) { listingCurrencies = true }
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .semantics { contentDescription = "Currency, $currency" },
-            )
-        }
-
-        // D-225 T7 (Design 11): what it was for, its category in two steps (D-181: the category, then only its own
-        // sub-categories; only a sub-category is assigned, SPEC 8.1), and the group, in one list card. Each choice is a
-        // value row opening its choice page.
-        val parentNow = categoryParent ?: CategoryLevels.parent(selectedCategory, tree)
-        val shown = named
-        val ledgerRow = AddExpenseRows.ledgerRow(editingId != null, groups.size)
-        ListCard(dark, moves = true) {
-            row { FieldRow(note, { note = AddExpenseUi.capNote(it) }, AddSheetCopy.WHAT_FOR, dark) }
-            row {
-                ListRow(
-                    CategoryCopy.CATEGORY, dark,
-                    trailing = RowTrailing.Value(parentNow?.let { CategoryLevels.name(it, tree) } ?: CategoryCopy.NONE, chevron = true),
-                ) { choosing = "category" }
-            }
-            if (parentNow != null) {
-                row {
-                    ListRow(
-                        CategoryCopy.SUBCATEGORY, dark,
-                        trailing = RowTrailing.Value(selectedCategory?.let { CategoryLevels.name(it, tree) } ?: CategoryCopy.CHOOSE, chevron = true),
-                    ) { choosing = "subcategory" }
                 }
-            }
-            // D-183, D-249: the Ledger row (`AddExpenseRows.ledgerRow`). A new expense with a group to choose opens the
-            // Ledger page (decision 193's rich rows, Just me first); Just me alone, or an edit (it stays in its own
-            // ledger), shows it plainly.
-            if (justMe || shown != null) {
-                row {
-                    val chooser = ledgerRow == AddExpenseRows.LedgerRow.CHOOSER
-                    ListRow(
-                        AddSheetCopy.LEDGER, dark,
-                        trailing = RowTrailing.Value(if (justMe) SpendingCopy.JUST_ME else shown?.group?.name ?: "", chevron = chooser),
-                        onClick = if (chooser) ({ choosing = "ledger" }) else null,
+                // The amount on its way into the card, over both pages while they move (the card's own waits).
+                if (travelling) {
+                    val from = travelFrom!!
+                    val to = travelTo!!
+                    val p = 1f - travelLeft
+                    val scale = (from.height / to.height.coerceAtLeast(1f)).let { it + (1f - it) * p }
+                    val cx = from.center.x + (to.center.x - from.center.x) * p
+                    val cy = from.center.y + (to.center.y - from.center.y) * p
+                    Text(
+                        cardAmount,
+                        style = AddFlowMotion.cardAmountStyle(dark),
+                        maxLines = 1,
+                        modifier = Modifier
+                            .offset { IntOffset((cx - to.width / 2).roundToInt(), (cy - to.height / 2).roundToInt()) }
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .clearAndSetSemantics {},
                     )
                 }
-            }
-        }
-        if (justMe) CardCaption(SpendingCopy.ONLY_YOU_NOTHING_TO_SPLIT, dark)
-        // D-250: the hint rises in when a category asks for its subcategory.
-        Reveal(parentNow != null && selectedCategory == null) {
-            parentNow?.let { CardCaption(CategoryCopy.hint(CategoryLevels.name(it, tree)), dark) }
-        }
-
-        if (AddExpenseRows.showsSplit(justMe)) SplitSection(
-            draft, members, participants, payer, summaryLine, splitProblem, dark,
-            onDraft = { draft = it },
-            onParticipants = { participants = it },
-            onChoose = { choosing = it },
-        )
-
-        // The live line already says it; Save's refusal does not repeat it.
-        error?.takeIf { it != splitProblem }?.let { msg ->
-            // D-250: the line rises in (iOS's `.reveal`).
-            RevealOnEnter {
-                Text(
-                    msg,
-                    style = Type.bodyDim(dark).copy(color = Tok.owed(dark)),
-                    modifier = Modifier.semantics {
-                        contentDescription = "Could not save. $msg"
-                    },
+                StepBar(
+                    title = AddFlow.title(step, editingMode),
+                    step = AddFlow.stepLabel(step, justMe),
+                    onCancel = if (AddFlow.left(step, editingMode) == LeftAction.CANCEL) cancel else null,
+                    onBack = if (AddFlow.left(step, editingMode) == LeftAction.BACK) ({ back() }) else null,
+                    scroll = scrolls.getValue(step),
                 )
             }
         }
-
-        Text(
-            Type.kicker("Recorded in your ledger. It does not move money."),
-            style = Type.microLabel(dark),
-        )
+        if (step != null) FormActionBar {
+            when (step) {
+                AddStep.AMOUNT -> PrimaryAction(AddFlowCopy.NEXT, dark, enabled = amountReady, onClick = { next() })
+                AddStep.DETAILS -> if (AddFlow.showsSplitButton(justMe)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(AddFlowLook.BAR_GAP.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SecondaryAction(
+                            AddFlowCopy.SPLIT, dark,
+                            sub = AddFlow.splitSub(draft, participants.size, members.size),
+                            modifier = Modifier.weight(AddFlowLook.SPLIT_WEIGHT),
+                        ) { goTo(AddStep.SPLIT) }
+                        PrimaryAction(
+                            AddFlow.addLabel(editingMode), dark, enabled = canAdd,
+                            sub = AddFlow.addSub(nameOf(payer), payer == named?.selfId, draft, participants.size, members.size),
+                            modifier = Modifier.weight(AddFlowLook.ADD_WEIGHT),
+                            onClick = { save() },
+                        )
+                    }
+                } else {
+                    PrimaryAction(AddFlow.addLabel(editingMode), dark, enabled = canAdd, onClick = { save() })
+                }
+                AddStep.SPLIT -> PrimaryAction(AddFlow.addLabel(editingMode), dark, enabled = canAdd, onClick = { save() })
+            }
+        }
     }
 
-    // D-225 T7 (Designs 10, 11): the pushed pages the rows open (each a window of its own, as the currency list).
+    // The pushed pages the form opens (each a window of its own, as the currency list).
     if (listingCurrencies) {
         CurrencyListDialog(
             selected = currency,
@@ -995,8 +1287,13 @@ fun AddExpenseScreen(
             onClose = { listingCurrencies = false },
         )
     }
-    val close = { choosing = null }
+    val close = {
+        choosing = if (thenSubcategory) "subcategory" else null
+        thenSubcategory = false
+    }
     when (choosing) {
+        // D-267: All categories is the two steps of D-181 (a category, then only its own sub-categories; only a
+        // sub-category is assigned, SPEC 8.1); a picked one leads the tiles.
         "category" -> ChoicePage(
             CategoryCopy.CATEGORY,
             listOf(ChoiceOption<String?>(null, CategoryCopy.NONE)) + CategoryLevels.parents(tree).map { (id, name) -> ChoiceOption<String?>(id, name) },
@@ -1004,7 +1301,13 @@ fun AddExpenseScreen(
             dark = dark,
             onPick = {
                 categoryParent = it
-                selectedCategory = CategoryLevels.keep(selectedCategory, it, tree)
+                if (it == null) {
+                    selectedCategory = null
+                    categoryPicked = true
+                } else {
+                    selectedCategory = CategoryLevels.keep(selectedCategory, it, tree)
+                    thenSubcategory = true
+                }
             },
             onClose = close,
         )
@@ -1013,173 +1316,923 @@ fun AddExpenseScreen(
             CategoryLevels.leaves(categoryParent ?: CategoryLevels.parent(selectedCategory, tree), tree).map { (id, name) -> ChoiceOption<String?>(id, name) },
             chosen = selectedCategory,
             dark = dark,
-            onPick = { selectedCategory = it },
+            onPick = {
+                selectedCategory = it
+                categoryPicked = true
+            },
             onClose = close,
         )
-        // Decision 193: the Ledger page's rich rows, Just me first.
-        "ledger" -> LedgerChoicePage(
-            LedgerOptions.build(groups, ledgerCreated),
-            chosen = if (justMe) LedgerChoice.JustMe else LedgerChoice.Group(named?.group?.id ?: ""),
-            name = myName,
-            avatar = myAvatar,
+        "more" -> ChoicePage(
+            AddFlowCopy.MORE,
+            AddFlow.moreKinds.map { (label, _) -> ChoiceOption(label, label) },
+            chosen = AddFlow.moreLabel(draft) ?: "",
             dark = dark,
-            onPick = { chooseLedger(it) },
+            onPick = { draft = AddFlow.pickMore(it, draft) },
             onClose = close,
         )
-        "split" -> ChoicePage(
-            AddSheetCopy.SPLIT_TYPE,
-            AddExpenseUi.allKinds.map { ChoiceOption(it.label, it.label) },
-            chosen = draft.label,
+        "day" -> DayPickerPage(
+            selected = pickedDay,
+            today = LocalDate.now(ZoneId.systemDefault()),
             dark = dark,
-            // Picking the kind already chosen keeps its entries; another kind starts fresh.
-            onPick = { if (it != draft.label) draft = AddExpenseUi.kind(it) },
-            onClose = close,
-        )
-        "payer" -> ChoicePage(
-            AddSheetCopy.PAID_BY,
-            members.map { (id, name) -> ChoiceOption(id, name) },
-            chosen = payer,
-            dark = dark,
-            onPick = { payer = it },
+            onPick = {
+                pickedDayText = it.toString()
+                whenPickName = WhenPick.DAY.name
+            },
             onClose = close,
         )
     }
 }
 
-/** The split (D-249: never for Just me): the kind and who paid, a switch row per person, the kind's fields, its hint, the
- *  itemised cards, then what it does for you and how far off it is. The twin of iOS's `splitSection`. */
-@Composable
-private fun SplitSection(
-    draft: SplitDraft,
-    members: List<Pair<String, String>>,
-    participants: Set<String>,
-    payer: String,
-    summaryLine: String?,
-    splitProblem: String?,
-    dark: Boolean,
-    onDraft: (SplitDraft) -> Unit,
-    onParticipants: (Set<String>) -> Unit,
-    onChoose: (String) -> Unit,
-) {
-        SectionLabel(AddSheetCopy.SPLIT, dark)
+/** D-267: the motion moment's curve and the card's amount style (the travelling copy draws in it). */
+internal object AddFlowMotion {
+    val travelEasing = CubicBezierEasing(
+        AddFlowLook.TRAVEL_EASE[0].toFloat(), AddFlowLook.TRAVEL_EASE[1].toFloat(),
+        AddFlowLook.TRAVEL_EASE[2].toFloat(), AddFlowLook.TRAVEL_EASE[3].toFloat(),
+    )
 
-        // The split card: the kind and who paid (choice pages), one switch row per person (everyone in by default),
-        // then the kind's own fields as field rows, only for people in the split, in the group's order (iOS's).
-        // The shares themselves come from core at save time.
-        // D-250: a person switched in or out adds or takes away their field row; the card's height eases.
-        ListCard(dark, moves = true) {
-            row {
-                ListRow(AddSheetCopy.SPLIT_TYPE, dark, trailing = RowTrailing.Value(draft.label, chevron = true)) { onChoose("split") }
+    fun cardAmountStyle(dark: Boolean) = Type.numeric(AddFlowLook.CARD_AMOUNT, FontWeight.SemiBold, dark)
+}
+
+/** D-267: what the ledger section draws. */
+private data class LedgerView(
+    val options: List<LedgerOption>,
+    val chosen: LedgerChoice,
+    val changeable: Boolean,
+    val creatable: Boolean,
+    val open: Boolean,
+    val newGroupOpen: Boolean,
+    val newGroupName: String,
+    val asksYourName: Boolean,
+    val yourName: String,
+    val creating: Boolean,
+    val myName: String?,
+    val myAvatar: Avatar,
+)
+
+/** D-267: a page of the flow: the Aurora ground, a column scrolling under the bar ([StepBar] reads [scroll]), the
+ *  progress bars first. [centred] puts the rest in the middle of the room left (page 1). */
+@Composable
+private fun FlowPage(
+    scroll: ScrollState,
+    step: AddStep,
+    steps: Int,
+    dark: Boolean,
+    centred: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val side = BarDecisions.PAGE_SIDE_WIDE
+    val top = BarDecisions.scrollTop(side.toFloat())
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val room = maxHeight
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(scroll)
+                .padding(start = side.dp, end = side.dp, top = top.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(AddFlowLook.PAGE_GAP.dp),
+        ) {
+            StepProgress(step, steps, dark)
+            if (centred) {
+                val rest = (room - top.dp - 16.dp - AddFlowLook.PROGRESS_HEIGHT.dp - AddFlowLook.PAGE_GAP.dp).coerceAtLeast(0.dp)
+                Column(
+                    Modifier.fillMaxWidth().heightIn(min = rest),
+                    verticalArrangement = Arrangement.spacedBy(AddFlowLook.PAGE_GAP.dp, Alignment.CenterVertically),
+                    content = content,
+                )
+            } else {
+                content()
             }
-            if (members.isNotEmpty()) {
-                row {
-                    ListRow(
-                        AddSheetCopy.PAID_BY, dark,
-                        trailing = RowTrailing.Value(members.firstOrNull { it.first == payer }?.second ?: "", chevron = true),
-                    ) { onChoose("payer") }
+        }
+    }
+}
+
+/** D-267: the progress bars: one per page, those up to this one in the accent. */
+@Composable
+private fun StepProgress(step: AddStep, steps: Int, dark: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().clearAndSetSemantics {},
+        horizontalArrangement = Arrangement.spacedBy(AddFlowLook.PROGRESS_GAP.dp),
+    ) {
+        repeat(steps) { i ->
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(AddFlowLook.PROGRESS_HEIGHT.dp)
+                    .background(if (i <= step.ordinal) Tok.accent(dark) else Tok.hairline(dark), ThemeArt.meterShape(Appearance.theme)),
+            )
+        }
+    }
+}
+
+/** D-267: page 1: "How much we talking?", the amount on the phone's number pad (core reads it with the phone's
+ *  decimal mark, [AmountEntry]), the currency pill, the note (the letter keyboard), and its help or nudge line. */
+@Composable
+private fun AmountPage(
+    scroll: ScrollState,
+    steps: Int,
+    amountText: String,
+    onAmount: (String) -> Unit,
+    currency: String,
+    note: String,
+    onNote: (String) -> Unit,
+    nudged: Boolean,
+    help: String?,
+    shakes: Int,
+    amountFocus: FocusRequester,
+    noteFocus: FocusRequester,
+    dark: Boolean,
+    onCurrency: () -> Unit,
+    onAmountPlaced: (LayoutCoordinates) -> Unit,
+    onNext: () -> Unit,
+) {
+    val reduce = rememberMotionState().reduce
+    // Next with no note: the field shakes once ([AddFlowLook.shake]); each nudge is one more shake to play.
+    val shake by animateFloatAsState(
+        shakes.toFloat(),
+        if (reduce) snap() else tween(AddFlowLook.SHAKE_MS, easing = AddFlowMotion.travelEasing),
+        label = "noteShake",
+    )
+    FlowPage(scroll, AddStep.AMOUNT, steps, dark, centred = true) {
+        Text(
+            AddFlowCopy.ASK,
+            style = Type.name(dark, AddFlowLook.ASK_SIZE.toInt()).copy(textAlign = TextAlign.Center),
+            modifier = Modifier.fillMaxWidth().semantics { heading() },
+        )
+        val big = Type.numeric(AddFlowLook.BIG_AMOUNT, FontWeight.SemiBold, dark).copy(textAlign = TextAlign.Center)
+        BasicTextField(
+            value = amountText,
+            onValueChange = onAmount,
+            singleLine = true,
+            textStyle = big,
+            cursorBrush = SolidColor(Tok.accent(dark)),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(amountFocus)
+                .onGloballyPositioned(onAmountPlaced)
+                .semantics { contentDescription = "Amount" },
+            decorationBox = { field ->
+                Box(contentAlignment = Alignment.Center) {
+                    // A hint, not an amount. D-248 (U29.4): `groundFaint` at full opacity on the page ground.
+                    if (amountText.isEmpty()) Text(AmountEntry.HINT, style = big.copy(color = Tok.groundFaint(dark)))
+                    field()
                 }
+            },
+        )
+        // D-220 (L19): the currency pill, on the page ground; it opens the currency list page.
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(
+                Separator.annotated(listOf(currency, AddFlowCopy.TAP_TO_CHANGE)),
+                style = Type.label(dark, 13).copy(color = ThemePills.text(PillTone.ACCENT, dark)),
+                modifier = Modifier
+                    .themePill(PillTone.ACCENT, dark, onPage = true)
+                    .clickable(role = Role.Button, onClick = onCurrency)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .semantics { contentDescription = "Currency, $currency" },
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val edge = if (nudged) Tok.watch(dark) else Tok.hairline(dark)
+            BasicTextField(
+                value = note,
+                onValueChange = onNote,
+                singleLine = true,
+                textStyle = Type.body(dark).copy(fontSize = AddFlowLook.NOTE_SIZE.sp),
+                cursorBrush = SolidColor(Tok.accent(dark)),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { onNext() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset { IntOffset(AddFlowLook.shake((shake - floor(shake)).toDouble()).dp.roundToPx(), 0) }
+                    .focusRequester(noteFocus)
+                    .semantics { contentDescription = AddFlowCopy.NOTE_PLACEHOLDER },
+                decorationBox = { field ->
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Tok.surface(dark), ThemeArt.panelShape(Appearance.theme, AddFlowLook.NOTE_RADIUS))
+                            .border(if (nudged) 2.dp else 1.dp, edge, ThemeArt.panelShape(Appearance.theme, AddFlowLook.NOTE_RADIUS))
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                    ) {
+                        if (note.isEmpty()) Text(AddFlowCopy.NOTE_PLACEHOLDER, style = Type.body(dark).copy(fontSize = AddFlowLook.NOTE_SIZE.sp, color = Tok.textFaint(dark)))
+                        field()
+                    }
+                },
+            )
+            help?.let {
+                Text(
+                    it,
+                    style = Type.body(dark).copy(fontSize = AddFlowLook.HELP_SIZE.sp, color = if (nudged) Tok.watch(dark) else Tok.textDim(dark)),
+                    modifier = Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
-            members.forEach { (id, name) ->
-                row {
-                    ListRow(
-                        name, dark,
-                        trailing = RowTrailing.Toggle(id in participants) { on ->
-                            onParticipants(if (on) participants + id else participants - id)
-                        },
+        }
+    }
+}
+
+/** D-267: the amount card at the top of pages 2 and 3: core's amount, the note (or "No note"), "Edit"; on page 3 the
+ *  category, the day and the ledger as chips. A tap goes a page back. [hidden] while the travelling amount is landing. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AmountCard(
+    amount: String,
+    note: String,
+    meta: List<String>,
+    hidden: Boolean,
+    dark: Boolean,
+    onAmount: (LayoutCoordinates) -> Unit,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(ThemeArt.cardShape(Appearance.theme))
+            .clickable(role = Role.Button, onClickLabel = AddFlowCopy.CARD_SPOKEN, onClick = onClick)
+            .glassCard(dark),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            // The amount at its own width (the travelling copy lands on its bounds), the rest of the row before "Edit".
+            Box(Modifier.weight(1f)) {
+                Text(
+                    amount,
+                    style = AddFlowMotion.cardAmountStyle(dark),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .onGloballyPositioned(onAmount)
+                        .graphicsLayer { alpha = if (hidden) 0f else 1f },
+                )
+            }
+            Text(AddFlowCopy.EDIT, style = Type.label(dark, AddFlowLook.HELP_SIZE.toInt()).copy(color = Tok.accent(dark)), modifier = Modifier.padding(top = 4.dp))
+        }
+        Text(
+            note.trim().ifEmpty { AddFlowCopy.NO_NOTE },
+            style = Type.bodyDim(dark).copy(fontSize = AddFlowLook.CARD_NOTE_SIZE.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (meta.isNotEmpty()) {
+            FlowRow(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                meta.filter { it.isNotEmpty() }.forEach { word ->
+                    Text(
+                        word.withRunes(),
+                        style = Type.body(dark).copy(fontSize = AddFlowLook.META_SIZE.sp, color = Tok.textDim(dark)),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .background(Tok.surfaceRaised(dark), ThemeArt.pillShape(Appearance.theme))
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
                     )
                 }
             }
-            splitFieldRows(draft, members.map { it.first }.filter { it in participants }, members, dark, onDraft)
         }
-        SplitKindExtras(draft, members, dark, onDraft)
+    }
+}
 
-        // D-183: what this expense does for you, as it stands (core's).
-        // D-250: the summary and the problem lines rise in when they appear and leave at once; their words change in
-        // place while typing (a crossfade per keystroke reads as mush), as on iOS.
-        Reveal(summaryLine != null) {
-            summaryLine?.let {
-                Text(
-                    it,
-                    style = Type.body(dark).copy(color = Tok.textDim(dark), fontSize = TypeScale.prose.sp),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+/** D-267: a section's label row: its name, and an optional link at the end (All categories, Change). */
+@Composable
+private fun SectionHead(title: String, dark: Boolean, aside: String? = null, link: String? = null, onLink: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = Type.name(dark, AddFlowLook.SECTION_SIZE.toInt()), modifier = Modifier.semantics { heading() })
+        Spacer(Modifier.weight(1f))
+        if (aside != null) Text(aside, style = Type.body(dark).copy(fontSize = AddFlowLook.HELP_SIZE.sp, color = Tok.textDim(dark)), maxLines = 1)
+        if (link != null && onLink != null) {
+            Text(
+                link,
+                style = Type.body(dark).copy(fontSize = TypeScale.detail.sp, color = Tok.groundAccent(dark)),
+                modifier = Modifier
+                    .clickable(role = Role.Button, onClick = onLink)
+                    .heightIn(min = BarDecisions.TOUCH_TARGET.dp)
+                    .wrapContentHeight(Alignment.CenterVertically),
+            )
+        }
+    }
+}
+
+/** D-267: page 2: the amount card, Category (core's suggestion "from your note", two recents, All categories), When?
+ *  (Today, Yesterday, Pick a day; read only on an edit), and the Ledger (today's rule, Change, New group). */
+@Composable
+private fun DetailsPage(
+    scroll: ScrollState,
+    steps: Int,
+    card: @Composable () -> Unit,
+    tiles: List<Pair<String, String>>,
+    suggestion: String?,
+    category: String?,
+    onTile: (String) -> Unit,
+    onAllCategories: () -> Unit,
+    editingDay: String?,
+    whenPick: WhenPick,
+    whenLine: String?,
+    onWhen: (WhenPick) -> Unit,
+    ledger: LedgerView,
+    onLedgerOpen: (Boolean) -> Unit,
+    onLedger: (LedgerChoice) -> Unit,
+    onNewGroupOpen: (Boolean) -> Unit,
+    onNewGroupName: (String) -> Unit,
+    onYourName: (String) -> Unit,
+    onCreateGroup: () -> Unit,
+    error: String?,
+    dark: Boolean,
+) {
+    FlowPage(scroll, AddStep.DETAILS, steps, dark) {
+        card()
+        Column(verticalArrangement = Arrangement.spacedBy(AddFlowLook.SECTION_GAP.dp)) {
+            SectionHead(AddFlowCopy.CATEGORY, dark, link = AddFlowCopy.ALL_CATEGORIES, onLink = onAllCategories)
+            if (tiles.isEmpty()) {
+                Text(AddFlowCopy.NO_CATEGORY, style = Type.bodyDim(dark).copy(fontSize = TypeScale.detail.sp))
+            } else {
+                Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(AddFlowLook.TILE_GAP.dp)) {
+                    tiles.forEach { (id, name) ->
+                        CategoryTile(name, chosen = id == category, why = id == suggestion, dark = dark, modifier = Modifier.weight(1f)) { onTile(id) }
+                    }
+                    repeat(3 - tiles.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
-        Reveal(splitProblem != null) {
-            splitProblem?.let {
-                Text(
-                    it,
-                    style = Type.body(dark).copy(color = Tok.owed(dark), fontSize = TypeScale.prose.sp),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(AddFlowLook.SECTION_GAP.dp)) {
+            SectionHead(AddFlowCopy.WHEN, dark, aside = whenLine)
+            if (editingDay != null) {
+                // Decision 367: a revision carries no date, so an edit shows it, as it shows the ledger.
+                ListCard(dark) { row { ListRow(editingDay, dark) } }
+            } else {
+                Segments(WhenPick.entries.map { it.label }, WhenPick.entries.indexOf(whenPick), dark) { onWhen(WhenPick.entries[it]) }
             }
         }
+        LedgerSection(ledger, dark, onLedgerOpen, onLedger, onNewGroupOpen, onNewGroupName, onYourName, onCreateGroup)
+        error?.let { ErrorLine(it, dark) }
+    }
+}
+
+/** D-267: a category tile: its initial on a small panel, its name, and "from your note" on the suggestion; the chosen
+ *  one in the accent. A radio in a group to TalkBack. */
+@Composable
+private fun CategoryTile(name: String, chosen: Boolean, why: Boolean, dark: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = ThemeArt.panelShape(Appearance.theme, AddFlowLook.TILE_RADIUS)
+    Column(
+        modifier
+            .heightIn(min = AddFlowLook.TILE_MIN_HEIGHT.dp)
+            .clip(shape)
+            .background(if (chosen) Tok.accentSoft(dark) else Tok.surface(dark), shape)
+            .border(1.dp, if (chosen) Tok.accent(dark) else Tok.hairline(dark), shape)
+            .selectable(selected = chosen, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = AddFlowLook.TILE_PAD_H.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+    ) {
+        Box(
+            Modifier
+                .size(AddFlowLook.TILE_GLYPH.dp)
+                .background(if (chosen) Tok.accent(dark) else Tok.surfaceRaised(dark), ThemeArt.panelShape(Appearance.theme, 11)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(GroupTone.initial(name), style = Type.name(dark, AddFlowLook.SECTION_SIZE.toInt()).copy(color = if (chosen) Tok.onAccent(dark) else Tok.textDim(dark)))
+        }
+        Text(
+            name.withRunes(),
+            style = Type.body(dark).copy(fontSize = AddFlowLook.TILE_SIZE.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (why) Text(AddFlowCopy.FROM_YOUR_NOTE, style = Type.body(dark).copy(fontSize = AddFlowLook.WHY_SIZE.sp, color = Tok.accent(dark)), maxLines = 1)
+    }
+}
+
+/** D-267: a segmented control (When?, the split): the chosen segment on the raised fill, which slides ([SlidingPill]);
+ *  each a tab to TalkBack. */
+@Composable
+private fun Segments(options: List<String>, chosen: Int, dark: Boolean, onPick: (Int) -> Unit) {
+    val shape = ThemeArt.controlShape(Appearance.theme)
+    val places = remember { PillPlaces() }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(Tok.surface(dark), shape)
+            .border(1.dp, Tok.hairline(dark), shape)
+            .padding(3.dp)
+            .pillTrack(places),
+    ) {
+        if (chosen >= 0) SlidingPill(places, chosen, shape, Tok.surfaceRaised(dark))
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            options.forEachIndexed { i, label ->
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .pillPlace(places, i)
+                        .clip(shape)
+                        .selectable(selected = i == chosen, role = Role.Tab, onClick = { onPick(i) })
+                        .heightIn(min = 40.dp)
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = Type.body(dark).copy(
+                            fontSize = AddFlowLook.SEGMENT_SIZE.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (i == chosen) Tok.text(dark) else Tok.textDim(dark),
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** D-267: the Ledger: the chosen one as a row (Change opens the list), or the list of Just me and the groups (decision
+ *  193's rows), then New group: a name now (and yours, the first time), people later. An edit shows it plainly. */
+@Composable
+private fun LedgerSection(
+    view: LedgerView,
+    dark: Boolean,
+    onOpen: (Boolean) -> Unit,
+    onPick: (LedgerChoice) -> Unit,
+    onNewGroupOpen: (Boolean) -> Unit,
+    onNewGroupName: (String) -> Unit,
+    onYourName: (String) -> Unit,
+    onCreate: () -> Unit,
+) {
+    val canChange = view.changeable || view.creatable
+    Column(verticalArrangement = Arrangement.spacedBy(AddFlowLook.SECTION_GAP.dp)) {
+        SectionHead(
+            AddFlowCopy.LEDGER, dark,
+            link = if (canChange) (if (view.open) AddFlowCopy.DONE else AddFlowCopy.CHANGE) else null,
+            onLink = if (canChange) ({ onOpen(!view.open) }) else null,
+        )
+        val chosenOption = view.options.firstOrNull { it.choice == view.chosen } ?: view.options.first()
+        if (!view.open) {
+            ListCardColumn(dark) {
+                LedgerRowView(chosenOption, view, dark, trailingWord = if (canChange) AddFlowCopy.CHANGE else null, chosen = false) {
+                    if (canChange) onOpen(true)
+                }
+            }
+            return@Column
+        }
+        ListCardColumn(dark, Modifier.selectableGroup(), moves = true) {
+            view.options.forEachIndexed { i, option ->
+                if (i > 0) ListCardHairline(dark)
+                LedgerRowView(option, view, dark, trailingWord = null, chosen = option.choice == view.chosen) { onPick(option.choice) }
+            }
+            if (view.creatable) {
+                ListCardHairline(dark)
+                if (!view.newGroupOpen) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button) { onNewGroupOpen(true) }
+                            .heightIn(min = 52.dp)
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(ThemeArt.m("rowGap").dp),
+                    ) {
+                        Box(
+                            Modifier.size(ThemeArt.m("ledgerTile").dp).background(Tok.surfaceRaised(dark), ThemeArt.panelShape(Appearance.theme, 12)),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(TabIcons.Plus, contentDescription = null, tint = Tok.accent(dark), modifier = Modifier.size(20.dp)) }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(AddFlowCopy.NEW_GROUP, style = Type.name(dark, TypeScale.ledgerName.toInt()))
+                            Text(AddFlowCopy.NEW_GROUP_DETAIL, style = Type.bodyDim(dark).copy(fontSize = TypeScale.detail.sp))
+                        }
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        InlineField(view.newGroupName, onNewGroupName, AddFlowCopy.GROUP_NAME_PLACEHOLDER, dark)
+                        if (view.asksYourName) InlineField(view.yourName, onYourName, AddFlowCopy.YOUR_NAME_PLACEHOLDER, dark)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SecondaryAction(
+                                AddFlowCopy.CREATE_AND_USE, dark,
+                                enabled = view.newGroupName.isNotBlank() && (!view.asksYourName || view.yourName.isNotBlank()) && !view.creating,
+                                modifier = Modifier.weight(1f),
+                                onClick = onCreate,
+                            )
+                            Text(
+                                AddFlowCopy.CANCEL,
+                                style = Type.body(dark).copy(color = Tok.accent(dark)),
+                                modifier = Modifier
+                                    .clickable(role = Role.Button) { onNewGroupOpen(false) }
+                                    .heightIn(min = BarDecisions.TOUCH_TARGET.dp)
+                                    .padding(horizontal = 12.dp)
+                                    .wrapContentHeight(Alignment.CenterVertically),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** D-267: one ledger row: its tile (the group's picture, or yours for Just me), its name and decision 193's meta, then
+ *  "Change" on the closed row or a check on the chosen one. */
+@Composable
+private fun LedgerRowView(option: LedgerOption, view: LedgerView, dark: Boolean, trailingWord: String?, chosen: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (trailingWord == null) Modifier.selectable(selected = chosen, role = Role.RadioButton, onClick = onClick) else Modifier.clickable(role = Role.Button, onClick = onClick))
+            .heightIn(min = 52.dp)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ThemeArt.m("rowGap").dp),
+    ) {
+        val group = option.group
+        if (group != null) GroupTile(group, dark, ThemeArt.m("ledgerTile").toInt()) else SpendingTile(view.myName, view.myAvatar, dark)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(option.title.withRunes(), style = Type.name(dark, TypeScale.ledgerName.toInt()), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(Separator.annotated(option.parts), style = Type.bodyDim(dark).copy(fontSize = TypeScale.detail.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (trailingWord != null) Text(trailingWord, style = Type.body(dark).copy(fontSize = TypeScale.detail.sp, color = Tok.textDim(dark)))
+        if (chosen) Icon(TabIcons.Check, contentDescription = null, tint = Tok.accent(dark), modifier = Modifier.size(20.dp))
+    }
+}
+
+/** D-267: a field inside a card (New group's name and yours): the raised fill, the accent edge while focused. */
+@Composable
+private fun InlineField(value: String, onChange: (String) -> Unit, placeholder: String, dark: Boolean) {
+    val shape = ThemeArt.controlShape(Appearance.theme)
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = Type.body(dark),
+        cursorBrush = SolidColor(Tok.accent(dark)),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
+        decorationBox = { field ->
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Tok.surfaceRaised(dark), shape)
+                    .border(1.dp, Tok.hairline(dark), shape)
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
+            ) {
+                if (value.isEmpty()) Text(placeholder, style = Type.body(dark).copy(color = Tok.textFaint(dark)))
+                field()
+            }
+        },
+    )
+}
+
+/** D-267: page 3, the split alone: the card, Paid by (its chips open under it), Equal / Exact / Shares / More, Who's in
+ *  (each person's picture, tap to leave out; Exact, Shares and More's kinds take each one's entry), then the result
+ *  line, core's. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SplitPage(
+    scroll: ScrollState,
+    card: @Composable () -> Unit,
+    members: List<Pair<String, String>>,
+    selfId: String,
+    myAvatar: Avatar,
+    payer: String,
+    payerOpen: Boolean,
+    onPayerOpen: (Boolean) -> Unit,
+    onPayer: (String) -> Unit,
+    draft: SplitDraft,
+    onDraft: (SplitDraft) -> Unit,
+    onMore: () -> Unit,
+    participants: Set<String>,
+    onToggle: (String) -> Unit,
+    shares: Map<String, String>,
+    currency: String,
+    result: AddResult?,
+    error: String?,
+    dark: Boolean,
+) {
+    fun nameOf(id: String) = members.firstOrNull { it.first == id }?.second ?: ""
+    fun spokenName(id: String) = if (id == selfId) AddFlowCopy.YOU else nameOf(id)
+    FlowPage(scroll, AddStep.SPLIT, 3, dark) {
+        card()
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ListCardColumn(dark) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) { onPayerOpen(!payerOpen) }
+                        .heightIn(min = 52.dp)
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(AddFlowCopy.PAID_BY, style = Type.bodyDim(dark).copy(fontSize = TypeScale.detail.sp))
+                    PersonAvatar(nameOf(payer), dark, size = AddFlowLook.AVATAR_SMALL, preview = if (payer == selfId) myAvatar else Avatar.None)
+                    Text(spokenName(payer), style = Type.name(dark), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(if (payerOpen) AddFlowCopy.DONE else AddFlowCopy.CHANGE, style = Type.body(dark).copy(fontSize = TypeScale.detail.sp, color = Tok.textDim(dark)))
+                }
+            }
+            if (payerOpen) {
+                FlowRow(
+                    Modifier.selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    members.forEach { (id, name) ->
+                        val chosen = id == payer
+                        val pill = ThemeArt.pillShape(Appearance.theme)
+                        Row(
+                            Modifier
+                                .clip(pill)
+                                .background(if (chosen) Tok.accentSoft(dark) else Tok.surface(dark), pill)
+                                .border(1.dp, if (chosen) Tok.accent(dark) else Tok.hairline(dark), pill)
+                                .selectable(selected = chosen, role = Role.RadioButton) { onPayer(id) }
+                                .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PersonAvatar(name, dark, size = AddFlowLook.AVATAR_SMALL, preview = if (id == selfId) myAvatar else Avatar.None)
+                            Text(if (id == selfId) AddFlowCopy.YOU else AddFlow.firstName(name), style = Type.body(dark).copy(fontSize = TypeScale.detail.sp, fontWeight = FontWeight.Medium))
+                        }
+                    }
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Segments(SplitChip.entries.map { it.label }, SplitChip.entries.indexOf(AddFlow.chip(draft)), dark) { i ->
+                val chip = SplitChip.entries[i]
+                AddFlow.pick(chip, draft, participants)?.let(onDraft) ?: onMore()
+            }
+            AddFlow.moreLabel(draft)?.let { Text(it, style = Type.name(dark, AddFlowLook.SECTION_SIZE.toInt())) }
+            AddSheetCopy.hint(draft)?.let { Text(Type.kicker(it), style = Type.microLabel(dark)) }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(AddFlowLook.SECTION_GAP.dp)) {
+            SectionHead(AddFlowCopy.WHOS_IN, dark, aside = AddFlowCopy.TAP_TO_LEAVE_OUT)
+            ListCardColumn(dark, moves = true) {
+                members.forEachIndexed { i, (id, name) ->
+                    if (i > 0) ListCardHairline(dark)
+                    val on = id in participants
+                    PersonRow(
+                        name = spokenName(id),
+                        avatarName = name,
+                        avatar = if (id == selfId) myAvatar else Avatar.None,
+                        status = AddFlow.status(id, payer, participants),
+                        on = on,
+                        dark = dark,
+                        onToggle = { onToggle(id) },
+                    ) {
+                        when {
+                            !on -> Text(AddFlowCopy.OUT, style = Type.body(dark).copy(fontSize = TypeScale.footnote.sp, color = Tok.textFaint(dark)))
+                            draft is SplitDraft.Exact -> ShareField(draft.amounts[id] ?: "", { onDraft(draft.copy(amounts = draft.amounts + (id to it))) }, AmountEntry.digits(0, currency) ?: "0", "Amount for ${spokenName(id)}", decimal = true, dark = dark)
+                            draft is SplitDraft.Shares -> ShareField(draft.weights[id] ?: "", { onDraft(draft.copy(weights = draft.weights + (id to it))) }, "0", "Shares for ${spokenName(id)}", decimal = false, dark = dark)
+                            draft is SplitDraft.Percentage -> ShareField(draft.percents[id] ?: "", { onDraft(draft.copy(percents = draft.percents + (id to it))) }, "0", "Percent for ${spokenName(id)}", decimal = false, dark = dark)
+                            draft is SplitDraft.Adjustment -> ShareField(draft.deltas[id] ?: "", { onDraft(draft.copy(deltas = draft.deltas + (id to it))) }, AmountEntry.digits(0, currency) ?: "0", "Adjustment for ${spokenName(id)}", decimal = true, dark = dark)
+                            else -> Text(shares[id] ?: "", style = Type.numeric(TypeScale.statValue, FontWeight.SemiBold, dark))
+                        }
+                    }
+                }
+            }
+        }
+        // Itemised's lines, and the tax and tip, under the people (the old form's cards).
+        SplitKindExtras(draft, members.map { (id, name) -> id to spokenName(id).ifEmpty { name } }, dark, onDraft, hint = false)
+        result?.let { ResultLine(it, dark) }
+        error?.takeIf { it != result?.label }?.let { ErrorLine(it, dark) }
+    }
+}
+
+/** D-267: one person in Who's in: the picture (a check on it while in), the name and Paid / In / Left out, then their
+ *  share or entry. A tap leaves them out or brings them back ([AddFlow.toggle]); a switch to TalkBack. */
+@Composable
+private fun PersonRow(
+    name: String,
+    avatarName: String,
+    avatar: Avatar,
+    status: String,
+    on: Boolean,
+    dark: Boolean,
+    onToggle: () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = on, role = Role.Switch, onValueChange = { onToggle() })
+            .heightIn(min = 60.dp)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.alpha(if (on) 1f else OUT_ALPHA)) {
+            PersonAvatar(avatarName, dark, size = AddFlowLook.AVATAR, preview = avatar)
+            if (on) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(2.dp, 2.dp)
+                        .size(18.dp)
+                        .background(Tok.surface(dark), CircleShape)
+                        .padding(2.dp)
+                        .background(Tok.accent(dark), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(TabIcons.Check, contentDescription = null, tint = Tok.onAccent(dark), modifier = Modifier.size(10.dp)) }
+            }
+        }
+        Column(Modifier.weight(1f).alpha(if (on) 1f else OUT_ALPHA)) {
+            Text(name, style = Type.name(dark), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(status, style = Type.bodyDim(dark).copy(fontSize = TypeScale.footnote.sp))
+        }
+        trailing()
+    }
+}
+
+/** D-267: a person left out draws at the prototype's .38. */
+private const val OUT_ALPHA = 0.38f
+
+/** D-267: a person's entry in Who's in (Exact's amount, a weight, a percentage, an adjustment): the raised fill, the
+ *  number at the share size, ending at the right; core reads it at Add. */
+@Composable
+private fun ShareField(value: String, onChange: (String) -> Unit, placeholder: String, spoken: String, decimal: Boolean, dark: Boolean) {
+    val shape = ThemeArt.controlShape(Appearance.theme)
+    val numeric = Type.numeric(TypeScale.shareInput, dark = dark).copy(textAlign = TextAlign.End, fontWeight = FontWeight.SemiBold)
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = numeric,
+        cursorBrush = SolidColor(Tok.accent(dark)),
+        keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number),
+        modifier = Modifier.width(AddFlowLook.EXACT_FIELD_WIDTH.dp).semantics { contentDescription = spoken },
+        decorationBox = { field ->
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Tok.surfaceRaised(dark), shape)
+                    .border(1.dp, Tok.hairline(dark), shape)
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                if (value.isEmpty()) Text(placeholder, style = numeric.copy(color = Tok.textFaint(dark)))
+                field()
+            }
+        },
+    )
+}
+
+/** D-267: the result line: what the expense does for you, or how far the split is off (amber), on the raised panel. */
+@Composable
+private fun ResultLine(result: AddResult, dark: Boolean) {
+    val colour = when (result.tone) {
+        AddResult.Tone.GET -> Tok.owing(dark)
+        AddResult.Tone.OWE -> Tok.owed(dark)
+        AddResult.Tone.WARN -> Tok.watch(dark)
+        AddResult.Tone.PLAIN -> Tok.text(dark)
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Tok.surfaceRaised(dark), ThemeArt.panelShape(Appearance.theme, 14))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            result.label,
+            style = Type.body(dark).copy(fontSize = AddFlowLook.RESULT_SIZE.sp, color = if (result.amount == null && result.tone == AddResult.Tone.WARN) colour else Tok.text(dark)),
+            modifier = Modifier.weight(1f),
+        )
+        result.amount?.let { Text(it, style = Type.numeric(AddFlowLook.RESULT_SIZE, FontWeight.Bold, dark).copy(color = colour)) }
+    }
+}
+
+/** D-267 (decision 360): the finish: the app's done check drawing itself (still under Reduce Motion and Less motion,
+ *  D-239: a moment), "Added", one line (core's amount, the category, how it was split), the note and the ledger, then
+ *  Go to Balance (primary) and Add another. Laid out as the app's other done screens (signed in, erased). */
+@Composable
+private fun AddFinish(parts: List<String>, sub: String, dark: Boolean, onBalance: () -> Unit, onAnother: () -> Unit) {
+    // Centred in the room, as the prototype's finish; it scrolls when the largest text sizes outgrow the screen.
+    BoxWithConstraints(Modifier.fillMaxSize().auroraBackground(dark)) {
+        val room = maxHeight
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = room)
+                .padding(start = 24.dp, end = 24.dp, top = 40.dp, bottom = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+        ) {
+            DoneCheck(DonePresentation.SCREEN, dark)
+            Text(AddFlowCopy.ADDED, style = Type.display(dark).copy(fontSize = AddFlowLook.FINISH_TITLE.sp), textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+            Text(
+                Separator.annotated(parts),
+                style = Type.bodyWeight(dark, 600).copy(fontSize = AddFlowLook.FINISH_LINE.sp, fontFeatureSettings = "tnum"),
+                textAlign = TextAlign.Center,
+            )
+            Text(sub.withRunes(), style = Type.bodyDim(dark).copy(fontSize = AddFlowLook.FINISH_SUB.sp), textAlign = TextAlign.Center)
+            Spacer(Modifier.height(26.dp))
+            PrimaryAction(AddFlowCopy.GO_TO_BALANCE, dark, onClick = onBalance)
+            SecondaryAction(AddFlowCopy.ADD_ANOTHER, dark, onClick = onAnother)
+        }
+    }
+}
+
+/** D-267: Pick a day: a month of days in the app's own type (both phones draw the same page), today and the days before
+ *  it offered, never a later one ([AddFlow.dayOffered]); the months before through the chevrons. */
+@Composable
+private fun DayPickerPage(selected: LocalDate?, today: LocalDate, dark: Boolean, onPick: (LocalDate) -> Unit, onClose: () -> Unit) {
+    var month by remember { mutableStateOf(YearMonth.from(selected ?: today)) }
+    val locale = java.util.Locale.getDefault()
+    PushedWindow(AddFlowCopy.PICK_A_DAY, dark, onClose) {
+        Column(Modifier.fillMaxWidth().glassCard(dark), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(BarDecisions.TOUCH_TARGET.dp).clickable(role = Role.Button, onClickLabel = DayPicker.PREVIOUS) { month = month.minusMonths(1) },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(TabIcons.ChevronLeft, contentDescription = DayPicker.PREVIOUS, tint = Tok.accent(dark), modifier = Modifier.size(20.dp)) }
+                Text(DayPicker.title(month, locale), style = Type.name(dark), textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                val later = month.isBefore(YearMonth.from(today))
+                Box(
+                    Modifier.size(BarDecisions.TOUCH_TARGET.dp).alpha(if (later) 1f else 0.3f)
+                        .clickable(enabled = later, role = Role.Button, onClickLabel = DayPicker.NEXT) { month = month.plusMonths(1) },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(TabIcons.ChevronRight, contentDescription = DayPicker.NEXT, tint = Tok.accent(dark), modifier = Modifier.size(20.dp)) }
+            }
+            Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
+                DayPicker.weekdays(locale).forEach {
+                    Text(it, style = Type.bodyDim(dark).copy(fontSize = TypeScale.footnote.sp), textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                }
+            }
+            DayPicker.weeks(month, locale).forEach { week ->
+                Row(Modifier.fillMaxWidth()) {
+                    week.forEach { day ->
+                        Box(Modifier.weight(1f).heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+                            if (day != null) {
+                                val offered = AddFlow.dayOffered(day, today)
+                                val chosen = day == selected
+                                Box(
+                                    Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(if (chosen) Tok.accent(dark) else androidx.compose.ui.graphics.Color.Transparent, CircleShape)
+                                        .clickable(enabled = offered, role = Role.Button, onClickLabel = AddFlow.dayLine(day, locale)) {
+                                            onPick(day)
+                                            onClose()
+                                        }
+                                        .semantics { contentDescription = AddFlow.dayLine(day, locale) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        day.dayOfMonth.toString(),
+                                        style = Type.body(dark).copy(
+                                            color = when {
+                                                chosen -> Tok.onAccent(dark)
+                                                !offered -> Tok.textFaint(dark)
+                                                day == today -> Tok.accent(dark)
+                                                else -> Tok.text(dark)
+                                            },
+                                            fontWeight = if (day == today || chosen) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** D-267: Pick a day's month, pure: its title, the weekday letters from the locale's first day, and its weeks (null
+ *  outside the month). */
+internal object DayPicker {
+    const val PREVIOUS = "Previous month"
+    const val NEXT = "Next month"
+
+    fun title(month: YearMonth, locale: java.util.Locale): String = DateTimeFormatter.ofPattern("MMMM yyyy", locale).format(month)
+
+    fun firstDay(locale: java.util.Locale): DayOfWeek = WeekFields.of(locale).firstDayOfWeek
+
+    fun weekdays(locale: java.util.Locale): List<String> =
+        (0 until 7).map { firstDay(locale).plus(it.toLong()).getDisplayName(java.time.format.TextStyle.NARROW, locale) }
+
+    fun weeks(month: YearMonth, locale: java.util.Locale): List<List<LocalDate?>> {
+        val first = month.atDay(1)
+        val lead = (first.dayOfWeek.value - firstDay(locale).value + 7) % 7
+        val cells = List(lead) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
+        return cells.chunked(7).map { it + List(7 - it.size) { null } }
+    }
 }
 
 @Composable
 private fun rememberCategoryTree(): CategoryTree =
     androidx.compose.runtime.remember { ffiCategoryTreeDefault() }
 
-/** D-253: each row shows the person's name before its field, typed into or not ([FieldRow]'s label).
- *  §5.4's per-kind entry fields as rows of the split card, mirroring iOS's kindFields: one field row per person in the
- *  split, in the group's order as the switch rows above (iOS's `ForEach(members)`; the draft is keyed by id, so the
- *  order is display only), with today's placeholders and keyboards. D-225 T7 (Design 11). */
-private fun ListCardScope.splitFieldRows(
-    draft: SplitDraft,
-    roster: List<String>,
-    members: List<Pair<String, String>>,
-    dark: Boolean,
-    onDraft: (SplitDraft) -> Unit,
-) {
-    val names = members.toMap()
-    fun name(id: String) = names[id] ?: id
-    val numeric = Type.numeric(TypeScale.shareInput, dark = dark)
-    val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-    val number = KeyboardOptions(keyboardType = KeyboardType.Number)
-    when (draft) {
-        is SplitDraft.Exact -> roster.forEach { id ->
-            row {
-                FieldRow(draft.amounts[id] ?: "", { onDraft(draft.copy(amounts = draft.amounts + (id to it))) }, "Amount for ${name(id)}",
-                    dark, style = numeric, keyboard = decimal, label = name(id))
-            }
-        }
-        is SplitDraft.Percentage -> roster.forEach { id ->
-            row {
-                FieldRow(draft.percents[id] ?: "", { onDraft(draft.copy(percents = draft.percents + (id to it))) }, "Percent for ${name(id)}",
-                    dark, style = numeric, keyboard = number, label = name(id))
-            }
-        }
-        is SplitDraft.Shares -> roster.forEach { id ->
-            row {
-                FieldRow(draft.weights[id] ?: "", { onDraft(draft.copy(weights = draft.weights + (id to it))) }, "Shares for ${name(id)}",
-                    dark, style = numeric, keyboard = number, label = name(id))
-            }
-        }
-        is SplitDraft.Adjustment -> roster.forEach { id ->
-            row {
-                FieldRow(draft.deltas[id] ?: "", { onDraft(draft.copy(deltas = draft.deltas + (id to it))) }, "Adjustment for ${name(id)}",
-                    dark, style = numeric, keyboard = decimal, label = name(id))
-            }
-        }
-        is SplitDraft.Itemised, SplitDraft.Equal, SplitDraft.PayerOnly -> Unit
-    }
-}
-
-/** What follows the split card for a kind: its hint (A6, A8: [AddSheetCopy.hint], one table with iOS's), and
- *  Itemised's lines, each a list card of its amount and a switch row per person, then "Add line" and the Tax and Tip
- *  card. D-225 T7 (Design 11). */
+/** What follows the people for a kind: its hint (A6, A8: [AddSheetCopy.hint], one table with iOS's; D-267: drawn under
+ *  the split control instead, so [hint] is false there), and Itemised's lines, each a list card of its amount and a
+ *  switch row per person, then "Add line" and the Tax and Tip card. D-225 T7 (Design 11). */
 @Composable
 private fun SplitKindExtras(
     draft: SplitDraft,
     members: List<Pair<String, String>>,
     dark: Boolean,
     onDraft: (SplitDraft) -> Unit,
+    hint: Boolean = true,
 ) {
     val numeric = Type.numeric(TypeScale.shareInput, dark = dark)
     val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-    AddSheetCopy.hint(draft)?.let { Text(Type.kicker(it), style = Type.microLabel(dark)) }
+    if (hint) AddSheetCopy.hint(draft)?.let { Text(Type.kicker(it), style = Type.microLabel(dark)) }
     when (draft) {
         is SplitDraft.Itemised -> {
             fun line(index: Int, change: (SplitDraft.LineDraft) -> SplitDraft.LineDraft) =

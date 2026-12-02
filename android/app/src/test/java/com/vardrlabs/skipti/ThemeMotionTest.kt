@@ -1415,7 +1415,8 @@ class ThemeMotionTest {
         // D-225 T5: 3, People's "Invite X" rows are list rows in a card (iOS's twin draws them in `text` with a chevron).
         // D-245: the welcome's Skip, its back chevron (decision 198) and its "Welcome to" lead sit on the ground: + 3
         // (iOS's twin went 2 to 5).
-        assertEquals(6, count("Tok.groundAccent("))
+        // D-267: 7, the add flow's section links on the page ground (All categories, Change), one call.
+        assertEquals(7, count("Tok.groundAccent("))
     }
 
     @Test
@@ -1776,7 +1777,9 @@ class ThemeMotionTest {
         // D-250 fix wave: the tab bar's animateEnterExit became an AnimatedVisibility outside the pages (I4, one for
         // one), and the group page's cards fade in when a first visit's read lands after the slide (M3, one more).
         // D-265: the Groups tab's cards moving aside while a card is dragged (one value animation).
-        assertEquals("the guard saw every gated animation", 34, seen)
+        // D-267: + the add flow's pages (one AnimatedContent through pageTransform), the amount's travel into page 2's card
+        // and the note field's shake (two value animations, each `if (reduce) snap() else`).
+        assertEquals("the guard saw every gated animation", 37, seen)
     }
 
     /** Fix wave I1 (final review): the tab bar holds still under reduced motion (the phone's remove animations OR Less

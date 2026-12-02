@@ -231,7 +231,8 @@ class D248FixesTest {
         }.exceptionOrNull()
         assertEquals(AmountEntry.Refusal("Enter an amount for Rahul."), saved)
         val add = src("AddExpenseScreen.kt")
-        assertTrue("} catch (e: AmountEntry.Refusal) {\n                                e.words" in add)
+        // D-267 (amended on purpose): the save moved into one function, four spaces shallower.
+        assertTrue("} catch (e: AmountEntry.Refusal) {\n                    e.words" in add)
         assertTrue("name = nameOf," in add)
     }
 
@@ -272,7 +273,9 @@ class D248FixesTest {
         assertFalse("once (not after a rotation or back from a choice page)", AmountFocus.focusesOnOpen(editing = false, already = true))
         val add = src("AddExpenseScreen.kt")
         assertTrue(".focusRequester(amountFocus)" in add)
-        assertTrue("if (AmountFocus.focusesOnOpen(editing = editingId != null, already = focusedOnce)) {" in add)
+        // D-267 (amended on purpose): once per round (Add another starts a new round, and the amount takes the keyboard).
+        assertTrue("if (AmountFocus.focusesOnOpen(editing = editingMode, already = focusedOnce)) {" in add)
+        assertTrue("val editingMode = editingId != null" in add)
         assertTrue("the keyboard is shown", "runCatching { amountFocus.requestFocus() }\n            keyboard?.show()" in add)
     }
 
