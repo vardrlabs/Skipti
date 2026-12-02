@@ -7,8 +7,10 @@ a fork, not a quiet edit.
 
 1. **No subscription. No ads. No telemetry. No analytics SDK. Ever.**
 
-2. **No cap, meter, cooldown, or interstitial on logging an expense.** Not
-   now, not as a growth experiment later.
+2. **No cap, meter, cooldown or interstitial on logging an expense.** One
+   limit applies to sharing: a group's copy in SKIPTI's cloud takes up to
+   2,000 changes a day, and anything past that stays on your phone and goes up
+   the next day.
 
 3. **No feature is gated behind payment.** There is no paid tier to gate
    into.
@@ -92,6 +94,15 @@ decided it.
   approved". The founder chose the words (decisions 228 and 234), before the
   gate was released; the design is
   `docs/superpowers/specs/2026-10-21-approval-gate-design.md` (D-254).
+- **2026-12-02: #2 states the one limit on sharing.** Logging an expense
+  stays unlimited on your phone. A shared group's copy in SKIPTI's cloud now
+  takes up to 2,000 changes a day (0.5.2), so that no one, by mistake or on
+  purpose, can flood a group whose every change each member's phone reads;
+  anything past that
+  stays on your phone and goes up the next day, and the group's page says
+  so. The founder chose the words (decision 413) so that the limit is
+  stated in the guarantee itself rather than read into it.
+  [ADR-0044](docs/adr/0044-app-attestation-services.md) records it.
 - **2026-12-02: #6 names Apple's and Google's app attestation services.**
   With 0.5.2, a signed-in phone proves to SKIPTI's cloud that it runs the
   genuine app (Firebase App Check), which means contacting Apple's App Attest
@@ -99,8 +110,5 @@ decided it.
   Integrity, now and then, when the cloud is used. Like the push services,
   they are used only with an account: without one, the app still contacts
   none of them. They receive none of your ledger. The founder chose this
-  (decision 405) before any build that uses them was released; #2 holds as
-  worded, because the per-group daily limit that ships with it limits only
-  how fast a group's cloud copy takes records, never logging an expense on
-  your phone. [ADR-0044](docs/adr/0044-app-attestation-services.md) records
-  both.
+  (decision 405) before any build that uses them was released.
+  [ADR-0044](docs/adr/0044-app-attestation-services.md) records it.

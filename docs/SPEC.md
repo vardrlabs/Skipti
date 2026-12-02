@@ -128,8 +128,10 @@ These are load-bearing promises. They go in the README, the store listing, and
 `GUARANTEES.md`, and breaking one is a fork-worthy event.
 
 - **No subscription. No ads. No telemetry. No analytics SDK. Ever.**
-- **No cap, meter, cooldown, or interstitial on logging an expense.** Not now,
-  not as a growth experiment later.
+- **No cap, meter, cooldown or interstitial on logging an expense.** One limit
+  applies to sharing: a group's copy in SKIPTI's cloud takes up to 2,000 changes
+  a day, and anything past that stays on your phone and goes up the next day
+  (amended 2026-12-02, ADR-0044, decision 413).
 - **No feature is gated behind payment.** There is no paid tier to gate into.
 - **Your data is exportable in full, in an open format, at any time, in one tap.**
 - **The app is fully functional offline and with no account.**

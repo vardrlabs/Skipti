@@ -644,7 +644,9 @@ every test passes.
 **The seven guarantees** (`GUARANTEES.md`; changing one is a fork, never a quiet
 edit — ADR-0013):
 1. No subscription, no ads, no telemetry, no analytics SDK. Ever.
-2. No cap, meter, cooldown or interstitial on logging an expense.
+2. No cap, meter, cooldown or interstitial on logging an expense. One limit applies to sharing: a group's copy in
+   SKIPTI's cloud takes up to 2,000 changes a day, and anything past that stays on your phone and goes up the next
+   day (amended 2026-12-02, ADR-0044, decision 413).
 3. No feature is gated behind payment.
 4. Data is exportable in full, in an open format, at any time, in one tap.
 5. Your own ledger is fully functional offline and with no account; an account

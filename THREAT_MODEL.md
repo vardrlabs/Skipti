@@ -33,10 +33,10 @@ was never released publicly; it is in git history.
 | A7 | Someone who steals your locked phone | Physical access, device locked, no biometrics | Yes |
 | A8 | Forensic extraction from a seized device | Chip-off, exploit chains, cloud backup subpoena | Best effort, honestly bounded |
 | A9 | Malicious third-party SDK in the app | Supply chain | Yes, bounded: the only third-party SDKs are Firebase's, named below |
-| A13 | A client that is not SKIPTI, using a real account | Talks to the cloud directly with its own code | Partially: App Check in monitoring mode (0.5.2), see below |
 | A10 | Compromised OS, root, or targeted malware | Full device control | **No.** Nothing at this layer helps. |
 | A11 | Coercion of the user | Rubber hose | **No.** No deniability features, no fake vault. |
 | A12 | Anyone who signs in, before the operator approves the account | A signed-in account of their own | Yes: the approval gate |
+| A13 | A client that is not SKIPTI, using a real account | Talks to the cloud directly with its own code | Partially: App Check in monitoring mode (0.5.2), see below |
 
 ## What SKIPTI defends
 
