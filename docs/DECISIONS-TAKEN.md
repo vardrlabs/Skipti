@@ -2448,6 +2448,16 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   SKIPTI's cloud takes up to 2,000 changes a day, and anything past that stays on your phone and goes up the next
   day." Changed everywhere guarantee 2 is quoted (GUARANTEES.md, SPEC, README, CLAUDE.md's guarantee line), with
   ADR-0044 amended to record the change (ADR-0013: a guarantee changes only by an ADR).
+- **414 (yours, pop-ups, 2026-12-02):** on the live Calm hero, the end-of-page spitz is redrawn: a round, fluffy toy
+  spitz (a rig of 13 smooth parts, no spiky edges) that sits for 7 s, rises onto all four feet, stands about 3 s with its
+  plume tail curled over its back and wagging, and sits back down, on an 11.6 s loop, its head level toward the queen;
+  still frame the sitting pose; black silhouette with the warm sparkler rim and, at night, the cool aurora rim
+  (approved as drawn: canvas artboard Dog, version 2; source `.drafts/052/dog/dog-rig.json`, approved copy
+  `.drafts/052/dog/Dog-approved.dc.html`). The cat you offered was not taken (the queen and spitz scene was approved).
+  Built as its own unit after D-273, from the shared art tables, both phones.
+- **415 (yours, pop-up):** the Balance headline (date and greeting) moves just below the bar row on both phones, the
+  account glyph alone at the top right, because on iPhone a swipe that started on a headline inside the bar's band did
+  not scroll (the system bar took the touch). In D-272's fix wave.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
