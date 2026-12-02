@@ -2437,7 +2437,8 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   this as paid here. It does not move money."); "Ways to get paid" (UPI ID, Venmo username, Cash App $cashtag, PayPal.me
   name; "Only people in your groups can see these."); adding a phone number with a texted six-digit code, available once
   the account is approved; Find on SKIPTI by @username or exact phone number, redrawn at your word to use the page:
-  the match card, "People you split with", and a "Let people find you" card (QR, username, number status, Share profile,
+  the match card, "People you split with" (a five-column grid that fills one row, or two when there are more than five
+  people, at most ten faces, the rest behind See all: your word after the redraw), and a "Let people find you" card (QR, username, number status, Share profile,
   Invite link); "follow this aesthetic in the other pages too if needed". Copies: `.drafts/052/paymock/`. Built in
   D-274 (find by phone, find-by-email and contacts removed) and D-275 (the pay hand-offs and handles).
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
