@@ -615,12 +615,13 @@ class HomePartsTest {
         val icons = kt("TabIcons.kt")
         // D-224: `vibrate` (the Haptics row) makes eighteen; D-225: `x` and `lock` make twenty; D-216 takes the bell
         // away (the cut S is Android's notification icon now): nineteen; D-231: `sparkles` (Less motion) makes twenty;
-        // D-249: `chart-pie` (Spending on Home) makes twenty-one; D-265: `pin` (a pinned group's card) makes twenty-two.
-        assertEquals(22, TabIcons.PATHS.size)
+        // D-249: `chart-pie` (Spending on Home) makes twenty-one; D-265: `pin` (a pinned group's card) makes twenty-two;
+        // D-266: `bell` (the notifications step after sign-in) makes twenty-three.
+        assertEquals(23, TabIcons.PATHS.size)
         assertFalse("four path strings" in icons)
         assertFalse(Regex("(?i)(sixteen|seventeen|eighteen|nineteen|twenty) drawings").containsMatchIn(icons))
-        assertTrue("twenty-two drawings" in icons)
-        assertFalse("twenty-one drawings" in icons)
+        assertTrue("twenty-three drawings" in icons)
+        assertFalse("twenty-two drawings" in icons)
     }
 
     // ---- D-223 fix wave (Android) ----

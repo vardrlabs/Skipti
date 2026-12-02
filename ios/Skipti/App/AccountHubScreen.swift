@@ -1189,6 +1189,8 @@ struct SettingsSectionScreen: View {
             Text(verbatim: body)
                 .font(TypeRole.body(TypeScale.detail))
                 .foregroundStyle(Color(Tokens.text))
+            // D-266 (decision 353): while the account waits, "Ask for approval" (it draws nothing when not approved).
+            AskForApproval()
         }
     }
 

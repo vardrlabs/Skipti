@@ -1941,7 +1941,7 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   lock timeout wait in memory until the unlock; turning the lock on or off re-protects the key; existing installs
   migrate once; tests on real devices; Fable reviews it.
 
-### Session 15 (2026-12-01), 339 to 356: the opening pop-up (339 to 346), the mock-ups and D-264's calls
+### Session 15 (2026-12-01), 339 to 365: the opening pop-up (339 to 346), the mock-ups and D-264's calls
 
 - **339 (yours):** the admin side tells you of a waiting sign-up by a Cloud Monitoring log-based alert, emailed:
   requestApproval logs one structured line with no name or email, the alert matches it; no new code dependency, no
@@ -2068,6 +2068,128 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   about 3,000 records on the simulator), with a generation counter so a stale read never lands; `ensureSelf` stays on
   the main thread before the read; the press-and-hold takes 0.5 s on both phones (Android overrides its platform
   timeout for this gesture), pinned in the parity test.
+- **364 (yours, pop-up, 2026-12-01):** the Balance design is approved as version 13 of the prototype (private Artifact
+  4KHrq9d2o3c7tbBmrwPES5, `.drafts/052/balance/balance-v1.html`): in the Aurora theme, version 2's aurora curtains over
+  the whole sky with twinkling stars; the hero grows only as far as it has something to say (owes you the most, you
+  owe the most, spent this month; one line when all settled), each insight row its own frosted surface; the page ends
+  on a vector scene: version 2's curtains falling softly on faceted, snow-lit mountains with drifting mist, spruces and
+  rising motes, a queen and a spitz as black silhouettes with the detail in the outline (her profile, a five-point
+  crown, the braid, a scalloped fur collar, hair wisps, the cloak; the dog's ruff, fur and plumed tail, wagging,
+  hopping), traced by the sparkler's warm rim and the aurora's cool one, the sparkler's sparks the one warm light.
+  Norse and Vardr Labs keep their own art and get the growing hero. Less motion, Reduce Motion and power saving show
+  it still. Built in 0.5.2 after the add flow (358). Painted faces were tried and dropped (versions 10 to 12).
+- **365 (yours, pop-up):** the notifications step's hint reads "You can change this later in your phone's Settings."
+  (true on both phones at every moment; the in-app Notifications card stays hidden until approval).
+
+### Session 16 (2026-12-01), 366 onward: decided while you were away (your 366)
+
+- **366 (yours, chat, 2026-12-01):** while you are away, no pop-ups: every question that would have gone to you is
+  researched, decided and recorded here, and told to you when you are back. Deploys, console changes, anything public
+  and money still wait for your yes in chat (CLAUDE.md 2, the global rules): they are queued, not asked.
+- **367 (D-267, mine; the add flow's stop point):** "When?" reuses the time an expense creation already carries, with
+  no wire change. Evidence: the creation record's payload is the shells' own JSON with an optional `timestampMs`
+  (iOS `LedgerStore.swift:34` `ExpenseDTO.timestampMs: UInt64?`, Android `LedgerStore.kt:76` `timestampMs: Long? =
+  null`; tolerant on both, "TOLERANCE IS THE CONTRACT", `LedgerStore.kt:60`), set to "now" at save today
+  (`AddExpenseScreen.swift:825`, `AddExpenseScreen.kt:479`), carried into core's projection (`ExpenseCreatedIn.
+  timestamp_ms`, `ffi.rs:2244`), and already the date Balance windows by (`overview.rs:596`: `timestamp_ms`, else
+  `added_at_ms`). No ingest rule reads it (`straumr/check.rs` checks no expense time). So a new expense's "When?" sets
+  `timestampMs` (Today = now; Yesterday or a picked day = that local day at the current local time of day, never in
+  the future) and every older build reads it as it reads today's. On EDIT, "When?" is shown read only, as the ledger
+  is (decision 191): a revision carries no date (`ffi_encode_expense_revision`, `ffi.rs:2349`), and revisions refuse
+  unknown fields (`straumr/revision.rs:95-98`, `deny_unknown_fields`), so a new date field would be refused by every
+  0.5.1 phone's ingest, which moves the cursor past the document for good (CLAUDE.md 10). Risk if wrong: someone who
+  picked the wrong day must delete and re-add. Overturn: a revision `timestampMs` field shipped with a one-time group
+  cursor reset, as D-235 did. Status: in D-267.
+- **368 (D-266, mine; the twin review's I2):** the notifications step's "Not now" writes its own mark on both phones
+  (iOS `push.step-asked`, Android a twin key in the same preferences), never D-196's shared "asked" flag; only the
+  system prompt being shown sets that flag. Why: on Android, Not now set the shared flag, so the unchanged Settings card
+  then offered "Open phone settings" while iOS's offered "Turn on notifications"; with separate marks both cards offer
+  "Turn on notifications" after Not now (the permission was never asked), and both show the phone-settings path only
+  after the system prompt was answered. Risk if wrong: none known. Status: in D-266's fix wave.
+- **369 (D-266, mine; the twin review's I3; your 365 checked):** decision 365's hint is kept word for word if it is
+  true on both phones after "Not now". The review doubts it on iOS: an app that never asked for notification
+  permission may have no Notifications switch on its page in iOS Settings. The fix wave checks it on a throwaway
+  simulator in the real state (signed in, waiting, Not now tapped) and photographs Settings, Apps, SKIPTI. If the
+  switch is there, 365 stands. If it is not, the hint on BOTH phones becomes "You can change this later." (your
+  sentence without the place that is not true on iPhone), because a hint must be true on both phones at every moment
+  (365's own reason) and the twins share copy. Risk if wrong: a less specific hint. Overturn: your words back, or
+  name a place. Status: SEEN on 2026-12-01 in D-266's fix wave: on a throwaway iPhone in the real state (signed in,
+  waiting, Not now tapped, and again with `registerForRemoteNotifications` called as production does) Settings, Apps,
+  SKIPTI lists only Siri, Search and Cellular Data, no Notifications entry; Android's App info shows "Notifications,
+  Off". So the hint on both phones is "You can change this later." (`.drafts/052/u3/look/settings-after-not-now-*.png`).
+- **370 (D-266, mine; your instruction "pick the documented single way"):** Android's "Ask for approval" uses the way
+  Android's Common intents guide documents: `ACTION_SENDTO` with the bare `mailto:` data (so only email apps answer)
+  and the address, subject and body in `EXTRA_EMAIL`, `EXTRA_SUBJECT` and `EXTRA_TEXT`; the subject and body are no
+  longer also put in the URI, so no mail app can show them twice. iOS keeps the RFC 6068 `mailto:` URL (iOS's only
+  way); both shells keep the one pure builder and its golden table, Android's intent built from the builder's parts.
+  Risk if wrong: an Android mail app that ignores the extras opens an empty draft to nobody. Overturn: the URL form.
+  Status: in D-266's fix wave.
+- **371 (D-266, mine; the twin review's minors):** fixed in the wave: the step's padding the same on both phones (the
+  mock-up's value), Android's Turn on guarded against a double tap (iOS's `asking` twin), iOS's name read off the main
+  thread, `TypeScale.detail` instead of a literal 14 on iOS, the step scrolls at the largest text size (looked at).
+  Kept and recorded: the hint in `textDim` at the detail size, not the mock-up's faint 13, because textDim clears the
+  page-ground floors in every theme. The implementer's calls kept as built: no button in the Add person sheet (a
+  sheet about adding someone else, not about your own approval; the waiting card and the join pages carry it); Android
+  Back on the step counts as Not now; the filled compose screen is captured where a mail account exists, else
+  recorded as a gap. Status: in D-266.
+- **372 (D-268, mine; the Balance hero's rows):** "Owes you the most" and "You owe the most" name a GROUP and its net
+  in that group, as the approved prototype draws them ("Brooklyn apartment +$412.00"), computed in core (a new pure
+  `overview_insights` beside `overview`), never picked by a shell. Currencies are never converted, so each row works
+  in one currency: "Owes you the most" takes the currency of the largest positive total (core's totals are already
+  sorted by size), then the group with the largest positive net in it; "You owe the most" the same with negatives;
+  ties by group name, then id; an overflowed group (D-259) is skipped; a row with nothing to say is absent. This gives
+  the prototype's mixed state exactly (a dollar row owed, a euro row owed by you). Why: the prototype was approved as
+  drawn (364), and a group is what you open next. Risk if wrong: you wanted people named. Overturn: the same function
+  over core's `people` list. Status: plan `.drafts/052/u5/plan.md`.
+- **373 (D-268, mine):** "Spent this month" is the Spending card's own read (core's `ffi_spending` over the current
+  month, the card's own view preference, its first currency), and the row's second line names that view as the card
+  does ("All my spending" / "Just me"); absent when this month has nothing. Why: the hero and the card can never
+  disagree. Status: in the plan.
+- **374 (D-268, mine):** the end-of-page scene's art lives as data in one script (`.drafts/052/u5/scene.py`) that
+  writes a Swift table (the source of truth, `BalanceScene.swift`) and its Kotlin twin, with Android's parity test
+  reading the Swift file, as the rune and reticle art already does; the prototype's SMIL animations become pure
+  functions of time on the shared 30 fps grid. iOS's path parser learns the quadratic commands the spruces use. Why:
+  one source, both phones draw the same outline, and the existing parity pattern catches drift. Status: in the plan.
+- **375 (D-268, mine):** Balance gets its own ground in the Aurora theme only: the app's curtains engine over the
+  whole page (the prototype's version 2 uses its palette and periods) plus a new seeded 150-star twinkling field; every
+  other screen keeps today's page art; Norse and Vardr Labs keep theirs on Balance too and get the growing hero. The
+  scene scrolls as the page's end; the sky stays fixed behind. Status: in the plan.
+- **376 (D-268, mine):** "Settle up" follows the prototype: a chip beside "N groups" rather than today's full hero
+  button, drawn with the hero chip style and still a real styled button (labelled, 44 pt target). Why: approved as
+  drawn. Risk if wrong: a quieter Settle up. Overturn: the old HeroButton. Status: in the plan.
+- **377 (D-267, mine; the core implementer's calls, accepted):** `ffi_when_timestamp` (core `when.rs`): Today is the
+  phone's now; Yesterday and a picked day keep the current local time of day on that local day; a picked day after
+  today is REFUSED (the picker offers none, so a refusal is a bug signal, not a user path); when the target day's UTC
+  offset differs from today's (a daylight-saving change between them) the shells pass both offsets (today's, then the
+  target instant's as the phone's zone reports it, in a second call), and a result that would still land after now
+  is clamped to now. Why: one function on both phones gives one instant; core has no time-zone database and must not
+  gain one (no new dependency). Risk if wrong: a picked day near a DST change lands an hour off, still on the right
+  day. Status: in D-267.
+- **378 (D-267, mine):** the page 2 suggestion is a new pure `ffi_suggest_category_for_note` (core `merki/suggest.rs`):
+  a merchant pattern at the start of any WORD of the note (whole words, earliest position then longest pattern), else
+  a live category whose name appears in the note (skipped when two live categories share it); `ffi_auto_categorise`
+  (imports) is unchanged. Found on the way: `auto_categorise("uber eats")` returns Taxis, because `uber*` is first in
+  the bundled table and the first match wins, so the `uber eats*` row is unreachable for imports. Left as it is
+  (changing it changes how imports categorise) and listed in BUILD-LOG section 4 for its own small unit. Recents are
+  `ffi_recent_categories` (distinct, newest first, deleted, archived, parent and unknown ids skipped, the suggestion
+  excluded). Status: in D-267.
+- **379 (D-267, mine):** a suggested category is saved by a plain Add when the person does not change it (decision 359
+  approved page 2 arriving filled in), so an odd word match is saved too ("Steam room" suggests Games). Kept: the
+  chip says "from your note", so the guess is visible and one tap away from changing. Risk if wrong: miscategorised
+  expenses. Overturn: suggest without preselecting. Status: in D-267.
+- **380 (D-268, mine; amends 372 after the core implementer's concern):** 372 as written hid a group that owes you
+  whenever its currency's TOTAL is negative (Flat -$45 and Goa +$30: no "Owes you the most" row although Goa owes you
+  $30). Amended: each row first takes the currency of the largest total with its own sign (as 372 said, which keeps the
+  prototype's mixed state: a dollar row owed, a euro row owed by you); when no total has that sign, it falls back to
+  the first currency in core's totals order that has a group of that sign, and picks the largest such group there. So
+  "You owe $15" shows "Owes you the most: Goa +$30" and "You owe the most: Flat -$45", both true. Ties and the overflow
+  skip as 372. Risk if wrong: none known. Status: in D-268's core task.
+- **381 (D-268, mine):** when every currency's total is exactly zero (Flat -$30, Goa +$30), the hero stays the
+  settled line with no rows, as today's hero already does (core drops a zero total, and "settled" has always meant
+  every currency nets to zero across your groups); the groups' own balances still show on the ledger cards and in
+  People below. Why: the hero speaks for the whole; changing what "settled" means is a product call beyond this unit.
+  Risk if wrong: "Nobody owes anybody" reads false in that rare case. Overturn: rows from group nets even at a zero
+  total, and a different settled sentence. Recorded in BUILD-LOG section 4. Status: in D-268.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 

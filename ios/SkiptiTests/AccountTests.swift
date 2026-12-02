@@ -1,4 +1,5 @@
 import FirebaseFirestore
+import UserNotifications
 import XCTest
 @testable import Skipti
 
@@ -786,6 +787,93 @@ final class AccountTests: XCTestCase {
         XCTAssertEqual(PushCopy.turnOn, "Turn on notifications")
         XCTAssertEqual(PushCopy.openSettings, "Open phone settings")
         XCTAssertEqual(PushCopy.fetching, "Bringing in this expense…")
+    }
+
+    // MARK: - D-266 (decisions 336, 353): the one-time notifications step after sign-in
+
+    private func app(_ file: String) throws -> String {
+        try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Skipti/App/\(file)"), encoding: .utf8)
+    }
+
+    /// Shown only while the system has not decided and "Not now" was never tapped (this phone's own mark). Android's
+    /// twin also skips phones below Android 13.
+    func testTheNotificationsStepShowsOnceAndOnlyWhileUndecided() throws {
+        XCTAssertTrue(NotifyStep.shows(status: .notDetermined, asked: false))
+        XCTAssertFalse(NotifyStep.shows(status: .notDetermined, asked: true), "Not now: never again")
+        for status: UNAuthorizationStatus in [.authorized, .denied, .provisional, .ephemeral] {
+            XCTAssertFalse(NotifyStep.shows(status: status, asked: false), "decided: \(status.rawValue)")
+        }
+        XCTAssertEqual(NotifyStep.askedKey, "push.step-asked")
+        // Both buttons mark it asked; Turn on shows the system prompt and moves on with whatever it answers.
+        let push = try app("Push.swift")
+        let step = push.components(separatedBy: "struct NotificationsStep: View {")[1].components(separatedBy: "\n}\n")[0]
+        XCTAssertEqual(step.components(separatedBy: "NotifyStep.markAsked()").count - 1, 2)
+        let turnOn = step.components(separatedBy: "Text(verbatim: NotifyStepCopy.turnOn)")[0]
+        XCTAssertTrue(turnOn.contains("await Push.shared.askPermission()\n                        onDone()"))
+        // Fix wave (decision 371): it scrolls at the largest text sizes and stays centred while it fits, padded as
+        // Android's (whose parity test reads NotifyStepArt): the mock-up's 16 at the sides, 22 above and below.
+        XCTAssertTrue(step.contains("ScrollView {\n                content\n                    .padding(.horizontal, NotifyStepArt.side)\n"
+            + "                    .padding(.vertical, NotifyStepArt.end)\n"
+            + "                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)"))
+        XCTAssertEqual([NotifyStepArt.tile, NotifyStepArt.glyph, NotifyStepArt.side, NotifyStepArt.end], [64, 30, 16, 22])
+        // Decided once at the sign-in itself, from the system's status and the mark.
+        XCTAssertTrue(try app("SignInScreen.swift").contains(
+            "notifyOwed = NotifyStep.shows(status: status, asked: NotifyStep.asked)"))
+    }
+
+    /// Fix wave (decision 368): "Not now" never asks the system, so its status stays `notDetermined` and Settings' card
+    /// still offers "Turn on notifications", as Android's does after Not now; the card never reads the step's own mark.
+    /// Only an answer to the system's prompt moves it on ("Open phone settings" once denied).
+    func testNotNowLeavesTheSettingsCardOfferingTurnOn() throws {
+        // After Not now: the step's mark is set and the system has not been asked.
+        XCTAssertFalse(NotifyStep.shows(status: .notDetermined, asked: true))
+        XCTAssertEqual(NotifyCard.offer(syncOn: true, status: .notDetermined), .turnOn)
+        XCTAssertEqual(NotifyCard.offer(syncOn: true, status: .denied), .openSettings)
+        for status: UNAuthorizationStatus in [.authorized, .provisional, .ephemeral] {
+            XCTAssertNil(NotifyCard.offer(syncOn: true, status: status), "allowed: \(status.rawValue)")
+        }
+        for status: UNAuthorizationStatus in [.notDetermined, .denied, .authorized] {
+            XCTAssertNil(NotifyCard.offer(syncOn: false, status: status), "sync off: \(status.rawValue)")
+        }
+        let push = try app("Push.swift")
+        let step = push.components(separatedBy: "struct NotificationsStep: View {")[1].components(separatedBy: "\n}\n")[0]
+        let notNow = step.components(separatedBy: "Text(verbatim: NotifyStepCopy.turnOn)")[1]
+            .components(separatedBy: "Text(verbatim: NotifyStepCopy.notNow)")[0]
+        XCTAssertTrue(notNow.contains("NotifyStep.markAsked()\n                    onDone()"), notNow)
+        XCTAssertFalse(notNow.contains("askPermission"), "Not now never asks the system")
+        let card = push.components(separatedBy: "struct NotificationsCard: View {")[1].components(separatedBy: "\n}\n")[0]
+        XCTAssertTrue(card.contains("switch NotifyCard.offer(syncOn: syncOn, status: status) {"))
+        XCTAssertFalse(card.contains("NotifyStep"), "the card never reads the step's mark")
+    }
+
+    func testTheNotificationsStepWordsMatchAndroid() {
+        XCTAssertEqual(NotifyStepCopy.title, "Turn on notifications?")
+        XCTAssertEqual(NotifyStepCopy.body, "Hear when someone adds, changes or deletes an expense in your groups, and when your account is approved.")
+        XCTAssertEqual(NotifyStepCopy.turnOn, "Turn on notifications")
+        XCTAssertEqual(NotifyStepCopy.notNow, "Not now")
+        // Decisions 365 and 369: no place named (an iPhone has no Notifications switch in Settings before it asks).
+        XCTAssertEqual(NotifyStepCopy.hint, "You can change this later.")
+    }
+
+    /// D-196's asks after creating an invite, inviting a person found on SKIPTI and joining a group are gone: the step
+    /// after sign-in asks (decision 336). The only other ask is the Settings card's own button.
+    func testD196sAsksAfterInvitesAndJoinsAreGone() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Skipti/App")
+        var askers: [String: Int] = [:]
+        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where name.hasSuffix(".swift") {
+            let text = try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)
+            let n = text.components(separatedBy: "askPermission()").count - 1
+            if n > 0 { askers[name] = n }
+        }
+        // Push.swift: the declaration, the Settings card and the step.
+        XCTAssertEqual(askers, ["Push.swift": 3])
+        let push = try app("Push.swift")
+        XCTAssertTrue(push.contains("func askPermission() async {"))
+        // The step is reached only from the sign-in page (a signed-in account), never at launch.
+        let signIn = try app("SignInScreen.swift")
+        XCTAssertTrue(signIn.contains("NotificationsStep { notifyOwed = false }"))
     }
 
     // MARK: - D-197: finding people

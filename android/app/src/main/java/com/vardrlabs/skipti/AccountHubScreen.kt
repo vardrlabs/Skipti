@@ -970,6 +970,8 @@ private fun ApprovalSyncCard(dark: Boolean, value: String, body: String, valueCo
         }
         Spacer(Modifier.height(10.dp))
         Text(body, style = Type.body(dark).copy(fontSize = TypeScale.detail.sp))
+        // D-266 (decision 353): while the account waits, "Ask for approval" (it draws nothing when not approved).
+        AskForApproval(dark, Modifier.padding(top = 10.dp))
     }
 }
 

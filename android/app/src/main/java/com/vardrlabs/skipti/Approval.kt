@@ -80,6 +80,14 @@ object ApprovalCopy {
     const val CALL_WAITING = "This account is waiting for approval."
     const val CALL_DENIED = "This account was not approved."
     const val DONE = "Done"
+    /** D-266 (decision 353): the button while the account waits, its hint, and the line when no mail app takes it
+     *  (`{ending}` is the account id's last six characters, [ApprovalMail.ending]). */
+    const val ASK = "Ask for approval"
+    const val ASK_HINT = "Opens your email app with a message to skipti@vardrlabs.com. You can read it before you send it."
+    const val NO_MAIL = "No email app is set up on this phone. Write to skipti@vardrlabs.com and give your account ending {ending}."
+
+    /** D-266: the no-mail-app line for the account [uid]. */
+    fun noMail(uid: String): String = NO_MAIL.replace("{ending}", ApprovalMail.ending(uid))
 
     fun joinWaiting(group: String?): String {
         val name = group?.trim().orEmpty()
@@ -121,6 +129,49 @@ object ApprovalCopy {
         is CloudFunctions.Failure.NotApproved -> ApprovalState.DENIED
         else -> null
     }
+}
+
+/** D-266 (decision 341): the "Ask for approval" email, built on the phone; the phone's own mail app opens it and the
+ *  person sends it (SKIPTI sends nothing, GUARANTEES #6). One pure builder, the twin of iOS's `ApprovalMail`
+ *  (Approval.swift); both test the same golden table (ApprovalTest reads iOS's rows), derived independently in
+ *  `.drafts/052/u3/mail_golden.py`. */
+object ApprovalMail {
+    const val TO = "skipti@vardrlabs.com"
+    const val SUBJECT = "Please approve my SKIPTI account"
+    /** This phone, as the email names it (iOS: "iPhone"). */
+    const val PHONE = "Android phone"
+
+    /** The account id's last six characters, exactly as the admin page shows them (its `uid.slice(-6)`, same case). */
+    fun ending(uid: String): String = uid.takeLast(6)
+
+    /** Decision 341's words; with no name (null or blank) the name clause is left out. */
+    fun body(phone: String, name: String?, uid: String): String {
+        val n = name?.trim().orEmpty()
+        val who = if (n.isEmpty()) "My account id ends in ${ending(uid)}."
+        else "My name in the app is $n and my account id ends in ${ending(uid)}."
+        return "Hello,\n\nI just signed up for SKIPTI on my $phone and I'm waiting for approval. $who\n\nThank you."
+    }
+
+    /** The `mailto:` URL (RFC 6068): the subject and the body percent-encoded as UTF-8, every character outside RFC
+     *  3986's unreserved set encoded, line breaks as CRLF. */
+    fun url(phone: String, name: String?, uid: String): String =
+        "mailto:" + TO + "?subject=" + encode(SUBJECT) + "&body=" + encode(body(phone, name, uid).replace("\n", "\r\n"))
+
+    /** RFC 3986 percent-encoding: A-Z, a-z, 0-9 and `-._~` stay, every other byte of the UTF-8 is `%XX` (upper hex). */
+    fun encode(text: String): String = buildString {
+        for (b in text.toByteArray(Charsets.UTF_8)) {
+            val c = b.toInt() and 0xFF
+            val ch = c.toChar()
+            if (ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '.' || ch == '_' || ch == '~') append(ch)
+            else append('%').append("0123456789ABCDEF"[c shr 4]).append("0123456789ABCDEF"[c and 0xF])
+        }
+    }
+}
+
+/** D-266 (decision 353): "Ask for approval" shows only for a signed-in account that waits (never without an account,
+ *  never once approved, never when not approved). */
+object ApprovalAsk {
+    fun shows(signedIn: Boolean, state: ApprovalState): Boolean = signedIn && state == ApprovalState.PENDING
 }
 
 /** D-254: what this phone does when it hears the account's state ([Approval.decide]). */

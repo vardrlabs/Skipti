@@ -31,6 +31,59 @@ enum ApprovalState: String, Equatable, CaseIterable {
     }
 }
 
+/// D-266 (decision 341): the "Ask for approval" email, built on the phone; the phone's own mail app opens it and the
+/// person sends it (SKIPTI sends nothing, GUARANTEES #6). One pure builder, the twin of Android's `ApprovalMail`
+/// (Approval.kt); both test the same golden table (ApprovalTests' `mailGoldens`, which Android's ApprovalTest reads),
+/// derived independently in `.drafts/052/u3/mail_golden.py`.
+enum ApprovalMail {
+    static let to = "skipti@vardrlabs.com"
+    static let subject = "Please approve my SKIPTI account"
+    /// This phone, as the email names it (Android: "Android phone").
+    static let phone = "iPhone"
+
+    /// The account id's last six characters, exactly as the admin page shows them (its `uid.slice(-6)`, same case).
+    static func ending(_ uid: String) -> String { String(uid.suffix(6)) }
+
+    /// Decision 341's words; with no name (nil or blank) the name clause is left out.
+    static func body(phone: String, name: String?, uid: String) -> String {
+        let n = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let who = n.isEmpty ? "My account id ends in \(ending(uid))."
+            : "My name in the app is \(n) and my account id ends in \(ending(uid))."
+        return "Hello,\n\nI just signed up for SKIPTI on my \(phone) and I'm waiting for approval. \(who)\n\nThank you."
+    }
+
+    /// The `mailto:` URL (RFC 6068): the subject and the body percent-encoded as UTF-8, every character outside RFC 3986's
+    /// unreserved set encoded, line breaks as CRLF.
+    static func url(phone: String, name: String?, uid: String) -> String {
+        let text = body(phone: phone, name: name, uid: uid).replacingOccurrences(of: "\n", with: "\r\n")
+        return "mailto:" + to + "?subject=" + encode(subject) + "&body=" + encode(text)
+    }
+
+    /// RFC 3986 percent-encoding: A-Z, a-z, 0-9 and `-._~` stay, every other byte of the UTF-8 is `%XX` (upper hex).
+    static func encode(_ text: String) -> String {
+        let hex = Array("0123456789ABCDEF")
+        var out = ""
+        for byte in Array(text.utf8) {
+            let c = Character(UnicodeScalar(byte))
+            if (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A) || (byte >= 0x30 && byte <= 0x39)
+                || c == "-" || c == "." || c == "_" || c == "~" {
+                out.append(c)
+            } else {
+                out.append("%")
+                out.append(hex[Int(byte >> 4)])
+                out.append(hex[Int(byte & 0xF)])
+            }
+        }
+        return out
+    }
+}
+
+/// D-266 (decision 353): "Ask for approval" shows only for a signed-in account that waits (never without an account,
+/// never once approved, never when not approved).
+enum ApprovalAsk {
+    static func shows(signedIn: Bool, state: ApprovalState) -> Bool { signedIn && state == .pending }
+}
+
 /// D-254: every word the gate shows. One table: Android's twin `ApprovalCopy` (Approval.kt) is checked against these
 /// lines by its parity test, so each stays one literal on one line. The founder approved them (decision 233, the
 /// mock-up); the two `call` lines are the server's own refusal words (the design's section 5).
@@ -58,6 +111,16 @@ enum ApprovalCopy {
     static let callWaiting = "This account is waiting for approval."
     static let callDenied = "This account was not approved."
     static let done = "Done"
+    /// D-266 (decision 353): the button while the account waits, its hint, and the line when no mail app takes it
+    /// (`{ending}` is the account id's last six characters, `ApprovalMail.ending`).
+    static let ask = "Ask for approval"
+    static let askHint = "Opens your email app with a message to skipti@vardrlabs.com. You can read it before you send it."
+    static let noMail = "No email app is set up on this phone. Write to skipti@vardrlabs.com and give your account ending {ending}."
+
+    /// D-266: the no-mail-app line for the account `uid`.
+    static func noMail(uid: String) -> String {
+        noMail.replacingOccurrences(of: "{ending}", with: ApprovalMail.ending(uid))
+    }
 
     static func joinWaiting(_ group: String?) -> String {
         let name = group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

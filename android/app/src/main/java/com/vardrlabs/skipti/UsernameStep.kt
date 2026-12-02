@@ -154,13 +154,16 @@ sealed class UsernameSaveFailure {
  *  step (or the confirmation): it is back on the form. Twin of iOS's
  *  `SignInStep`. */
 enum class SignInStep {
-    FORM, WAITING, STEP, CONFIRMATION;
+    FORM, WAITING, STEP, NOTIFICATIONS, CONFIRMATION;
 
     companion object {
-        fun decide(signedIn: Boolean, needed: Boolean?): SignInStep = when {
+        /** D-266 (decision 336): [notify] is whether the one-time notifications step is still owed ([NotifyStep]); it
+         *  comes after the username step and before the confirmation; null (not known yet) waits. */
+        fun decide(signedIn: Boolean, needed: Boolean?, notify: Boolean? = false): SignInStep = when {
             !signedIn -> FORM
             needed == true -> STEP
-            needed == false -> CONFIRMATION
+            needed == false && notify == true -> NOTIFICATIONS
+            needed == false && notify == false -> CONFIRMATION
             else -> WAITING
         }
     }
