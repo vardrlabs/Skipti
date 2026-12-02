@@ -384,11 +384,12 @@ class HomePartsTest {
     fun the_home_order() {
         val body = overviewScreen()
         // D-249: the no-group hero in the hero's place, and Your spending (its label and card) under the ledgers.
-        // D-268 (amended on purpose): the growing hero in the old hero's place, and the scene the page's last child.
+        // D-268 (amended on purpose): the growing hero in the old hero's place, and the scene the page's last child;
+        // decision 388: Home's section labels sit on Balance's sky scrim.
         val anchors = listOf(
-            "HomeGreeting(", "NoGroupHero(", "GrowingHero(", "SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))",
-            "LedgerGrid(", "SectionLabel(SpendingCopy.TITLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))", "SpendingCard(",
-            "LatelyCard(", "SectionLabel(OverviewCopy.PEOPLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))",
+            "HomeGreeting(", "NoGroupHero(", "GrowingHero(", "SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))",
+            "LedgerGrid(", "SectionLabel(SpendingCopy.TITLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))", "SpendingCard(",
+            "LatelyCard(", "SectionLabel(OverviewCopy.PEOPLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))",
             "BalanceSceneView(",
         )
         val at = anchors.map { a -> body.indexOf(a).also { assertTrue("'$a' on Home", it >= 0) } }
@@ -671,8 +672,8 @@ class HomePartsTest {
     fun home_section_labels_take_ioss_top_padding() {
         assertTrue("iOS's", "Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).padding(.top, 4)" in swift("OverviewScreen.swift"))
         val home = overviewScreen()
-        // D-249: + Your spending's.
-        assertEquals("the three labels", 3, home.split("dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))").size - 1)
+        // D-249: + Your spending's. D-268 (decision 388, amended on purpose): each on Balance's sky scrim.
+        assertEquals("the three labels", 3, home.split("dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))").size - 1)
     }
 
     /** F5: Norse's ornament on a tab root. iOS draws it in the scroll content with a negative top padding whose padded
@@ -700,7 +701,8 @@ class HomePartsTest {
         assertTrue("iosOrnamentSpacing = if (emptyHome) HomeEmpty.SPACING else BarDecisions.CONTENT_SPACING," in overviewScreen())
         // D-249: only "Add your name" is an empty state now (with no group yet the hero asks, in the page's stack).
         assertTrue("val emptyHome = needsName\n" in overviewScreen())
-        assertTrue("Column(verticalArrangement = Arrangement.spacedBy(HomeEmpty.SPACING.dp))" in fn("OverviewTab.kt", "private fun EmptyHome("))
+        // D-268 (decision 388, amended on purpose): the empty state's stack carries Balance's sky scrim.
+        assertTrue("Column(Modifier.skyScrim(dark), verticalArrangement = Arrangement.spacedBy(HomeEmpty.SPACING.dp))" in fn("OverviewTab.kt", "private fun EmptyHome("))
     }
 
     /** D-223 follow-up (R2): Norse Expenses with rows hands over from the ornament with iOS's list stack spacing (12,

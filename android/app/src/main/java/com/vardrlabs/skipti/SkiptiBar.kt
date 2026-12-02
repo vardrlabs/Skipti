@@ -536,6 +536,8 @@ fun TabRootScaffold(
     iosPadding: Int = BarDecisions.TAB_ROOT_BASE_PADDING,
     /** D-223 fix wave (F5): the iOS twin's stack spacing under its Norse ornament (Balance's empty state: 12). */
     iosOrnamentSpacing: Int = BarDecisions.CONTENT_SPACING,
+    /** D-268 (decision 388): drawn behind the large title (Balance's sky scrim); nothing by default. */
+    titleBehind: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
@@ -582,7 +584,7 @@ fun TabRootScaffold(
                 onTextLayout = { layout ->
                     belowBaseline = with(density) { (layout.size.height - layout.getLineBaseline(0)).toDp().value.roundToInt() }
                 },
-                modifier = Modifier
+                modifier = titleBehind
                     .semantics { heading() }
                     .onGloballyPositioned { titleBottom = BarDecisions.largeTitleBottomPx(it.positionInParent().y.roundToInt(), it.size.height, topPadPx) },
             )

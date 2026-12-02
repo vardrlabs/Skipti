@@ -1450,7 +1450,8 @@ private fun Modifier.curtainsGround(dark: Boolean, bleed: State<Bleed>, sky: Pag
     onGloballyPositioned { c -> if (claims) c.positionInWindow().let { window[0] = it.x; window[1] = it.y } }
         .artCanvas(Curtains.STILL, motion) { t ->
             val b = bleed.value
-            val field = if (balance && dark) BalanceStars(t, still = !motion.tick) else null
+            // Decision 388: the prototype's strength where the glass blurs the art, the measured one where it cannot.
+            val field = if (balance && dark) BalanceStars(t, still = !motion.tick, BalanceSky.starStrength(TabBarGround.blurs(Build.VERSION.SDK_INT))) else null
             bled(b) {
                 val content = art?.content
                 if (art != null && content != null && claims && owns()) {

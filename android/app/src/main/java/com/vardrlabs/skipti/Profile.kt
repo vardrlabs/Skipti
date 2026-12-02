@@ -469,12 +469,7 @@ object GreetingStyle {
  *  clock and the name on this phone (Greeting). Nothing leaves the phone.
  *  The twin of iOS's HomeGreeting. */
 @Composable
-fun HomeGreeting(
-    vaultPath: String,
-    dark: Boolean,
-    /** D-268: the date's ink; Balance passes its faint ink (BalanceSky.faintInk: text over the night sky's stars). */
-    dateColour: androidx.compose.ui.graphics.Color = Tok.textDim(dark),
-) {
+fun HomeGreeting(vaultPath: String, dark: Boolean) {
     var name by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(java.time.LocalDateTime.now()) }
     LaunchedEffect(vaultPath, ProfileState.revision) {
@@ -488,7 +483,7 @@ fun HomeGreeting(
         now.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
     }
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }) {
-        Text(Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp, color = dateColour))
+        Text(Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp))
         Text(Greeting.line(now.hour, name), style = GreetingStyle.style(dark))
     }
 }

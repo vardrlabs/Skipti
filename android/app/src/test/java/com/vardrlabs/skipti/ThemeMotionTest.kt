@@ -1335,8 +1335,8 @@ class ThemeMotionTest {
         // D-226: the curtains' sky, curtains and stars are one drawing (auroraArt), recorded for the glass or drawn, bled.
         val curtains = motion.substringAfter("private fun Modifier.curtainsGround(").substringBefore("\n}\n")
         // D-268 (amended on purpose): Balance's star field is worked out once a frame, between the bleed and the drawing,
-        // and handed to the one drawing (auroraArt, [field]).
-        assertTrue("curtains", "val b = bleed.value\n            val field = if (balance && dark) BalanceStars(t, still = !motion.tick) else null\n            bled(b) {" in curtains)
+        // and handed to the one drawing (auroraArt, [field]); decision 388: at the strength the glass allows.
+        assertTrue("curtains", "val field = if (balance && dark) BalanceStars(t, still = !motion.tick, BalanceSky.starStrength(TabBarGround.blurs(Build.VERSION.SDK_INT))) else null\n            bled(b) {" in curtains)
         assertEquals("the art drawn or recorded, bled", 2, curtains.split("auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field)").size - 1)
         val art = motion.substringAfter("private fun DrawScope.auroraArt(").substringBefore("\n}\n")
         assertTrue("night and dawn", "if (dark) nightSkyBody() else dawnBody()" in art)

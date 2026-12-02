@@ -391,15 +391,17 @@ fun OverviewScreen(
         title = "Balance",
         ornament = true,
         trailing = accountGlyph(dark, onOpenAccount),
+        // Decision 388: the large title on Balance's sky sits on its scrim too.
+        titleBehind = Modifier.skyScrim(dark),
         scroll = rememberShellScrollState(keep.scroll),
         iosPadding = BarDecisions.TAB_ROOT_ROOMY_PADDING,
         iosOrnamentSpacing = if (emptyHome) HomeEmpty.SPACING else BarDecisions.CONTENT_SPACING,
     ) {
       // D-268 (decision 375): in Aurora Balance ends on its scene (the scroller's last child, bleeding under the tab bar);
       // a page shorter than the screen still ends on it (the column fills what is left and anchors its last child).
-      // Balance's faint words over the night sky's stars take text (BalanceSky.faintInk).
+      // Decision 388: every word left on Balance's sky sits on its scrim (skyScrim: Aurora dark only), the stars at the
+      // prototype's strength around them.
       val theme = Appearance.theme
-      val faint = BalanceSky.faintInk(theme, dark)(dark)
       val scene = BalanceSky.shows(theme) && !needsName && loaded
       Column(
           if (scene) Modifier.fillRemainingHeight() else Modifier.fillMaxWidth(),
@@ -410,14 +412,15 @@ fun OverviewScreen(
                 dark, "Add your name",
                 "This ledger has a group from before names existed. Add your name once; you will see yourself as \"Name (You)\".",
                 listOf("Add your name" to onAddYourName),
-                detailColour = faint,
             )
             // D-234 (L13): nothing under the title until the first read (iOS reads before its first frame), so a fresh
             // install never flashes the date and greeting before its empty state.
             !loaded -> Unit
             else -> {
+                // Decision 388: the greeting and the hero are one block on one scrim (it moves with them).
+                Column(Modifier.fillMaxWidth().skyScrim(dark), verticalArrangement = Arrangement.spacedBy(BarDecisions.CONTENT_SPACING.dp)) {
                 // D-206 (the founder's item 5): a greeting by name and time of day.
-                HomeGreeting(vaultPath, dark, dateColour = faint)
+                HomeGreeting(vaultPath, dark)
                 // C2: an account signed in before usernames were asked. D-254 look fix 1: only once it is approved.
                 if (UsernameState.cardShows(username, Approval.state)) UsernameCard(dark, onPickUsername)
                 // D-249 (decision 165): with no group yet the hero asks; it replaces the old empty state.
@@ -428,14 +431,15 @@ fun OverviewScreen(
                     overview?.let {
                         GrowingHero(
                             it, insights, spending?.out?.currencies?.firstOrNull(), SpendingPrefs.shownView.label, SpendingPrefs.shownOnHome,
-                            groups.size, dark, faint, onSettle = onSettle, onOpenGroup = onOpenGroup, onOpenSpending = onOpenSpending,
+                            groups.size, dark, onSettle = onSettle, onOpenGroup = onOpenGroup, onOpenSpending = onOpenSpending,
                         )
                     }
+                }
                 }
                 // D-223 (L52, L54): "Your ledgers", a grid of cards with their meters; the old horizontal scroller is gone (L55).
                 if (groups.isNotEmpty()) {
                     // D-223 fix wave (F4): iOS's `section()` pads 4 above Home's labels.
-                    SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))
+                    SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))
                     LedgerGrid(ledgers.size) { i, modifier ->
                         val named = ledgers[i]
                         GroupLedgerCard(
@@ -451,7 +455,7 @@ fun OverviewScreen(
                 }
                 // D-249 (decision 163): Your spending, full width under the ledgers; Spending on Home hides it.
                 if (SpendingPrefs.shownOnHome) {
-                    SectionLabel(SpendingCopy.TITLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))
+                    SectionLabel(SpendingCopy.TITLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))
                     SpendingCard(
                         spending, spendingFailed, SpendingPrefs.shownView, myName, myAvatar, dark,
                         onView = { SpendingPrefs.setView(context, it) },
@@ -467,7 +471,7 @@ fun OverviewScreen(
                 )
                 val people = overview?.people.orEmpty()
                 if (people.isNotEmpty()) {
-                    SectionLabel(OverviewCopy.PEOPLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))
+                    SectionLabel(OverviewCopy.PEOPLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))
                     // D-234 wave (decision 102): iOS pads this card 14.
                     Column(Modifier.glassCard(dark, padding = 14)) {
                         // D-250: rows keyed by what they show (a person per currency, repeats numbered: MotionKeys), never
@@ -495,15 +499,12 @@ object HomeEmpty {
 }
 
 @Composable
-private fun EmptyHome(
-    dark: Boolean, title: String, detail: String, actions: List<Pair<String, () -> Unit>>,
-    /** D-268: Balance's faint ink on its sky (BalanceSky.faintInk). */
-    detailColour: Color = Tok.textDim(dark),
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(HomeEmpty.SPACING.dp)) {
+private fun EmptyHome(dark: Boolean, title: String, detail: String, actions: List<Pair<String, () -> Unit>>) {
+    // Decision 388: on Balance's sky the empty state's words sit on its scrim.
+    Column(Modifier.skyScrim(dark), verticalArrangement = Arrangement.spacedBy(HomeEmpty.SPACING.dp)) {
         // D-223: the same title as the drawn empty state (the name role at the empty title's size).
         Text(title, style = Type.name(dark, TypeScale.emptyTitle.toInt()))
-        Text(detail, style = Type.bodyDim(dark).copy(color = detailColour))
+        Text(detail, style = Type.bodyDim(dark))
         actions.forEachIndexed { i, (label, act) ->
             if (i == 0) PrimaryAction(label, dark, onClick = act) else SecondaryAction(label, dark, onClick = act)
         }
@@ -620,7 +621,7 @@ private fun HeroButton(label: String, dark: Boolean, onClick: () -> Unit) {
  * D-268 (decision 364, the approved prototype version 13): the hero grows only as far as it has something to say: the
  * state's kicker, the big amount (the mixed state's two, each with its word), the insight rows (each its own frosted
  * surface, keyed by kind so D-250's row motion moves them), then the chips ("N groups", Settle up). In Aurora it stands
- * on Balance's sky in the page's inks ([faint] over the stars); Norse and Vardr Labs keep their hero card and its art
+ * on Balance's sky in the page's inks, on the greeting's scrim (decision 388); Norse and Vardr Labs keep their hero card and its art
  * (their own art, decision 364) with the on-hero inks. The twin of iOS's `growingHero`.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -633,7 +634,6 @@ private fun GrowingHero(
     spendingOnHome: Boolean,
     groupCount: Int,
     dark: Boolean,
-    faint: Color,
     onSettle: () -> Unit,
     onOpenGroup: (String) -> Unit,
     onOpenSpending: () -> Unit,
@@ -641,7 +641,7 @@ private fun GrowingHero(
     val theme = Appearance.theme
     val onSky = BalanceSky.shows(theme)
     val strong = if (onSky) Tok.text(dark) else Tok.onHero(dark)
-    val dim = if (onSky) faint else Tok.onHero(dark).copy(alpha = 0.82f)
+    val dim = if (onSky) Tok.textDim(dark) else Tok.onHero(dark).copy(alpha = 0.82f)
     // D-217: the kicker takes steel (the accent) in Vardr Labs' hero, as the Look Book's does.
     val kickerInk = if (!onSky && HeroKicker.usesSteel(theme)) Tok.accent(dark) else dim
     val state = BalanceHero.state(o.totals)

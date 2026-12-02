@@ -1219,11 +1219,23 @@ struct GroupPageScreen: View {
 // MARK: - D-268 (decisions 364, 372 to 376): the Balance sky's and the growing hero's twin tables
 
 /// D-268: Balance's own sky (Aurora only) and its scene's placement. Android's twin is `BalanceSky` (BalanceSky.kt);
-/// its BalanceSkyTest reads these values. The star strength is .drafts/052/u5/sky_floors.py's: the largest at which every
-/// word on the page ground keeps its floor over the sky's brightest pixel (each star at its peak over the brightest
-/// stacked-curtain pixel at its own place, 8-bit): 0.19 holds text at 7.002, 0.20 fails it (6.770).
+/// its BalanceSkyTest reads these values. Decision 388: the stars at the prototype's strength, and every word left on the
+/// sky on a soft scrim (Tokens.bg) only as strong as the floors need (.drafts/052/u5/sky_floors.py --scrim, 8-bit, each
+/// star at its peak over the brightest stacked-curtain pixel at its place: 0.80 keeps text 10.278 and textDim 4.610;
+/// 0.79 fails textDim, 4.471). None at dawn (no stars; the curtains keep every floor).
 enum BalanceSky {
-    static let starStrength: Double = 0.19
+    static let starStrength: Double = 1.0
+    /// Android only: where a glass card cannot blur (below API 31) the stars draw at this (iOS's material always blurs).
+    static let noBlurStarStrength: Double = 0.54
+    static let scrimAlphaDark: Double = 0.80
+    static let scrimAlphaLight: Double = 0.0
+    /// The scrim's core reaches this far past the words' bounds, then fades to nothing over `scrimFeather` in
+    /// `scrimRings` nested rounded rectangles (alpha by smoothstep, the core exactly the alpha), corners `scrimCorner`
+    /// plus the ring's reach.
+    static let scrimPad: CGFloat = 8
+    static let scrimFeather: CGFloat = 24
+    static let scrimRings: CGFloat = 12
+    static let scrimCorner: CGFloat = 12
     /// The scene cancels the content's two 16 pt sides to run edge to edge.
     static let side: CGFloat = 16
 }

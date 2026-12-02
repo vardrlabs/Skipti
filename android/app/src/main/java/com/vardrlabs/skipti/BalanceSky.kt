@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
@@ -51,11 +52,47 @@ import kotlin.math.roundToInt
  * (.drafts/052/balance/balance-v1.html, version 13: sizes, copy, the chip's film), never by hand.
  */
 object BalanceSky {
-    /** The star field's strength over Balance's sky (night only): each star draws at twinkle x fade x this. The
-     *  largest value at which every word on the page ground keeps its floor over the sky's brightest pixel, each star at
-     *  its peak over the brightest stacked-curtain pixel at its own place, 8-bit (sky_floors.py: 0.19 holds text at
-     *  7.002; 0.20 fails it, 6.770). */
-    const val STAR_STRENGTH = 0.19
+    /** Decision 388: the star field draws at the PROTOTYPE's strength (each star twinkle x fade x this), and Balance's
+     *  page-ground words sit on [skyScrim] instead (D-268's first version held the stars to 0.19 for the words: commit
+     *  1642305d). */
+    const val STAR_STRENGTH = 1.0
+
+    /** Where a glass card cannot blur the art behind it (below API 31: the film alone), the stars draw at this: the
+     *  largest strength at which every word on unblurred glass keeps its floor over a star at its peak
+     *  (sky_floors.py --scrim: 0.54; at 1.0 textDim reads 3.863 and owed 3.585 there). Where the glass blurs (20 dp),
+     *  a star keeps about 1% of its alpha under it and every floor holds at 1.0 (textDim 6.294). */
+    const val NO_BLUR_STAR_STRENGTH = 0.54
+
+    fun starStrength(glassBlurs: Boolean): Double = if (glassBlurs) STAR_STRENGTH else NO_BLUR_STAR_STRENGTH
+
+    /** Decision 388: the scrim under Balance's page-ground words (the title, the greeting and the hero, the section
+     *  labels, the empty state): Tok.bg at [SCRIM_ALPHA_DARK] over the night sky, the least alpha at which text keeps 7:1
+     *  AND textDim 4.5:1 over the sky's brightest pixel under it, each star at the prototype's strength at its peak over
+     *  the brightest stacked-curtain pixel at its place, 8-bit (sky_floors.py --scrim: 0.80 gives textDim 4.610 and
+     *  text 10.278; 0.79 fails textDim, 4.471; text alone would need 0.70). None at dawn ([SCRIM_ALPHA_LIGHT]: no stars,
+     *  and the curtains keep every floor). Its core reaches [SCRIM_PAD] dp past the words' bounds, then fades to nothing
+     *  over [SCRIM_FEATHER] dp in [SCRIM_RINGS] nested rounded rectangles (alpha by smoothstep), corners [SCRIM_CORNER] dp
+     *  plus the ring's reach. */
+    const val SCRIM_ALPHA_DARK = 0.80
+    const val SCRIM_ALPHA_LIGHT = 0.0
+    const val SCRIM_PAD = 8
+    const val SCRIM_FEATHER = 24
+    const val SCRIM_RINGS = 12
+    const val SCRIM_CORNER = 12
+
+    /** The scrim's alpha for this theme and mode: Balance's sky only (Aurora). */
+    fun scrimAlpha(theme: AppTheme, dark: Boolean): Double = if (!shows(theme)) 0.0 else if (dark) SCRIM_ALPHA_DARK else SCRIM_ALPHA_LIGHT
+
+    /** Each ring's own alpha, outermost first, so that drawn one over another (source-over) the alpha inside ring k
+     *  is [alpha] x smoothstep((k + 1) / rings): the core is exactly [alpha]. */
+    fun scrimRings(alpha: Double, rings: Int = SCRIM_RINGS): List<Double> {
+        var before = 0.0
+        return (0 until rings).map { k ->
+            val u = (k + 1).toDouble() / rings
+            val c = alpha * u * u * (3 - 2 * u)
+            (1 - (1 - c) / (1 - before)).also { before = c }
+        }
+    }
 
     /** The scene's side reach: the content column's two 16 dp sides, which the scene cancels to run edge to edge (the
      *  prototype's `calc(100% + 40px)` cancels its 20 px page padding). */
@@ -67,22 +104,17 @@ object BalanceSky {
     /** The sky a tab page draws: Balance's own at the tab's root (no group page or Your spending over it). */
     fun sky(balanceRoot: Boolean): PageSky = if (balanceRoot) PageSky.BALANCE else PageSky.PAGE
 
-    /** Balance's faint words on the page ground (the date, the hero's kicker, the settled line's detail, a mixed
-     *  amount's word): over the night sky's stars they take text, the only ink the field leaves its 7:1 at the star
-     *  strength (textDim would hold the stars to 0.07, sky_floors.py); everywhere else textDim, as before. */
-    fun faintInk(theme: AppTheme, dark: Boolean): Tok = if (shows(theme) && dark) Tok.text else Tok.textDim
-
-    /** A star's alpha at engine time [t]: max(0, twinkle x fade) x [STAR_STRENGTH]; the still frame is every star at
-     *  its base (the prototype's still), never the formula at any one time. */
-    fun starAlpha(s: BalanceScene.Star, t: Double, still: Boolean): Double {
+    /** A star's alpha at engine time [t]: max(0, twinkle x fade) x [strength]; the still frame is every star at its
+     *  base (the prototype's still), never the formula at any one time. */
+    fun starAlpha(s: BalanceScene.Star, t: Double, still: Boolean, strength: Double = STAR_STRENGTH): Double {
         val tw = if (still) BalanceScene.stillTwinkle(s) else BalanceScene.twinkle(s, t)
-        return max(0.0, tw * BalanceScene.fade(s)) * STAR_STRENGTH
+        return max(0.0, tw * BalanceScene.fade(s)) * strength
     }
 
     /** The star's cross flare alpha (each bar), at the same strength. */
-    fun flareAlpha(s: BalanceScene.Star, t: Double, still: Boolean): Double {
+    fun flareAlpha(s: BalanceScene.Star, t: Double, still: Boolean, strength: Double = STAR_STRENGTH): Double {
         val tw = if (still) BalanceScene.stillTwinkle(s) else BalanceScene.twinkle(s, t)
-        return BalanceScene.flare(s, tw) * STAR_STRENGTH
+        return BalanceScene.flare(s, tw) * strength
     }
 
     /** The scene's box height, px, for a box [widthPx] wide: [BalanceScene.HEIGHT] dp, and taller on a screen wider
@@ -231,6 +263,31 @@ object BalanceHero {
     const val AMOUNT_TRACKING = -0.03f
 }
 
+/** Decision 388: the soft, borderless scrim under Balance's page-ground words, part of their layout (it moves with
+ *  them): Tok.bg at [BalanceSky.scrimAlpha], its core [BalanceSky.SCRIM_PAD] dp past the node's bounds, fading over
+ *  [BalanceSky.SCRIM_FEATHER] dp in [BalanceSky.scrimRings]. Nothing where the alpha is 0 (Norse, Vardr Labs, dawn).
+ *  The twin of iOS's `skyScrim`. */
+fun Modifier.skyScrim(dark: Boolean): Modifier {
+    val alpha = BalanceSky.scrimAlpha(Appearance.theme, dark)
+    if (alpha <= 0.0) return this
+    val colour = Tok.bg(dark)
+    val rings = BalanceSky.scrimRings(alpha)
+    return drawBehind {
+        val pad = BalanceSky.SCRIM_PAD.dp.toPx()
+        val feather = BalanceSky.SCRIM_FEATHER.dp.toPx()
+        val corner = BalanceSky.SCRIM_CORNER.dp.toPx()
+        val last = rings.size - 1
+        for ((k, a) in rings.withIndex()) {
+            val out = feather * (last - k) / last
+            val grow = pad + out
+            drawRoundRect(
+                colour, topLeft = Offset(-grow, -grow), size = androidx.compose.ui.geometry.Size(size.width + 2 * grow, size.height + 2 * grow),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner + out), alpha = a.toFloat(),
+            )
+        }
+    }
+}
+
 /** D-268: a column whose children stack [spacing] apart from the top and whose LAST child (the scene) sits at the
  *  bottom of a column taller than its content, so the scene ends the page even when the page is short. */
 class EndAnchored(private val gapDp: Dp) : Arrangement.Vertical {
@@ -253,19 +310,19 @@ class EndAnchored(private val gapDp: Dp) : Arrangement.Vertical {
 /** D-268: Balance's star field drawn over the curtains (night only): each star a disc of its radius in dp at its
  *  place (fractions of the sky), [BalanceScene.STAR_COLOUR] at [BalanceSky.starAlpha]; a flaring star's two bars
  *  ([BalanceScene.FLARE_LENGTH] x radius by [BalanceScene.FLARE_THICKNESS] dp) over it. [still]: the base frame. */
-class BalanceStars(private val t: Double, private val still: Boolean) {
+class BalanceStars(private val t: Double, private val still: Boolean, private val strength: Double = BalanceSky.STAR_STRENGTH) {
     fun DrawScope.draw() {
         val c = BalanceScene.STAR_COLOUR
         val colour = Color(c.r, c.g, c.b)
         val thick = BalanceScene.FLARE_THICKNESS.toFloat().dp.toPx()
         for (s in BalanceScene.STARS) {
-            val a = BalanceSky.starAlpha(s, t, still).toFloat()
+            val a = BalanceSky.starAlpha(s, t, still, strength).toFloat()
             if (a <= 0f) continue
             val x = size.width * s.x.toFloat()
             val y = size.height * s.y.toFloat()
             val r = s.radius.toFloat().dp.toPx()
             drawCircle(colour, radius = r, center = Offset(x, y), alpha = a.coerceAtMost(1f))
-            val f = BalanceSky.flareAlpha(s, t, still).toFloat()
+            val f = BalanceSky.flareAlpha(s, t, still, strength).toFloat()
             if (f > 0f) {
                 val half = r * BalanceScene.FLARE_LENGTH.toFloat() / 2f
                 drawRect(colour, topLeft = Offset(x - half, y - thick / 2f), size = androidx.compose.ui.geometry.Size(half * 2f, thick), alpha = f.coerceAtMost(1f))

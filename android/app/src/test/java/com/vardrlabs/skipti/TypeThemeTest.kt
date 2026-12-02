@@ -674,8 +674,7 @@ class TypeThemeTest {
     fun the_date_line_and_hero_kicker_are_kickers() {
         assertSites(
             listOf(
-                // D-268 (amended on purpose): the date's ink is Balance's faint ink (text over the night sky's stars).
-                Triple("Profile.kt", "Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp, color = dateColour)", 1),
+                Triple("Profile.kt", "Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp)", 1),
                 // D-249: the hero's card is shared (HeroCard): the kicker is its argument, the balance hero's ACROSS.
                 // D-268 (amended on purpose): only the no-group hero uses HeroCard now; the growing hero's kicker is the
                 // state's sentence (BalanceHero.kicker), still steel in Vardr Labs' card.
@@ -696,10 +695,11 @@ class TypeThemeTest {
     fun the_five_section_headings_are_section_labels() {
         assertSites(
             listOf(
-                Triple("OverviewTab.kt", "SectionLabel(OverviewCopy.PEOPLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))", 1),
+                // D-268 (decision 388, amended on purpose): Home's labels sit on Balance's sky scrim.
+                Triple("OverviewTab.kt", "SectionLabel(OverviewCopy.PEOPLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))", 1),
                 // D-223: "By group" is gone (L55); "Your ledgers" takes its place, and Lately's label is one inside its card.
                 Triple("OverviewTab.kt", "SectionLabel(OverviewCopy.BY_GROUP, dark, color = Tok.text(dark))", 0),
-                Triple("OverviewTab.kt", "SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))", 1),
+                Triple("OverviewTab.kt", "SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))", 1),
                 Triple("HomeParts.kt", "SectionLabel(LatelyCopy.TITLE, dark, color = Tok.text(dark))", 1),
                 Triple("OverviewTab.kt", "SectionLabel(OverviewCopy.WHO_OWES, dark, color = Tok.text(dark))", 1),
                 Triple("OverviewTab.kt", "SectionLabel(OverviewCopy.RECENT, dark, color = Tok.text(dark))", 1),
