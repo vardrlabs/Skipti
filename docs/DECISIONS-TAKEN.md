@@ -2431,6 +2431,33 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   decision 372's rows), Settle up as one filled pill with "See all N groups" beside it; one soft fade from the top of the
   sky replaces the per-line scrim patches (floors still hold, re-measured). Norse and Vardr Labs get the same layout on
   their own grounds. Built in D-272.
+- **412 (yours, pop-up, 2026-12-02):** the second row of the canvas https://claude.ai/artifact/7A5pgwtGqFWGAe31qQ1dtQ is
+  approved: Settle up hands off to Venmo, Cash App and PayPal (only the apps the person added; each opens with the amount
+  filled in) and to UPI (any UPI app, amount and a note naming the group), with "Mark as paid" recorded by hand ("Marks
+  this as paid here. It does not move money."); "Ways to get paid" (UPI ID, Venmo username, Cash App $cashtag, PayPal.me
+  name; "Only people in your groups can see these."); adding a phone number with a texted six-digit code, available once
+  the account is approved; Find on SKIPTI by @username or exact phone number, redrawn at your word to use the page:
+  the match card, "People you split with" (a five-column grid that fills one row, or two when there are more than five
+  people, at most ten faces, the rest behind See all: your word after the redraw), and a "Let people find you" card (QR, username, number status, Share profile,
+  Invite link); "follow this aesthetic in the other pages too if needed". Copies: `.drafts/052/paymock/`. Built in
+  D-274 (find by phone, find-by-email and contacts removed) and D-275 (the pay hand-offs and handles).
+- **413 (yours, pop-up, 2026-12-02):** guarantee 2 is reworded so the record cap is stated in the guarantee itself, not
+  only read into it: logging an expense stays unlimited on the phone, and one sentence says a shared group's cloud copy
+  takes at most 2,000 changes a day, the rest staying on the phone and going up the next day. Wording (D-273's fix wave):
+  "No cap, meter, cooldown or interstitial on logging an expense. One limit applies to sharing: a group's copy in
+  SKIPTI's cloud takes up to 2,000 changes a day, and anything past that stays on your phone and goes up the next
+  day." Changed everywhere guarantee 2 is quoted (GUARANTEES.md, SPEC, README, CLAUDE.md's guarantee line), with
+  ADR-0044 amended to record the change (ADR-0013: a guarantee changes only by an ADR).
+- **414 (yours, pop-ups, 2026-12-02):** on the live Calm hero, the end-of-page spitz is redrawn: a round, fluffy toy
+  spitz (a rig of 13 smooth parts, no spiky edges) that sits for 7 s, rises onto all four feet, stands about 3 s with its
+  plume tail curled over its back and wagging, and sits back down, on an 11.6 s loop, its head level toward the queen;
+  still frame the sitting pose; black silhouette with the warm sparkler rim and, at night, the cool aurora rim
+  (approved as drawn: canvas artboard Dog, version 2; source `.drafts/052/dog/dog-rig.json`, approved copy
+  `.drafts/052/dog/Dog-approved.dc.html`). The cat you offered was not taken (the queen and spitz scene was approved).
+  Built as its own unit after D-273, from the shared art tables, both phones.
+- **415 (yours, pop-up):** the Balance headline (date and greeting) moves just below the bar row on both phones, the
+  account glyph alone at the top right, because on iPhone a swipe that started on a headline inside the bar's band did
+  not scroll (the system bar took the touch). In D-272's fix wave.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
