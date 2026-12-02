@@ -14,7 +14,6 @@ enum OverviewCopy {
     static let getBack = "You'll get back"
     static let owe = "You owe"
     static let settled = "You're all settled up"
-    static let settledDetail = "Nobody owes anybody. Nice."
     static let people = "People"
     static let settleUp = "Settle up"
     static func groups(_ n: Int) -> String { n == 1 ? "1 group" : "\(n) groups" }
@@ -638,6 +637,13 @@ struct OverviewScreen: View {
         }
         let kicker = BalanceHero.kicker(state)
         let others = BalanceHero.others(o.totals)
+        // iOS only, past Android's largest text (200%): the facts and the actions stack (`stacks`), so no name breaks
+        // mid-word in a half-width column and Settle up never wraps into a blob (the fix wave's look at AX5).
+        let stacked = BalanceHero.stacks(AppearanceState.shared.contentSizeCategory)
+        let factRow = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: BalanceHero.factGap))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: BalanceHero.factGap))
+        let actionRow = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: BalanceHero.actionGap))
         return VStack(alignment: .leading, spacing: 0) {
             if let kicker {
                 Text(verbatim: kicker).font(TypeRole.body(TypeScale.balanceLine, weight: 500)).foregroundStyle(Tokens.textDim)
@@ -680,14 +686,14 @@ struct OverviewScreen: View {
                 .padding(.top, BalanceHero.contextAbove)
             if !facts.isEmpty {
                 // The artboard's two columns: a missing fact leaves its column empty.
-                HStack(alignment: .top, spacing: BalanceHero.factGap) {
+                factRow {
                     ForEach(facts, id: \.kind.key) { heroFact($0) }
-                    if facts.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }
+                    if facts.count == 1 && !stacked { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, BalanceHero.factsAbove)
             }
-            HStack(spacing: BalanceHero.actionGap) {
+            actionRow {
                 // Decision 411 (supersedes 376's chip): Settle up is one filled primary pill.
                 if BalanceHero.settles(state) {
                     Button(OverviewCopy.settleUp, action: onSettle)
@@ -911,6 +917,9 @@ private struct BalanceInlineTitle: View {
             .tracking(font.pointSize * TitleStyle.tracking(theme))
             .foregroundStyle(Tokens.text)
             .lineLimit(1)
+            // What UIKit's own inline title gives: a header to VoiceOver, and the large content viewer at the largest sizes.
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityShowsLargeContentViewer()
     }
 }
 
@@ -1617,4 +1626,10 @@ extension BalanceHero {
 
     /// Settle up shows while there is something to settle (as the old hero button did).
     static func settles(_ state: State) -> Bool { state != .settled }
+
+    /// iOS only: from accessibility text size XL up (about 235% of the body size; Android's largest text is 200%, where
+    /// the two facts keep their columns and the actions their row, as here below XL) the facts stack in one column and
+    /// Settle up sits above its link: at AX5 a half-width column broke the group's name mid-word and the pill's label
+    /// wrapped (the fix wave's look). D-268's `stacksAmount` drew the same line for the rows.
+    static func stacks(_ category: UIContentSizeCategory) -> Bool { category >= .accessibilityExtraLarge }
 }

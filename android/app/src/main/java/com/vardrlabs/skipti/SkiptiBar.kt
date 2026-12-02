@@ -582,8 +582,10 @@ fun TabRootScaffold(
     val topPad = if (headline != null) BarDecisions.HEADLINE_TOP_PAD else BarDecisions.CONTENT_TOP_PAD
     val topPadPx = with(LocalDensity.current) { topPad.dp.roundToPx() }
     var titleBottom by remember { mutableIntStateOf(Int.MAX_VALUE) }
-    // D-272: a headline's height (an empty one never folds the bar's title in).
+    // D-272: a headline's height (an empty one never folds the bar's title in), read through one lambda for the page's
+    // life, so the bar's derived state (keyed on it) is not made again on every recomposition.
     var titleHeight by remember { mutableIntStateOf(0) }
+    val headlinePx = remember { { titleHeight } }
     // How far the large title's box ends under its baseline, dp: the ornament hangs 8 dp under the BASELINE (iOS's
     // measurement was on the glyph bottom), so it cancels this as well as the column's spacing.
     var belowBaseline by remember { mutableIntStateOf(0) }
@@ -637,7 +639,7 @@ fun TabRootScaffold(
                 ) { content() }
             }
         }
-        TabRootBar(title, dark, scroll, barPx, { titleBottom }, trailing, backdrop, headline = if (headline != null) ({ titleHeight }) else null)
+        TabRootBar(title, dark, scroll, barPx, { titleBottom }, trailing, backdrop, headline = if (headline != null) headlinePx else null)
     }
 }
 

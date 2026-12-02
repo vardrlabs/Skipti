@@ -159,7 +159,6 @@ object OverviewCopy {
     const val GET_BACK = "You'll get back"
     const val OWE = "You owe"
     const val SETTLED = "You're all settled up"
-    const val SETTLED_DETAIL = "Nobody owes anybody. Nice."
     const val SETTLED_SHORT = "Settled"
     const val OPEN_EXPENSE = "Opens the expense, to edit or delete it"
     const val PEOPLE = "People"
@@ -404,6 +403,8 @@ fun OverviewScreen(
             if (loaded || needsName) HomeGreeting(vaultPath, dark, run = Modifier.starZone(dark), endInset = BalanceHero.HEADLINE_END)
         },
         scroll = rememberShellScrollState(keep.scroll),
+        // D-272: with a headline the scaffold adds no iOS title gap or ornament hand-over (extraTop 0), so these two are
+        // inert for Balance; kept so the four roots still state iOS's padding in one place (SkiptiBarTest reads it).
         iosPadding = BarDecisions.TAB_ROOT_ROOMY_PADDING,
         iosOrnamentSpacing = if (emptyHome) HomeEmpty.SPACING else BarDecisions.CONTENT_SPACING,
     ) {

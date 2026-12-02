@@ -711,6 +711,9 @@ class BalanceSkyTest {
         val bar = kt("SkiptiBar.kt")
         assertTrue("val topPad = if (headline != null) BarDecisions.HEADLINE_TOP_PAD else BarDecisions.CONTENT_TOP_PAD" in bar)
         assertTrue("headline != null -> BarDecisions.headlineTitleShown(bottom - scroll.value, headline())" in bar)
+        // The fix wave (review Minor 3): one height lambda for the page's life, so the bar's derived state is not rebuilt.
+        assertTrue("val headlinePx = remember { { titleHeight } }" in bar)
+        assertTrue("headline = if (headline != null) headlinePx else null)" in bar)
         assertTrue("if (ornament && headline == null) TitleOrnament(" in bar)
         assertTrue("val extraTop = if (headline != null) 0 else" in bar)
         assertFalse("the fold went with the title scrim", "LocalLargeTitleFold" in bar || "largeTitleFold" in bar || "titleBehind" in bar)

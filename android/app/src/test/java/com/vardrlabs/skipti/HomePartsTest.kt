@@ -587,12 +587,14 @@ class HomePartsTest {
         // away (the cut S is Android's notification icon now): nineteen; D-231: `sparkles` (Less motion) makes twenty;
         // D-249: `chart-pie` (Spending on Home) makes twenty-one; D-265: `pin` (a pinned group's card) makes twenty-two;
         // D-266: `bell` (the notifications step after sign-in) makes twenty-three. D-268 (amended on purpose): `arrow-up`,
-        // `arrow-down` and `calendar` (the Balance hero's rows) make twenty-six.
-        assertEquals(26, TabIcons.PATHS.size)
+        // `arrow-down` and `calendar` (the Balance hero's rows) made twenty-six; D-272 (amended on purpose) removed them with
+        // the rows: twenty-three again.
+        assertEquals(23, TabIcons.PATHS.size)
         assertFalse("four path strings" in icons)
         assertFalse(Regex("(?i)(sixteen|seventeen|eighteen|nineteen|twenty) drawings").containsMatchIn(icons))
-        assertTrue("twenty-six drawings" in icons)
-        assertFalse("twenty-three drawings" in icons)
+        assertTrue("twenty-three drawings" in icons)
+        assertFalse("twenty-six drawings" in icons)
+        for (gone in listOf("arrow-up", "arrow-down", "calendar")) assertFalse("$gone is drawn nowhere now", "\"$gone\"" in icons)
     }
 
     // ---- D-223 fix wave (Android) ----

@@ -83,6 +83,12 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertFalse(BalanceHero.spentShows(spent, spendingOnHome: false), "off Home")
         XCTAssertFalse(BalanceHero.spentShows(CurrencySpendingOut(currencyCode: "USD", totalMinor: 0, categories: []), spendingOnHome: true))
         XCTAssertFalse(BalanceHero.spentShows(nil, spendingOnHome: true), "not read")
+        // The fix wave (review Important 1, the look at AX5): iOS only, past Android's largest text (200%, about AX large)
+        // the facts stack in one column and Settle up sits above its link.
+        XCTAssertFalse(BalanceHero.stacks(.large))
+        XCTAssertFalse(BalanceHero.stacks(.accessibilityLarge), "about 194%: Android's 200% keeps the columns")
+        XCTAssertTrue(BalanceHero.stacks(.accessibilityExtraLarge))
+        XCTAssertTrue(BalanceHero.stacks(.accessibilityExtraExtraExtraLarge))
     }
 
     private func named(_ id: String, _ name: String) -> NamedGroupWire {
@@ -644,6 +650,9 @@ final class BalanceSkyTests: XCTestCase {
         // The inline title is UIKit's own, in TitleStyle's inline font.
         let title = try body(o, from: "private struct BalanceInlineTitle: View {", indent: "")
         XCTAssertTrue(title.contains("TitleStyle.font(large: false, theme: theme, category: AppearanceState.shared.contentSizeCategory)"))
+        // The fix wave (review Minor 2): what UIKit's own inline title gave.
+        XCTAssertTrue(title.contains(".accessibilityAddTraits(.isHeader)"))
+        XCTAssertTrue(title.contains(".accessibilityShowsLargeContentViewer()"))
     }
 
     /// D-272: a fact's words on its soft surface in every theme, and its dot (a graphic) at 3:1.
@@ -673,9 +682,15 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertTrue(fact.contains("openedGroup = OpenedGroup(id: fact.groupId)"))
         XCTAssertTrue(fact.contains("Circle().fill(ink).frame(width: BalanceHero.dot, height: BalanceHero.dot)"))
         XCTAssertFalse(fact.contains("LucideIcon") || fact.contains("panelShape"), "no icon tile")
+        // The fix wave (review Important 2): the rows' three drawings went with them (NOTICE too).
+        for gone in ["arrow-up", "arrow-down", "calendar"] { XCTAssertNil(LucideGlyph(rawValue: gone), gone) }
         let hero = try body(o, from: "    private func growingHero(_ o: OverviewOut) -> some View {")
         XCTAssertTrue(hero.contains("ForEach(facts, id: \\.kind.key) { heroFact($0) }"))
-        XCTAssertTrue(hero.contains("if facts.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }"), "a lone fact keeps its column")
+        XCTAssertTrue(hero.contains("let stacked = BalanceHero.stacks(AppearanceState.shared.contentSizeCategory)"))
+        XCTAssertTrue(hero.contains("let factRow = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: BalanceHero.factGap))"))
+        XCTAssertTrue(hero.contains("let actionRow = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))"))
+        XCTAssertTrue(hero.contains("factRow {") && hero.contains("actionRow {"))
+        XCTAssertTrue(hero.contains("if facts.count == 1 && !stacked { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }"), "a lone fact keeps its column")
         XCTAssertTrue(hero.contains(".buttonStyle(PrimaryButtonStyle(compact: true, pill: true))"))
         XCTAssertTrue(hero.contains(".accessibilityHint(Text(verbatim: BalanceHeroCopy.settleHint))"))
         XCTAssertTrue(hero.contains("Button(action: onSeeGroups) {"))
