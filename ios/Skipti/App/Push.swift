@@ -180,8 +180,10 @@ enum NotifyStepCopy {
     static let body = "Hear when someone adds, changes or deletes an expense in your groups, and when your account is approved."
     static let turnOn = "Turn on notifications"
     static let notNow = "Not now"
-    /// Where the Notifications card lives: the You tab, Profile and account (SettingsMap).
-    static let hint = "You can change this later in You, Profile and account, Notifications."
+    /// Decisions 365 and 369: true on both phones at every moment. The in-app card is hidden until approval, and an
+    /// iPhone shows no Notifications switch in its Settings until the app has asked (seen after "Not now", fix wave), so
+    /// the hint names no place.
+    static let hint = "You can change this later."
 }
 
 /// D-266 (decision 336): whether the sign-in flow shows the notifications step: only while the system has not decided
@@ -197,10 +199,13 @@ enum NotifyStep {
     static func markAsked() { UserDefaults.standard.set(true, forKey: askedKey) }
 }
 
-/// D-266: the step's tile and glyph sizes (the mock-up's 64 and 30; Android's `NotifyStepArt`).
+/// D-266: the step's tile and glyph sizes (the mock-up's 64 and 30; Android's `NotifyStepArt`), and its padding (fix
+/// wave, decision 371: the mock-up's 16 at the sides and 22 above and below, on both phones).
 enum NotifyStepArt {
     static let tile: CGFloat = 64
     static let glyph: CGFloat = 30
+    static let side: CGFloat = 16
+    static let end: CGFloat = 22
 }
 
 /// D-266 (decisions 336, 353): the one-time step between the username step and "You're signed in": the bell, the title,
@@ -212,8 +217,22 @@ struct NotificationsStep: View {
     @State private var asking = false
 
     var body: some View {
+        // Fix wave (decision 371): it scrolls at the largest text sizes, and stays centred while it fits.
+        GeometryReader { proxy in
+            ScrollView {
+                content
+                    .padding(.horizontal, NotifyStepArt.side)
+                    .padding(.vertical, NotifyStepArt.end)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .auroraBackground()
+        .accessibilityElement(children: .contain)
+    }
+
+    private var content: some View {
         VStack(spacing: 16) {
-            Spacer(minLength: 0)
             BellTile()
             Text(verbatim: NotifyStepCopy.title)
                 .font(TypeRole.display(TypeScale.displayName))
@@ -245,12 +264,8 @@ struct NotificationsStep: View {
                 .font(TypeRole.body(TypeScale.detail))
                 .foregroundStyle(Tokens.textDim)
                 .multilineTextAlignment(.center)
-            Spacer(minLength: 0)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .auroraBackground()
-        .accessibilityElement(children: .contain)
     }
 }
 
@@ -633,6 +648,23 @@ struct PushedExpenseView: View {
     }
 }
 
+/// D-196, made pure in D-266's fix wave (decision 368): what Settings' Notifications card offers while sync is on. "Turn on
+/// notifications" (the system prompt) while the system has not decided: the step's "Not now" never asks, so the card
+/// still offers it after Not now (`push.step-asked` is not read here); "Open phone settings" once it was denied; nothing
+/// while allowed or with sync off. Android's twin is `NotifyCard` in Push.kt.
+enum NotifyCard {
+    enum Offer: Equatable { case turnOn, openSettings }
+
+    static func offer(syncOn: Bool, status: UNAuthorizationStatus) -> Offer? {
+        guard syncOn else { return nil }
+        switch status {
+        case .notDetermined: return .turnOn
+        case .denied: return .openSettings
+        default: return nil
+        }
+    }
+}
+
 /// D-196: Settings' notifications row, shown with an account only.
 struct NotificationsCard: View {
     let syncOn: Bool
@@ -654,7 +686,8 @@ struct NotificationsCard: View {
             Text(verbatim: explanation)
                 .font(TypeRole.body(14))
                 .foregroundStyle(Color(Tokens.text))
-            if syncOn && status == .notDetermined {
+            switch NotifyCard.offer(syncOn: syncOn, status: status) {
+            case .turnOn:
                 Button(PushCopy.turnOn) {
                     Task {
                         await Push.shared.askPermission()
@@ -662,11 +695,13 @@ struct NotificationsCard: View {
                     }
                 }
                 .buttonStyle(SecondaryButtonStyle())
-            } else if syncOn && status == .denied {
+            case .openSettings:
                 Button(PushCopy.openSettings) {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
                 .buttonStyle(SecondaryButtonStyle())
+            case nil:
+                EmptyView()
             }
         }
         .glassCard()

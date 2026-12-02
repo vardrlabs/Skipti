@@ -676,7 +676,7 @@ struct AskForApproval: View {
                 CardCaption(ApprovalCopy.askHint)
                 if let noMail {
                     Text(verbatim: noMail)
-                        .font(TypeRole.body(14))
+                        .font(TypeRole.body(TypeScale.detail))
                         .foregroundStyle(Tokens.owed)
                 }
             }
@@ -686,12 +686,18 @@ struct AskForApproval: View {
 
     private func ask() {
         guard let uid = Account.shared.uid else { return }
-        // The name the admin page shows (requestApproval sends the same one).
-        let name = CloudProfile.cloudName((try? LedgerStore.defaultStore().loadSelf())?.name)
-        guard let mail = URL(string: ApprovalMail.url(phone: ApprovalMail.phone, name: name, uid: uid)) else {
-            noMail = ApprovalCopy.noMail(uid: uid)
-            return
+        let store = LedgerStore.defaultStore()
+        Task {
+            // The name the admin page shows (requestApproval sends the same one), read off the main actor (fix wave,
+            // decision 371; Android reads it on IO).
+            let name = await Task.detached(priority: .userInitiated) {
+                CloudProfile.cloudName((try? store.loadSelf())?.name)
+            }.value
+            guard let mail = URL(string: ApprovalMail.url(phone: ApprovalMail.phone, name: name, uid: uid)) else {
+                noMail = ApprovalCopy.noMail(uid: uid)
+                return
+            }
+            openURL(mail) { accepted in noMail = accepted ? nil : ApprovalCopy.noMail(uid: uid) }
         }
-        openURL(mail) { accepted in noMail = accepted ? nil : ApprovalCopy.noMail(uid: uid) }
     }
 }

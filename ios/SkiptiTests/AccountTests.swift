@@ -811,9 +811,40 @@ final class AccountTests: XCTestCase {
         XCTAssertEqual(step.components(separatedBy: "NotifyStep.markAsked()").count - 1, 2)
         let turnOn = step.components(separatedBy: "Text(verbatim: NotifyStepCopy.turnOn)")[0]
         XCTAssertTrue(turnOn.contains("await Push.shared.askPermission()\n                        onDone()"))
+        // Fix wave (decision 371): it scrolls at the largest text sizes and stays centred while it fits, padded as
+        // Android's (whose parity test reads NotifyStepArt): the mock-up's 16 at the sides, 22 above and below.
+        XCTAssertTrue(step.contains("ScrollView {\n                content\n                    .padding(.horizontal, NotifyStepArt.side)\n"
+            + "                    .padding(.vertical, NotifyStepArt.end)\n"
+            + "                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)"))
+        XCTAssertEqual([NotifyStepArt.tile, NotifyStepArt.glyph, NotifyStepArt.side, NotifyStepArt.end], [64, 30, 16, 22])
         // Decided once at the sign-in itself, from the system's status and the mark.
         XCTAssertTrue(try app("SignInScreen.swift").contains(
             "notifyOwed = NotifyStep.shows(status: status, asked: NotifyStep.asked)"))
+    }
+
+    /// Fix wave (decision 368): "Not now" never asks the system, so its status stays `notDetermined` and Settings' card
+    /// still offers "Turn on notifications", as Android's does after Not now; the card never reads the step's own mark.
+    /// Only an answer to the system's prompt moves it on ("Open phone settings" once denied).
+    func testNotNowLeavesTheSettingsCardOfferingTurnOn() throws {
+        // After Not now: the step's mark is set and the system has not been asked.
+        XCTAssertFalse(NotifyStep.shows(status: .notDetermined, asked: true))
+        XCTAssertEqual(NotifyCard.offer(syncOn: true, status: .notDetermined), .turnOn)
+        XCTAssertEqual(NotifyCard.offer(syncOn: true, status: .denied), .openSettings)
+        for status: UNAuthorizationStatus in [.authorized, .provisional, .ephemeral] {
+            XCTAssertNil(NotifyCard.offer(syncOn: true, status: status), "allowed: \(status.rawValue)")
+        }
+        for status: UNAuthorizationStatus in [.notDetermined, .denied, .authorized] {
+            XCTAssertNil(NotifyCard.offer(syncOn: false, status: status), "sync off: \(status.rawValue)")
+        }
+        let push = try app("Push.swift")
+        let step = push.components(separatedBy: "struct NotificationsStep: View {")[1].components(separatedBy: "\n}\n")[0]
+        let notNow = step.components(separatedBy: "Text(verbatim: NotifyStepCopy.turnOn)")[1]
+            .components(separatedBy: "Text(verbatim: NotifyStepCopy.notNow)")[0]
+        XCTAssertTrue(notNow.contains("NotifyStep.markAsked()\n                    onDone()"), notNow)
+        XCTAssertFalse(notNow.contains("askPermission"), "Not now never asks the system")
+        let card = push.components(separatedBy: "struct NotificationsCard: View {")[1].components(separatedBy: "\n}\n")[0]
+        XCTAssertTrue(card.contains("switch NotifyCard.offer(syncOn: syncOn, status: status) {"))
+        XCTAssertFalse(card.contains("NotifyStep"), "the card never reads the step's mark")
     }
 
     func testTheNotificationsStepWordsMatchAndroid() {
@@ -821,10 +852,8 @@ final class AccountTests: XCTestCase {
         XCTAssertEqual(NotifyStepCopy.body, "Hear when someone adds, changes or deletes an expense in your groups, and when your account is approved.")
         XCTAssertEqual(NotifyStepCopy.turnOn, "Turn on notifications")
         XCTAssertEqual(NotifyStepCopy.notNow, "Not now")
-        XCTAssertEqual(NotifyStepCopy.hint, "You can change this later in You, Profile and account, Notifications.")
-        // The hint names the real place: the You tab, its Profile and account page, the Notifications card.
-        XCTAssertEqual(SettingsSection.profileAccount.title, "Profile and account")
-        XCTAssertEqual(PushCopy.title, "Notifications")
+        // Decisions 365 and 369: no place named (an iPhone has no Notifications switch in Settings before it asks).
+        XCTAssertEqual(NotifyStepCopy.hint, "You can change this later.")
     }
 
     /// D-196's asks after creating an invite, inviting a person found on SKIPTI and joining a group are gone: the step

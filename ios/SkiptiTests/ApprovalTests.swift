@@ -205,8 +205,15 @@ final class ApprovalTests: XCTestCase {
         let ask = try slice(invites, from: "struct AskForApproval: View {", to: "\n}\n")
         XCTAssertTrue(ask.contains("if ApprovalAsk.shows(signedIn: Account.shared.isSignedIn, state: Approval.shared.state) {"))
         inOrder(ask, ["Text(verbatim: ApprovalCopy.ask)", ".buttonStyle(SecondaryButtonStyle())", "CardCaption(ApprovalCopy.askHint)"])
-        inOrder(ask, ["URL(string: ApprovalMail.url(phone: ApprovalMail.phone, name: name, uid: uid))",
+        inOrder(ask, ["Task {", "await Task.detached(priority: .userInitiated) {",
+                      "CloudProfile.cloudName((try? store.loadSelf())?.name)",
+                      "URL(string: ApprovalMail.url(phone: ApprovalMail.phone, name: name, uid: uid))",
                       "openURL(mail) { accepted in noMail = accepted ? nil : ApprovalCopy.noMail(uid: uid) }"])
+        // Fix wave (decision 371): the vault is read off the main actor (Android reads it on IO), and the no-mail line
+        // takes the scale's detail size, as Android's does.
+        XCTAssertFalse(ask.contains("CloudProfile.cloudName((try? LedgerStore.defaultStore().loadSelf())?.name)"))
+        XCTAssertTrue(ask.contains("Text(verbatim: noMail)\n                        .font(TypeRole.body(TypeScale.detail))"))
+        XCTAssertFalse(ask.contains("TypeRole.body(14)"))
         inOrder(try slice(invites, from: "struct ApprovalJoinBlock: View {", to: "\n}\n"),
                 ["Text(verbatim: words)", "AskForApproval()", "Text(verbatim: ApprovalCopy.done)"])
         inOrder(try slice(try appSource("AccountHubScreen.swift"), from: "private func approvalSyncCard(", to: "\n    }\n"),
