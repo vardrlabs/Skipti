@@ -33,6 +33,7 @@ was never released publicly; it is in git history.
 | A7 | Someone who steals your locked phone | Physical access, device locked, no biometrics | Yes |
 | A8 | Forensic extraction from a seized device | Chip-off, exploit chains, cloud backup subpoena | Best effort, honestly bounded |
 | A9 | Malicious third-party SDK in the app | Supply chain | Yes, bounded: the only third-party SDKs are Firebase's, named below |
+| A13 | A client that is not SKIPTI, using a real account | Talks to the cloud directly with its own code | Partially: App Check in monitoring mode (0.5.2), see below |
 | A10 | Compromised OS, root, or targeted malware | Full device control | **No.** Nothing at this layer helps. |
 | A11 | Coercion of the user | Rubber hose | **No.** No deniability features, no fake vault. |
 | A12 | Anyone who signs in, before the operator approves the account | A signed-in account of their own | Yes: the approval gate |
@@ -60,7 +61,12 @@ was never released publicly; it is in git history.
 - **A5, bounded:** every group has daily limits on invitations, joins and
   removals, and every account on the notifications its records can send
   (0.5.1); a notification names its author as the cloud knows the account,
-  never as the author's phone chose to write it.
+  never as the author's phone chose to write it. From 0.5.2 each record a
+  phone writes to a group is counted on the group's counter, and a group
+  takes at most 2,000 phone-written records a day (ADR-0044). The rules
+  refuse records the counter does not list only once the operator turns that
+  on, after every tester runs 0.5.2; until then an older app's records are
+  still taken uncounted. A refused record stays on the phone that wrote it.
 - **A6 and A7:** The phone's ledger is encrypted (SQLCipher) with a key held
   in the platform keystore (Keychain, Android Keystore). With the app lock
   on, which is the default, the keystore releases that key only after you
@@ -74,9 +80,20 @@ was never released publicly; it is in git history.
   backup exclusion flags rather than left to defaults. The cloud copy (with
   an account) is a separate matter: see A2/A3.
 - **A9:** The third-party SDKs are Firebase's (Auth, Firestore, Messaging,
-  Storage, Functions) and, on Android, Google's sign-in libraries. Never
+  Storage, Functions, App Check) and, on Android, Google's sign-in and Play
+  Integrity libraries. Never
   Analytics, Crashlytics, Performance, Remote Config or In-App Messaging.
   The dependency budget (SPEC §10.5) and CONTRIBUTING rule 4 still apply.
+
+- **A13, partially:** from 0.5.2 each signed-in phone proves to the cloud,
+  through Firebase App Check, that its requests come from the genuine SKIPTI
+  app on a genuine device: Apple's App Attest on an iPhone (DeviceCheck where
+  App Attest is unavailable), Google's Play Integrity on Android. This ships in
+  monitoring mode: the cloud records whether each request carried a valid
+  proof and refuses nothing for it, until the operator turns enforcement on.
+  Even enforced, App Check raises the cost of a hostile client; it does not
+  stop someone who controls a genuine phone, and the access rules stay the
+  real control.
 
 ## Honest limit: the app lock
 
@@ -178,6 +195,9 @@ Removing them stops future access and nothing else.
 Everything in your cloud data (see above), plus: your internet address when
 you connect, when you sync, how many phones you use (each registers for
 notifications), and the push tokens Apple's and Google's push services issue.
+From 0.5.2, a signed-in phone also contacts Apple's or Google's app attestation
+service when the cloud is used and its App Check proof has expired; that
+service learns that the device runs SKIPTI, and receives none of the ledger.
 Notification text ("Emma added Dinner · $120.00 in Miami trip") passes
 through Apple's or Google's push service. When you sign in, an approval
 request holds the name you show others, your sign-in email if Apple or

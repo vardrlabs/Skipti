@@ -133,11 +133,14 @@ These are load-bearing promises. They go in the README, the store listing, and
 - **No feature is gated behind payment.** There is no paid tier to gate into.
 - **Your data is exportable in full, in an open format, at any time, in one tap.**
 - **The app is fully functional offline and with no account.**
-- **No third-party network origin — except the sign-in provider you choose.**
-  The app talks to your chosen sync backend and nothing else. No CDN, no fonts,
-  no crash reporter, no attribution SDK. Tapping Sign in with Google or Apple
-  lets that provider's system sign-in screen talk to that provider, and nothing
-  more (amended 2026-09-14, ADR-0035).
+- **No third-party network origin except SKIPTI's cloud and the services it needs.**
+  The app talks to SKIPTI's cloud (Google Firebase); to Apple or Google when you
+  tap Sign in with them, through the system sign-in screen; to Apple's or
+  Google's push service; and to Apple's or Google's app attestation service (App
+  Attest or DeviceCheck on an iPhone, Play Integrity on Android, for Firebase App
+  Check). No CDN, no fonts, no crash reporter, no attribution SDK. Without an
+  account it contacts none of them (amended 2026-09-14, ADR-0035; 2026-10-01,
+  ADR-0040; 2026-12-02, ADR-0044; GUARANTEES.md holds the exact words).
 - **We cannot read your data,** and §2 states precisely what that does and does
   not mean.
 
@@ -2067,7 +2070,7 @@ Gates are real. Do not start a phase until the previous gate is signed off.
 
 - [ ] No `console.log` or `print` of anything derived from a transaction
 - [ ] No plaintext financial data in any log, crash report, or analytics event
-- [ ] No third-party network origin (sole exception: the sign-in provider the user taps, ADR-0035), enforced by CSP and a CI check
+- [ ] No third-party network origin beyond GUARANTEES #6's list (SKIPTI's cloud, the sign-in provider the user taps, the push services, the app attestation services: ADR-0035, ADR-0040, ADR-0044), enforced by CSP and a CI check
 - [ ] No new dependency without written justification in the PR
 - [ ] Any security claim added to the UI or README needs a §14.6 review
 - [ ] Any PR that would make SKIPTI hold or move funds is closed on sight (§13.2)

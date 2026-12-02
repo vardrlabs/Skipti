@@ -26,9 +26,12 @@ a fork, not a quiet edit.
 6. **No third-party network origin except SKIPTI's cloud and the services it
    needs.** The app talks to SKIPTI's cloud, which runs on Google Firebase;
    to Apple or Google when you tap Sign in with them, through your phone's own
-   sign-in screen; and to Apple's or Google's push service, which delivers
-   notifications. No CDN, no web fonts, no crash reporter, no analytics, no
-   attribution SDK. Without an account, the app contacts none of them.
+   sign-in screen; to Apple's or Google's push service, which delivers
+   notifications; and to Apple's or Google's app attestation service (App
+   Attest or DeviceCheck on an iPhone, Play Integrity on Android), which tells
+   SKIPTI's cloud that a request comes from the real app on a real phone. No
+   CDN, no web fonts, no crash reporter, no analytics, no attribution SDK.
+   Without an account, the app contacts none of them.
 
 7. **Only you, and the people in your groups, can read your data.** With an
    account, your ledger and your groups are kept in SKIPTI's cloud, and its
@@ -89,3 +92,15 @@ decided it.
   approved". The founder chose the words (decisions 228 and 234), before the
   gate was released; the design is
   `docs/superpowers/specs/2026-10-21-approval-gate-design.md` (D-254).
+- **2026-12-02: #6 names Apple's and Google's app attestation services.**
+  With 0.5.2, a signed-in phone proves to SKIPTI's cloud that it runs the
+  genuine app (Firebase App Check), which means contacting Apple's App Attest
+  (or DeviceCheck, where App Attest is unavailable) or Google's Play
+  Integrity, now and then, when the cloud is used. Like the push services,
+  they are used only with an account: without one, the app still contacts
+  none of them. They receive none of your ledger. The founder chose this
+  (decision 405) before any build that uses them was released; #2 holds as
+  worded, because the per-group daily limit that ships with it limits only
+  how fast a group's cloud copy takes records, never logging an expense on
+  your phone. [ADR-0044](docs/adr/0044-app-attestation-services.md) records
+  both.

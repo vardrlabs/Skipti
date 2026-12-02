@@ -118,6 +118,8 @@ test('the privacy policy is one plain page: no script, nothing from elsewhere, v
   assert.ok(privacy.includes('<li>Your app settings: theme, light or dark, text size, Less motion, haptics, app icon and default currency, so your other phones match.</li>'), 'the settings line');
   assert.ok(privacy.includes('Version 5, 1 December 2026.'), "version 5: D-264's push address while waiting and the Test Lab flag");
   assert.doesNotMatch(privacy, /Version 4, 24 October 2026\./, 'not the old version line');
+  // D-273 (decision 405, ADR-0044; Version 5, amended before its deploy): the attestation services are named.
+  assert.ok(privacy.includes("<li>Apple on an iPhone, or Google on an Android phone, which checks that the app talking to SKIPTI's cloud is the\n    real SKIPTI app on a real phone (App Attest or DeviceCheck on an iPhone, Play Integrity on Android). This happens\n    only with an account, and the check carries none of your ledger.</li>"), 'the attestation line');
   // Decision 328 (2026-10-24): iPhone asks Apple and Google for no email (ADR-0035, scope openid); Android's Google
   // sign-in token carries it. The page says exactly that, and never that every sign-in gives us an email.
   assert.ok(privacy.includes('On an Android phone, Google also tells us the\n  email address of the Google account you choose; on an iPhone we ask for no email and get none.'), 'the sign-in email line');
