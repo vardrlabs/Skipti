@@ -42,13 +42,9 @@ free; CodeQL green on main; not yet 12-15 (no CVE read).
   screen whose unlock binds). FABLE OWED before any release (BUILD-LOG section 4 lists the items: the imported key,
   ConfirmKey, the remaining Android lockout, Android 12+ key deletion, StrongBox on hardware, no AAD, ...). No real
   device run yet. NOT deployed.
-- D-270 (worktree `.drafts/052/wt/d270`, branch `d270-firebase-upgrades`): Functions Framework 5.0.5 + firebase-tools
-  15.37.0 (decisions 346, 396: the CLI tree's tar 7 high accepted); reviewed (Approved, test fixes f7c1ef7f); full gate
-  24/24 on 09488bfa; records drafted in `.drafts/052/d270/record/`. HELD: the recorder needs D-269 (the lock) on main
-  first (D-numbers contiguous). After D-269 merges: merge main into d270, re-run the full gate on that tree, record with
-  `.drafts/052/d270/record_unit_wt.py --prev D-269`, merge, push. Not deployed.
-- U4 D-267 stop point RESOLVED (decision 367): "When?" sets the creation's existing `timestampMs`; Edit shows it read
-  only (revisions refuse unknown fields). No wire change.
+- D-270 MERGED 8368703d, pushed: Functions Framework 5.0.5 + firebase-tools 15.37.0 (decisions 346, 396: the CLI tree's
+  tar 7 high accepted until firebase-tools moves to tar 8); gate 2 24/24 on a10ffd30 (after D-269); a new framework test
+  runs the locked framework as Cloud Run does. NOT deployed: the next Functions deploy moves every Function to 5.0.5.
 
 ## (previous) NOW: 2026-12-02 (session 15 CLOSED at 80% context; next = session 16, opener `.drafts/stop/opus-opener-11.md`)
 
