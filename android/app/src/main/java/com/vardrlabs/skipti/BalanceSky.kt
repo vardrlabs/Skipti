@@ -85,6 +85,15 @@ object BalanceSky {
         return BalanceScene.flare(s, tw) * STAR_STRENGTH
     }
 
+    /** The scene's box height, px, for a box [widthPx] wide: [BalanceScene.HEIGHT] dp, and taller on a screen wider
+     *  than the viewBox's 392 dp, in proportion, so the drawing is never cropped at its top (a crop there cuts the
+     *  aurora's fade-in mid-ramp and leaves a seam against the sky: seen on the 411 dp look); a narrower screen keeps
+     *  330 and crops the sides (`slice`). */
+    fun sceneHeightPx(widthPx: Float, density: Float): Int {
+        val heightPx = BalanceScene.HEIGHT.toFloat() * density
+        return (heightPx * max(1f, widthPx / (BalanceScene.WIDTH.toFloat() * density))).roundToInt()
+    }
+
     /** The scene's viewBox to its box, `xMidYMax slice` (cover, anchored at the bottom centre): the scale in px per
      *  viewBox unit and the origin's offset. */
     data class Fit(val scale: Float, val x: Float, val y: Float)
@@ -320,7 +329,7 @@ fun BalanceSceneView(dark: Boolean, overlap: Dp) {
             .layout { m, c ->
                 val side = BalanceSky.SIDE.dp.roundToPx()
                 val w = c.maxWidth + 2 * side
-                val h = BalanceScene.HEIGHT.toFloat().dp.roundToPx()
+                val h = BalanceSky.sceneHeightPx(w.toFloat(), density)
                 val p = m.measure(Constraints.fixed(w, h))
                 layout(c.maxWidth, (h - overlap.roundToPx()).coerceAtLeast(0)) { p.place(-side, 0) }
             }

@@ -247,6 +247,14 @@ class BalanceSkyTest {
         assertEquals("never negative", 0f, BalanceSky.blurRadiusPx(0.1, 1f), 0f)
         assertEquals(ShadowBlur.radiusDp(11 * 2.625f, 1f), r, 1e-3f)
         assertEquals("three sigmas of reach", 87, BalanceSky.blurMarginPx(11.0, 2.625f))
+        // The box: 330 dp on the prototype's 392 dp, taller in proportion on a wider screen (never cropped at the top,
+        // where a crop cut the aurora's fade-in and left a seam on the 411 dp look), 330 on a narrower one (sides cropped).
+        assertEquals(330, BalanceSky.sceneHeightPx(392f, 1f))
+        assertEquals(Math.round(330 * 2.625 * 411.0 / 392.0).toInt(), BalanceSky.sceneHeightPx(411f * 2.625f, 2.625f))
+        assertEquals(Math.round(330 * 3.0).toInt(), BalanceSky.sceneHeightPx(360f * 3f, 3f))
+        val wide = BalanceSky.fit(411f * 2.625f, BalanceSky.sceneHeightPx(411f * 2.625f, 2.625f).toFloat())
+        assertEquals("a wider screen's box shows the viewBox's top", 0f, wide.y, 1.5f)
+        assertTrue("BalanceSceneView sizes its box by it", "val h = BalanceSky.sceneHeightPx(w.toFloat(), density)" in kt("BalanceSky.kt"))
     }
 
     @Test
