@@ -2441,6 +2441,13 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   people, at most ten faces, the rest behind See all: your word after the redraw), and a "Let people find you" card (QR, username, number status, Share profile,
   Invite link); "follow this aesthetic in the other pages too if needed". Copies: `.drafts/052/paymock/`. Built in
   D-274 (find by phone, find-by-email and contacts removed) and D-275 (the pay hand-offs and handles).
+- **413 (yours, pop-up, 2026-12-02):** guarantee 2 is reworded so the record cap is stated in the guarantee itself, not
+  only read into it: logging an expense stays unlimited on the phone, and one sentence says a shared group's cloud copy
+  takes at most 2,000 changes a day, the rest staying on the phone and going up the next day. Wording (D-273's fix wave):
+  "No cap, meter, cooldown or interstitial on logging an expense. One limit applies to sharing: a group's copy in
+  SKIPTI's cloud takes up to 2,000 changes a day, and anything past that stays on your phone and goes up the next
+  day." Changed everywhere guarantee 2 is quoted (GUARANTEES.md, SPEC, README, CLAUDE.md's guarantee line), with
+  ADR-0044 amended to record the change (ADR-0013: a guarantee changes only by an ADR).
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
