@@ -18,7 +18,9 @@ Checks (read only): tree clean on d266-approval-ask (4 commits, unpushed); no si
 free; CodeQL green on main; not yet 12-15 (no CVE read).
 - U3 D-266: twin review Needs fixes (0 C, 4 I, 7 m; `.drafts/052/u3/review.md`); decisions 368 to 371; fix wave
   57c98a2a + aa1bcee5 (JVM 1295/0, iOS 1092/0, 19 sabotage); hint "You can change this later." (369: iOS Settings has
-  no Notifications entry after Not now, photographed). Verify review + full gate running; then records, merge, push.
+  no Notifications entry after Not now, photographed). Verify review Approved; full gate 24/24 on f9749b7a (6m52s,
+  JVM carried forward); RECORDED (BUILD-LOG D-266); merged to main and pushed. NOT deployed (privacy v5 rides D-264's
+  Hosting deploy, his yes).
 - U4 D-267: core task DONE + Approved (ebd92a68 in `.drafts/052/wt/d267`; decisions 377 to 379); Android brief ready.
 - U5 D-268: plan `.drafts/052/u5/plan.md` (decisions 372 to 376, 380, 381); core insights DONE + Approved (f64c7a40 in
   `.drafts/052/wt/d268`); art tables task running there.
