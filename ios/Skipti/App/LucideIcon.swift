@@ -24,9 +24,10 @@ enum SVGPath {
         case unsupportedCommand(Character)
     }
 
-    /// Supports exactly what SKIPTI's Lucide glyphs use: M L H V A C Z
-    /// (C since D-189's bell), absolute and relative, with implicit command repetition and
-    /// SVG's jammed-number grammar (`1.3.7`, `1-6`). Anything else is a
+    /// Supports exactly what SKIPTI's drawings use: M L H V A C Q Z
+    /// (C since D-189's bell; Q since D-268, for the Balance scene's spruces and the queen's sleeve, decision 374),
+    /// absolute and relative, with implicit command repetition and
+    /// SVG's jammed-number grammar (`1.3.7`, `1-6`). Anything else (S, T) is a
     /// typed refusal, never a silently partial drawing.
     static func parse(_ d: String) throws -> Path {
         var s = Tokens(d)
@@ -98,6 +99,15 @@ enum SVGPath {
                 let p = CGPoint(x: o.x + x, y: o.y + y)
                 path.addCurve(to: p, control1: CGPoint(x: o.x + x1, y: o.y + y1),
                               control2: CGPoint(x: o.x + x2, y: o.y + y2))
+                current = p
+            case "q":
+                // D-268: the quadratic Bézier, one control point; `Path` draws it as is (no conversion).
+                let x1 = try s.number(), y1 = try s.number()
+                let x = try s.number(), y = try s.number()
+                beginSegmentIfClosed()
+                let o = relative ? current : .zero
+                let p = CGPoint(x: o.x + x, y: o.y + y)
+                path.addQuadCurve(to: p, control: CGPoint(x: o.x + x1, y: o.y + y1))
                 current = p
             case "z":
                 path.closeSubpath()
