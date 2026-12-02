@@ -2201,6 +2201,35 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   transforms baked (circles as cubics; iOS's path parser learned Q); the aurora's mask clip is carried, the filter
   regions' sub-pixel trims are not. Drawn back from the tables, the scene differs from the paused prototype by a mean
   of 0.09 of 255 per pixel (anti-aliased edges only). Status: in D-268.
+- **384 (the key-bound lock, mine; 338 and 344 designed):** one authentication releases the vault key ONCE per unlock,
+  and the key then lives only in memory until the lock closes. iOS: the vault key's Keychain item gets a
+  `SecAccessControl` of `.userPresence` (Face ID, Touch ID or the passcode) and is read once at unlock through an
+  `LAContext` that has just evaluated; Android (the lock already needs API 30): the wrapping Keystore key requires user
+  authentication on every use (`setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`, StrongBox
+  when the phone has it) and unwraps the vault key through `BiometricPrompt` with a `CryptoObject`. The unwrapped key
+  sits in one in-memory holder that every vault open reads (the shells open the vault per call: 46 sites on iOS, 11 in
+  Android's LedgerStore, so a prompt per open is unusable); when the lock closes (the timeout passes in the background,
+  or in the front per 344) the holder is zeroed, the cloud listeners come down through the existing
+  `CloudSync.appIsActive(false)` path, and the unlock restarts them from the saved cursors. Why: the key cannot be had
+  without the user, which is what CodeQL #16 asks; the other two shapes are worse (an `LAContext` reuse window is a
+  time-boxed UI gate again; a time-bound Keystore key releases to anything that runs inside the window). Risk if wrong:
+  a memory-dump attacker on an unlocked, running app gets the key (outside the threat model: A6/A7 assume a locked or
+  stolen phone). Overturn: per-open authentication with a cached `LAContext`. Status: plan `.drafts/052/lock/plan.md`;
+  Fable reviews it before any release.
+- **385 (the key-bound lock, mine):** the few launch flags read before the lock decides (`launchedBefore`, whether an
+  account exists, the signed-in mark, welcome pending) get mirrors outside the vault (UserDefaults / SharedPreferences,
+  booleans only), so a locked launch opens nothing; the vault stays the truth and the mirror is rewritten whenever the
+  vault value changes. The push paths that open the vault with nobody present (a new FCM token; the approved push)
+  wait while locked: the token is kept in a small pending slot outside the vault (a push address, already sent to
+  Google) and written at unlock. Why: a booleans-only mirror reveals that the app has an account, which the lock screen
+  itself already shows. Status: in the plan.
+- **386 (the key-bound lock, mine):** with the lock off the key is stored as today (no access control); turning the
+  lock on re-protects the key under the access control (after one authentication), turning it off re-stores it without
+  (after one authentication); an existing install with the lock on migrates once at its first unlock after the update
+  (the old unprotected item is deleted only after the protected one reads back). A failed or cancelled authentication
+  leaves the vault closed, never erased (never auto-delete user data). Tests run on fakes (a keystore seam iOS gains in
+  `LedgerStore`; Android's `MemoryKeystore`), on the simulator with a passcode set, and the real-device check is owed to
+  you. Status: in the plan.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
