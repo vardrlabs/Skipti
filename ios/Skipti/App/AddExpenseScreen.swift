@@ -1910,6 +1910,14 @@ private struct AddFinish: View {
     let onBalance: () -> Void
     let onAnother: () -> Void
 
+    /// The line's face: the body face at 17 / 600 with tabular figures (Android's "tnum"), scaled like the body.
+    private var lineFont: Font {
+        let theme = AppearanceState.shared.theme
+        let base = TypeRole.base(TypeRole.face(.body, theme: theme), size: AddFlowLook.finishLine, weight: 600, tabular: true)
+        let traits = UITraitCollection(preferredContentSizeCategory: AppearanceState.shared.contentSizeCategory)
+        return Font(UIFontMetrics(forTextStyle: .body).scaledFont(for: base, compatibleWith: traits))
+    }
+
     var body: some View {
         GeometryReader { geo in
             ScrollView {
@@ -1921,8 +1929,7 @@ private struct AddFinish: View {
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
                     Separator.text(words.parts, size: AddFlowLook.finishLine)
-                        .font(TypeRole.body(AddFlowLook.finishLine, weight: 600))
-                        .monospacedDigit()
+                        .font(lineFont)
                         .foregroundStyle(Tokens.text)
                         .multilineTextAlignment(.center)
                     Text(verbatim: words.sub)
