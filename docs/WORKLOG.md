@@ -25,7 +25,7 @@ StrongBox, screen-lock removal); his deploy day (Functions before Hosting: D-264
 privacy sentence, D-270's framework). NEXT (0.5.2 backlog, still open): find-by-email removed (343), the per-group
 record cap (317), keyed email fingerprints (271); App Check (270) and API key restrictions
 (274) need his console yes; G-31 and G-07 are Fable's. CodeQL #16 should close on GitHub's next analysis of main (check
-`gh api repos/vardrlabs/Skipti/code-scanning/alerts/16 --jq .state`).
+`gh api repos/vardrlabs/Skipti/code-scanning/alerts/16 --jq .state`): it read `fixed` on 2026-12-02 after D-269 merged.
 
 **THE FOUNDER IS AWAY (decision 366):** no pop-ups; decide on evidence, record in DECISIONS-TAKEN ("Session 16"
 block), tell him when he is back. Deploys, console changes, anything public, money: queued for his yes in chat.
