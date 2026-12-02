@@ -2290,6 +2290,15 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   unused time; the stale test name corrected. Recorded as departures from prototype version 6: the split's how-words
   ("by shares", "by adjustment": the measured widths) and the finish without its fade-in (the done check is the one
   moment, D-239). Status: in D-267's fix wave.
+- **392 (D-268, mine; the iOS twin's calls, accepted):** SwiftUI's blur radius was measured to draw a Gaussian sigma of
+  0.94 of the radius (0.931 to 0.946 for radii 6 to 24), so the scene asks for sigma / 0.94 on iOS (a test pins it),
+  while Android keeps its own conversion; the scene ends above the home indicator as Android's ends at the navigation
+  bar (the tab bar hid the dog otherwise); the large title's scrim is laid out from the top of the scroll content and
+  moves with it (UIKit draws the title, so the scrim cannot be its background; its offset measured 0 at the default and
+  largest sizes); from accessibility XL up, beyond Android's 200%, a row puts its amount under its words; the card hero
+  and the growing hero share one ground; the hero rows join `homeShape`. Found on the way, outside this unit and handed
+  to the fix wave: the EXISTING curtain blurs differ between the shells by about 1.5x (iOS `.blur(9/14)` draws sigma
+  about 8.5/13.2, Android's `BlurEffect(9/14 dp)` about 5.7/8.6). Status: in D-268.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
