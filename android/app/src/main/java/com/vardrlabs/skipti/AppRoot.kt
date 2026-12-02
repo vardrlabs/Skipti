@@ -465,7 +465,7 @@ fun AppRoot(
                 if (!vaultBusy.start()) return@VaultRecoveryScreen
                 scope.launch {
                     val after = withContext(Dispatchers.IO) {
-                        VaultRecovery.erase(screen.reason) { LedgerErase.signOutAndErase(vaultPath, AndroidKeystore(context.applicationContext)) }
+                        VaultRecovery.erase(screen.reason) { LedgerErase.signOutAndErase(vaultPath, VaultKeys.forErase(vaultPath)) }
                     }
                     if (after == null) {
                         vaultScreen = null

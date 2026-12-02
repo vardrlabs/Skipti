@@ -232,10 +232,12 @@ class AccountOwnerTest {
         // The shell: the recovery erase and the deliberate erase are the same call; nothing erases without signing out.
         val root = File("src/main/java/com/vardrlabs/skipti/AppRoot.kt").readText()
         val shown = root.substringAfter("vaultScreen?.let { screen ->").substringBefore("        return\n")
-        assertTrue("the recovery erase signs out", "VaultRecovery.erase(screen.reason) { LedgerErase.signOutAndErase(vaultPath, AndroidKeystore(context.applicationContext)) }" in shown)
+        // D-269: the erase's keystore comes from the one seam (VaultKeys.forErase); the call is otherwise unchanged.
+        assertTrue("the recovery erase signs out", "VaultRecovery.erase(screen.reason) { LedgerErase.signOutAndErase(vaultPath, VaultKeys.forErase(vaultPath)) }" in shown)
         val owner = File("src/main/java/com/vardrlabs/skipti/AccountOwner.kt").readText()
         val deliberate = owner.substringAfter("fun eraseThisPhone(").substringBefore("\n    }\n")
-        assertTrue("the deliberate erase is the same operation", "signOutAndErase(vaultPath, AndroidKeystore(context.applicationContext))" in deliberate)
+        // D-269: the keystore from the one seam.
+        assertTrue("the deliberate erase is the same operation", "signOutAndErase(vaultPath, VaultKeys.forErase(vaultPath))" in deliberate)
         val both = owner.substringAfter("fun signOutAndErase(").substringBefore("\n    }\n")
         assertTrue("sign out, then erase", Regex("""signOut\(\)\s*\n\s*erase\(vaultPath, keystore, remove\)""").containsMatchIn(both))
         val app = AppSources.walk().filter { it.isFile && it.extension == "kt" }

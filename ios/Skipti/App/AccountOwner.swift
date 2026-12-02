@@ -239,6 +239,9 @@ enum LedgerErase {
         for path in files(vaultPath) where FileManager.default.fileExists(atPath: path) {
             try remove(path)
         }
+        // D-269 (decision 385): the vault's files are gone, so are its launch flags' mirrors (before the key, which can
+        // fail on its own: the mirror never outlives the vault it follows).
+        LaunchMirror.forget(vaultPath: vaultPath)
         try keystore.destroy()
     }
 
@@ -256,7 +259,9 @@ enum LedgerErase {
     /// then tell the app.
     @MainActor
     static func eraseThisPhone() throws {
-        try signOutAndErase(vaultPath: LedgerStore.defaultStore().path, keystore: KeychainKeystore(),
+        let path = LedgerStore.defaultStore().path
+        // D-269: the keystore an erase destroys comes from the one seam (`VaultKeys.forErase`), never made here.
+        try signOutAndErase(vaultPath: path, keystore: VaultKeys.forErase(path: path),
                             signOut: { Account.shared.signOut() })
         NotificationCenter.default.post(name: .skiptiLedgerErased, object: nil)
     }

@@ -513,7 +513,7 @@ struct SkiptiApp: App {
         let reason = vaultError ?? ""
         DispatchQueue.global(qos: .userInitiated).async {
             // D-225 follow-up (decision 27): signed out first, as the deliberate erase is; the account lives on main.
-            let kept = VaultRecovery.erase(vaultPath: db.path, reason: reason, keystore: KeychainKeystore(), signOut: {
+            let kept = VaultRecovery.erase(vaultPath: db.path, reason: reason, keystore: VaultKeys.forErase(path: db.path), signOut: {
                 DispatchQueue.main.sync { MainActor.assumeIsolated { Account.shared.signOut() } }
             })
             Task { @MainActor in
@@ -617,28 +617,32 @@ extension LedgerStore {
     var vaultPath: String { path }
 
     func kvFlag(key: String) throws -> Bool {
-        let vault = try VaultGate.open(path: vaultPath, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: vaultPath)
         defer { try? vault.closeVault() }
         guard let data = try vault.kvGet(key: key) else { return false }
         return data == Data([1])
     }
 
     func setKvFlag(key: String) throws {
-        let vault = try VaultGate.open(path: vaultPath, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: vaultPath)
         defer { try? vault.closeVault() }
         try vault.kvSet(key: key, value: Data([1]))
+        // D-269 (decision 385): a launch flag's mirror follows the vault, only once the write succeeded.
+        LaunchMirror.follow(path: vaultPath, key: key, value: Data([1]))
     }
 
     func kvGet(key: String) throws -> Data? {
-        let vault = try VaultGate.open(path: vaultPath, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: vaultPath)
         defer { try? vault.closeVault() }
         return try vault.kvGet(key: key)
     }
 
     func kvSet(key: String, value: Data) throws {
-        let vault = try VaultGate.open(path: vaultPath, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: vaultPath)
         defer { try? vault.closeVault() }
         try vault.kvSet(key: key, value: value)
+        // D-269 (decision 385): a launch flag's mirror follows the vault, only once the write succeeded.
+        LaunchMirror.follow(path: vaultPath, key: key, value: value)
     }
 }
 

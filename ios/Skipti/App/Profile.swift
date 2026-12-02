@@ -175,7 +175,7 @@ extension LedgerStore {
     static let profileRevisionKey = "profile.revision"
 
     func loadAvatar() throws -> Avatar {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         return Avatar.decode(try vault.kvGet(key: Self.avatarKey))
     }
@@ -186,7 +186,7 @@ extension LedgerStore {
     func saveAvatar(_ avatar: Avatar) throws {
         let parts = avatar.recordParts
         try Sync.appendGroupOps(self, [.avatar(emoji: parts.emoji, photoHex: parts.photoHex)], placing: .none)
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         try vault.kvSet(key: Self.avatarKey, value: try avatar.encoded())
         // A record now exists: the one-time migration has nothing left to do.
@@ -198,7 +198,7 @@ extension LedgerStore {
     /// profile of their own (their name is theirs: Rename is absent); `.none`
     /// is a name with no picture.
     func memberPreviews() throws -> [String: [String: Avatar]] {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         guard let data = try vault.kvGet(key: Self.memberPreviewsKey), !data.isEmpty,
               let stored = try? JSONDecoder().decode([String: [String: PictureDTO]].self, from: data)

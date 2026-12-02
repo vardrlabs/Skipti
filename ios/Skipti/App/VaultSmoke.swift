@@ -40,14 +40,14 @@ enum VaultSmoke {
 
         do {
             // 1. First open provisions a fresh key through the Keychain.
-            let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+            let vault = try VaultGate.open(path: path)
             let record = makeRecord(nonce: 0x21)
             try vault.putRecord(record: record)
             try vault.kvSet(key: "cursor/personal", value: Data([1, 2, 3]))
             try vault.closeVault()
 
             // 2. Reopen through the SAME Keychain item: bytes identical.
-            let reopened = try VaultGate.open(path: path, keystore: KeychainKeystore())
+            let reopened = try VaultGate.open(path: path)
             let records = try reopened.allRecords()
             r.recordRoundTrip = try records.count == 1 &&
                 records[0] == record &&
@@ -69,7 +69,7 @@ enum VaultSmoke {
 
             // 4. And the ORIGINAL key still opens afterwards (no re-key),
             //    with every byte where the first session left it.
-            let third = try VaultGate.open(path: path, keystore: KeychainKeystore())
+            let third = try VaultGate.open(path: path)
             r.originalKeyStillOpens = try third.allRecords().count == 1 &&
                 third.allRecords()[0] == record &&
                 third.kvGet(key: "cursor/personal") == Data([1, 2, 3])

@@ -248,6 +248,9 @@ object LedgerErase {
             val file = File(vaultPath + suffix)
             if (file.exists() && !remove(file)) error("could not delete ${file.name}")
         }
+        // D-269 (decision 385): the vault's files are gone, so are its launch flags' mirrors (before the key, which can
+        // fail on its own: the mirror never outlives the vault it follows).
+        LaunchMirror.forget(vaultPath)
         keystore.destroy()
     }
 
@@ -266,9 +269,12 @@ object LedgerErase {
         erase(vaultPath, keystore, remove)
     }
 
-    /** The app's own erase (Settings, and the other-account screen): [signOutAndErase] with this phone's keystore. */
+    /** The app's own erase (Settings, and the other-account screen): [signOutAndErase] with this phone's keystore.
+     *  D-269: [context] is no longer read (the seam has the app's context); the erase button's call keeps its shape. */
+    @Suppress("UNUSED_PARAMETER")
     fun eraseThisPhone(context: android.content.Context, vaultPath: String) {
-        signOutAndErase(vaultPath, AndroidKeystore(context.applicationContext))
+        // D-269: the keystore an erase destroys comes from the one seam ([VaultKeys.forErase]), never made here.
+        signOutAndErase(vaultPath, VaultKeys.forErase(vaultPath))
     }
 
     /** D-184: true from a finished erase until the person dismisses the

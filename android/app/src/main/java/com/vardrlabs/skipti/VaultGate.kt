@@ -14,12 +14,15 @@ import uniffi.skipti_core.SkiptiVault
 object VaultGate {
     private val lock = Object()
 
-    fun open(path: String): SkiptiVault = synchronized(lock) {
-        SkiptiVault.open(path, AndroidKeystore(appContext()))
+    /** D-269: the keystore comes from [VaultKeys.forOpen] (the Android Keystore today), so a test reaches every open
+     *  path through one seam; nothing in the app makes its own keystore (KeyLockTest counts it). */
+    fun open(path: String): SkiptiVault {
+        val keystore = VaultKeys.forOpen(path)
+        return synchronized(lock) { SkiptiVault.open(path, keystore) }
     }
 
     // set by SkiptiApp.onCreate, no global context grab anywhere else.
     @Volatile lateinit var appContextRef: android.content.Context
 
-    private fun appContext(): android.content.Context = appContextRef.applicationContext
+    internal fun appContext(): android.content.Context = appContextRef.applicationContext
 }

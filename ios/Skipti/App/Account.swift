@@ -16,7 +16,8 @@ import SwiftUI
 @MainActor
 final class Account {
     static let shared = Account()
-    static let ownerKey = "account/firebase-uid"
+    /// D-269: nonisolated (a constant), so the launch mirror (LaunchMirror.swift) can name it off the main actor.
+    nonisolated static let ownerKey = "account/firebase-uid"
 
     enum Outcome: Equatable {
         case signedIn

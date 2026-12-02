@@ -94,7 +94,7 @@ struct LedgerStore {
     /// returned ledger is read from persisted bytes, never from memory.
     /// PROOF SURFACES AND TESTS ONLY (D-135): users' paths call `loadExpenses()`.
     func loadOrSeed(seed: [ExpenseDTO], groupID: String? = nil) throws -> [ExpenseDTO] {
-        var vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        var vault = try VaultGate.open(path: path)
         var data = try vault.kvGet(key: Self.key)
         if data == nil {
             let seededWithGroup = seed.map { expense in
@@ -107,7 +107,7 @@ struct LedgerStore {
                 value: try LedgerStore.kvEncoder().encode(seededWithGroup)
             )
             try vault.closeVault()
-            vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+            vault = try VaultGate.open(path: path)
             data = try vault.kvGet(key: Self.key)
         }
         defer { try? vault.closeVault() }
@@ -146,7 +146,7 @@ extension LedgerStore {
         // D-235 (decision 103): never write what every phone (this one included) refuses at ingest: core's rules on
         // the record as written, before anything is. D-247 fix wave (I1): the one check the hold runs too.
         let placing = try checkSettlement(settlement)
-        var vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        var vault = try VaultGate.open(path: path)
 
         var list = (try vault.kvGet(key: Self.settlementsKey))
             .flatMap { try? JSONDecoder().decode([SettlementDTO].self, from: $0) } ?? []
@@ -164,7 +164,7 @@ extension LedgerStore {
         try vault.closeVault()
 
         // Reopen: read the persisted truth, not the in-memory list.
-        vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         guard let data = try vault.kvGet(key: Self.settlementsKey),
               let persisted = try? JSONDecoder().decode([SettlementDTO].self, from: data) else {
@@ -191,7 +191,7 @@ extension LedgerStore {
         // D-235 round 3 (decision 112): the note keeps core's text bound (the record's JSON is built here, so core never
         // sees a new expense's note).
         try NoteLimit.check(expense.note)
-        var vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        var vault = try VaultGate.open(path: path)
         var list = try loadExpenses(from: &vault)
         list.append(expense)
         try vault.kvSet(key: Self.key, value: try LedgerStore.kvEncoder().encode(list))
@@ -200,7 +200,7 @@ extension LedgerStore {
         try vault.putRecord(record: try Sync.expenseRecord(expense, hlc: hlc, deviceId: device, placing: placing))
         try vault.closeVault()
 
-        vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         return try loadExpenses(from: &vault)
     }
@@ -230,14 +230,14 @@ extension LedgerStore {
             let hlc = try Sync.nextHlc(self, nowMs: nowMs)
             records.append(try Sync.expenseRecord(expense, hlc: hlc, deviceId: device, placing: placing))
         }
-        var vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        var vault = try VaultGate.open(path: path)
         var list = try loadExpenses(from: &vault)
         list.append(contentsOf: expenses)
         try vault.kvSet(key: Self.key, value: try LedgerStore.kvEncoder().encode(list))
         for record in records { try vault.putRecord(record: record) }
         try vault.closeVault()
 
-        vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         return try loadExpenses(from: &vault)
     }
@@ -260,7 +260,7 @@ extension LedgerStore {
     }
 
     func loadExpenses() throws -> [ExpenseDTO] {
-        var vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        var vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         return try loadExpenses(from: &vault)
     }
@@ -281,7 +281,7 @@ extension LedgerStore {
     /// PROOF SURFACES ONLY (D-135): seeds the fixture group. Users' paths call
     /// `loadGroups()` / `namedGroups()`, which never seed.
     func loadGroupsOrSeed() throws -> [GroupDTO] {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         if let data = try vault.kvGet(key: Self.groupsKey),
            let decoded = try? JSONDecoder().decode([GroupDTO].self, from: data) {
@@ -309,7 +309,7 @@ extension LedgerStore {
     /// The offline path for §5.2's reference rates: the LAST KNOWN set
     /// lives in the vault and works with no network.
     func saveFxCache(payload: String, signature: String) throws {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         let envelope = try JSONEncoder().encode(
             ["payload": payload, "signature": signature]
@@ -318,7 +318,7 @@ extension LedgerStore {
     }
 
     func loadFxCache() throws -> FxRates.CachedSet? {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         guard let data = try vault.kvGet(key: Self.fxKey),
               let envelope = try? JSONDecoder().decode(
@@ -332,7 +332,7 @@ extension LedgerStore {
     }
 
     func loadSettlements() throws -> [SettlementDTO] {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         guard let data = try vault.kvGet(key: Self.settlementsKey) else { return [] }
         guard let decoded = try? JSONDecoder().decode([SettlementDTO].self, from: data) else {
@@ -347,7 +347,7 @@ extension LedgerStore {
     /// counter, device) so every phone shows the same pairwise cards. Rebuilt
     /// from the type-6 records with the rest of the projection.
     func loadRedistributions() throws -> [RedistributionInput] {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         guard let data = try vault.kvGet(key: Self.redistributionsKey) else { return [] }
         guard let decoded = try? JSONDecoder().decode([RedistributionDTO].self, from: data) else {
@@ -581,7 +581,7 @@ extension LedgerStore {
         /// core) and persisted. NEVER a participant id: the old
         /// placeholder stamped the payer's participant id as the device.
         static func deviceId(_ store: LedgerStore) throws -> String {
-            let vault = try VaultGate.open(path: store.path, keystore: KeychainKeystore())
+            let vault = try VaultGate.open(path: store.path)
             defer { try? vault.closeVault() }
             if let data = try vault.kvGet(key: deviceKey) {
                 return data.map { String(format: "%02x", $0) }.joined()
@@ -603,7 +603,7 @@ extension LedgerStore {
         static func nextHlc(_ store: LedgerStore, nowMs: UInt64) throws -> HlcStamp {
             hlcLock.lock()
             defer { hlcLock.unlock() }
-            let vault = try VaultGate.open(path: store.path, keystore: KeychainKeystore())
+            let vault = try VaultGate.open(path: store.path)
             defer { try? vault.closeVault() }
             var millis: UInt64 = 0
             var counter: UInt32 = 0
@@ -628,7 +628,7 @@ extension LedgerStore {
         ) throws {
             hlcLock.lock()
             defer { hlcLock.unlock() }
-            let vault = try VaultGate.open(path: store.path, keystore: KeychainKeystore())
+            let vault = try VaultGate.open(path: store.path)
             defer { try? vault.closeVault() }
             var stateMillis: UInt64 = 0
             var stateCounter: UInt32 = 0
@@ -751,7 +751,7 @@ extension LedgerStore {
         static func applyRecord(
             _ store: LedgerStore, _ record: RecordWire
         ) throws -> Bool {
-            let vault = try VaultGate.open(path: store.path, keystore: KeychainKeystore())
+            let vault = try VaultGate.open(path: store.path)
             defer { try? vault.closeVault() }
             let existing = Set(try vault.allRecords().map { recordIdentity($0) })
             if existing.contains(recordIdentity(record)) { return false }
@@ -808,7 +808,7 @@ extension LedgerStore {
             var minted = 0
             for expense in try legacyRows(store, LedgerStore.key, ExpenseDTO.self)
                 where !recordExpenses.contains(expense) {
-                let vault = try VaultGate.open(path: store.path, keystore: KeychainKeystore())
+                let vault = try VaultGate.open(path: store.path)
                 defer { try? vault.closeVault() }
                 let hlc = try nextHlc(store, nowMs: expense.timestampMs ?? nowMs)
                 try vault.putRecord(
@@ -818,7 +818,7 @@ extension LedgerStore {
             }
             for settlement in try legacyRows(store, LedgerStore.settlementsKey, SettlementDTO.self)
                 where !recordSettlements.contains(settlement) {
-                let vault = try VaultGate.open(path: store.path, keystore: KeychainKeystore())
+                let vault = try VaultGate.open(path: store.path)
                 defer { try? vault.closeVault() }
                 let hlc = try nextHlc(store, nowMs: nowMs)
                 try vault.putRecord(
@@ -847,7 +847,7 @@ extension LedgerStore {
         }
 
         private static func vaultOf(_ store: LedgerStore) throws -> SkiptiVault {
-            try VaultGate.open(path: store.path, keystore: KeychainKeystore())
+            try VaultGate.open(path: store.path)
         }
 
         private static func allRecordsOf(_ store: LedgerStore) throws -> [RecordWire] {
@@ -943,7 +943,7 @@ extension LedgerStore {
             // after that would mint it again as a second expense. Pulls and
             // edits already ran it first; now no caller can get the order wrong.
             try backfillLegacyRecords(store)
-            let vault = try VaultGate.open(path: store.path, keystore: KeychainKeystore())
+            let vault = try VaultGate.open(path: store.path)
             defer { try? vault.closeVault() }
             let records = try vault.allRecords()
             var settlements: [SettlementDTO] = []
@@ -1312,7 +1312,7 @@ extension LedgerStore {
         let blob = try ffiEncodeExpenseRevision(revision: placed)
         let hlc = try Sync.nextHlc(self, nowMs: nowMs)
         let device = try Sync.deviceId(self)
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         do {
             try vault.putRecord(record: RecordWire(
                 version: 1,
@@ -1339,7 +1339,7 @@ extension LedgerStore {
 
     /// Every record in the vault, in the record path's own HLC order.
     func allRecords() throws -> [RecordWire] {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         return try vault.allRecords()
     }
@@ -1550,7 +1550,7 @@ extension LedgerStore {
 
     /// `forgetGroup`'s vault work, in one vault session.
     private func forgetInVault(_ groupID: String) throws {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         try vault.forgetGroup(group: groupID)
         func rewrite<T: Codable>(_ key: String, _ type: T.Type, _ keep: (T) -> T) throws {

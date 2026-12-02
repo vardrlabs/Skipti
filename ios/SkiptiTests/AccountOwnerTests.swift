@@ -191,15 +191,18 @@ final class AccountOwnerTests: XCTestCase {
         // deliberate erase is the same operation; nothing erases without signing out.
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let shell = try String(contentsOf: app.appendingPathComponent("Skipti/App/SkiptiApp.swift"), encoding: .utf8)
+        // D-269: the erase's keystore comes from the one seam (`VaultKeys.forErase`); the call is otherwise unchanged.
         XCTAssertTrue(shell.contains("""
-            let kept = VaultRecovery.erase(vaultPath: db.path, reason: reason, keystore: KeychainKeystore(), signOut: {
+            let kept = VaultRecovery.erase(vaultPath: db.path, reason: reason, keystore: VaultKeys.forErase(path: db.path), signOut: {
                             DispatchQueue.main.sync { MainActor.assumeIsolated { Account.shared.signOut() } }
                         })
             """), "the recovery erase signs out")
         let owner = try String(contentsOf: app.appendingPathComponent("Skipti/App/AccountOwner.swift"), encoding: .utf8)
         let deliberate = try XCTUnwrap(owner.components(separatedBy: "static func eraseThisPhone() throws {").last?
             .components(separatedBy: "\n    }\n").first)
-        XCTAssertTrue(deliberate.contains("try signOutAndErase(vaultPath: LedgerStore.defaultStore().path, keystore: KeychainKeystore(),"))
+        // D-269: this phone's vault, its keystore from the one seam (`VaultKeys.forErase`).
+        XCTAssertTrue(deliberate.contains("let path = LedgerStore.defaultStore().path\n"))
+        XCTAssertTrue(deliberate.contains("try signOutAndErase(vaultPath: path, keystore: VaultKeys.forErase(path: path),"))
         XCTAssertTrue(deliberate.contains("signOut: { Account.shared.signOut() })"))
         let both = try XCTUnwrap(owner.components(separatedBy: "static func signOutAndErase(").last?
             .components(separatedBy: "\n    }\n").first)
@@ -264,7 +267,8 @@ final class AccountOwnerTests: XCTestCase {
         let reset = try XCTUnwrap(shell.components(separatedBy: "    private func resetVault() {").last?.components(separatedBy: "\n    }\n").first)
         XCTAssertFalse(reset.contains("try?"), "a failed erase is never swallowed")
         XCTAssertTrue(reset.hasPrefix("\n        guard vaultAttempts.begin() else { return }\n"), "one attempt at a time")
-        XCTAssertTrue(reset.contains("let kept = VaultRecovery.erase(vaultPath: db.path, reason: reason, keystore: KeychainKeystore(), signOut: {"))
+        // D-269: the keystore from the one seam.
+        XCTAssertTrue(reset.contains("let kept = VaultRecovery.erase(vaultPath: db.path, reason: reason, keystore: VaultKeys.forErase(path: db.path), signOut: {"))
         XCTAssertTrue(reset.contains("vaultAttempts.end()\n                if let kept {\n                    vaultNote = kept.note\n                    return\n                }"))
         XCTAssertTrue(shell.contains("onRetry: { loadGate(retry: true) }"))
         XCTAssertTrue(shell.contains("busy: vaultAttempts.busy"))
