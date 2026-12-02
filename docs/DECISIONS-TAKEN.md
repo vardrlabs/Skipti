@@ -2431,6 +2431,15 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   decision 372's rows), Settle up as one filled pill with "See all N groups" beside it; one soft fade from the top of the
   sky replaces the per-line scrim patches (floors still hold, re-measured). Norse and Vardr Labs get the same layout on
   their own grounds. Built in D-272.
+- **412 (yours, pop-up, 2026-12-02):** the second row of the canvas https://claude.ai/artifact/7A5pgwtGqFWGAe31qQ1dtQ is
+  approved: Settle up hands off to Venmo, Cash App and PayPal (only the apps the person added; each opens with the amount
+  filled in) and to UPI (any UPI app, amount and a note naming the group), with "Mark as paid" recorded by hand ("Marks
+  this as paid here. It does not move money."); "Ways to get paid" (UPI ID, Venmo username, Cash App $cashtag, PayPal.me
+  name; "Only people in your groups can see these."); adding a phone number with a texted six-digit code, available once
+  the account is approved; Find on SKIPTI by @username or exact phone number, redrawn at your word to use the page:
+  the match card, "People you split with", and a "Let people find you" card (QR, username, number status, Share profile,
+  Invite link); "follow this aesthetic in the other pages too if needed". Copies: `.drafts/052/paymock/`. Built in
+  D-274 (find by phone, find-by-email and contacts removed) and D-275 (the pay hand-offs and handles).
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
