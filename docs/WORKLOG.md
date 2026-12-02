@@ -12,6 +12,32 @@ Newest session log entries go at the bottom.
 
 ## NOW: 2026-12-01 (session 16, Opus controller: 0.5.2's second build session; opener `.drafts/stop/opus-opener-11.md`)
 
+**RESUME 2 (2026-12-02 evening, session 16 REOPENED with the founder back; read FIRST):** main pushed; decisions to 415
+(403 to 415 = his answers today). IN FLIGHT, in merge order (D-numbers contiguous: merge in this order only):
+1. **D-272 Balance hero "Calm"** (worktree `.drafts/052/wt/d272`, branch `d272-balance-calm`, head b13a5355 = main merged
+   in): built, twin-reviewed, two fix waves (5536a4bd, 5c50f31d: headline below the bar, decision 415); FULL GATE RUNNING
+   (log `.drafts/052/d272/gate-full.log`, start `gate.start`); records being drafted into `.drafts/052/d272/record/`
+   (+ `decisions-draft.md` = decision 416, D-272's calls, 376 superseded). Then: recorder copy with ROOT=worktree
+   (`sed` of `.drafts/common/record_unit.py`, `mkdir -p <wt>/.drafts/common`, absolute paths, likely
+   `--jvm-carried-forward`), commit BUILD-LOG in the worktree, `merge --no-ff` into main, pre-push checks (aurar grep,
+   attribution: note "regenerated with" is a false positive), push, remove worktree.
+2. **D-273 App Check (monitoring) + guarantees 2 and 6 amended + record cap 2,000/group/day, gate off** (worktree
+   `.drafts/052/wt/d273`, head cc219937): reviewed, fix wave, verify done, README fixed. NEXT after D-272 merges: merge
+   main into d273 (pbxproj conflicts insertion-only: keep both, check ids unique), full gate, records (its calls in
+   `.drafts/052/d273/decisions-draft.md`, deploy-day list `deploy-day.md`), merge.
+3. **D-274 the new dog** (decision 414; approved rig `.drafts/052/dog/dog-rig.json`, artboard copy
+   `Dog-approved.dc.html`, tools rig.mjs/build.mjs/check.mjs): NOT STARTED. Branch from the merged D-272 tip; port to
+   both phones through `.drafts/052/u5/scene.py` tables (13 parts, a hips group, 16 anims, keys baked linear; parts
+   drawn as one ink with rim passes).
+4. **D-275 find by phone + find-by-email and contacts removed** (decisions 403, 404, 412; screens `.drafts/052/paymock/`
+   Phone + Find, Find's people grid wraps to two rows): NOT STARTED. Needs his console steps (phone provider, Secret
+   Manager key for keyed fingerprints).
+5. **D-276 pay hand-offs + Ways to get paid** (409, 412; screens Settle, SettleUpi, Handles): NOT STARTED.
+Then 0.5.2 finish (410): Fable's pass (D-269 lock items, D-273), deploy day (`.drafts/052/d273/deploy-day.md` order:
+App Check registration + App Attest capability, Functions, rules with the cap gate OFF, Hosting, CLOUD-SECURITY), store
+builds. Canvas: https://claude.ai/artifact/7A5pgwtGqFWGAe31qQ1dtQ (files `.drafts/052/paymock/`, scratch copy may be gone).
+The founder's look phone d214-look shows the D-272 build (pre-placement wave). Firebase CLI re-authenticated by him today.
+
 **RESUME (2026-12-02, session 16 CLOSED; read first):** main is clean and pushed (this commit); no worktrees; no device
 running; idle Gradle daemons stopped; poster caches cleared; the gate's shared build dirs kept (CLAUDE.md 4).
 Merged this session, NONE deployed: D-266 (approval email + notifications step), D-267 (the add flow), D-268 (the Balance
