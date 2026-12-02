@@ -2375,6 +2375,10 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   or finger cannot bind before the sentence is read. "In front per 344" means the timer firing in a live process plus
   the return rule, no idle close in front; sign-out does not zero the holder (384 holds it while unlocked). Status: in
   D-269; Fable reviews ConfirmKey and the remaining lockout before any release.
+- **400 (D-269, mine; the lock review's M8):** the launch-flag mirrors stay (decisions 385 and 394) although the review
+  asked whether the bound record and the vault file's presence make them redundant on Android: iOS's launch still reads
+  them before the lock decides, the twins keep one shape, and 394's rules make a wrong mirror fail closed. Overturn: drop
+  them on both phones once each launch decides from the bound record and the file alone. Status: in D-269.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
