@@ -152,6 +152,9 @@ object OverviewCopy {
     /** Decision 122 (the founder): a group with a change of this phone's the cloud refused (parked). One quiet line, no
      *  count, no button. iOS's twin is `OverviewCopy.couldNotSync` (read by the parity test). */
     const val COULD_NOT_SYNC = "One change could not sync. It is still on this phone."
+    /** D-273 (decision 406, ADR-0044): the group's daily record cap was reached; this phone's changes wait for the next
+     *  window. One quiet line, as [COULD_NOT_SYNC]. iOS's twin is `OverviewCopy.capReached` (read by the parity test). */
+    const val CAP_REACHED = "This group reached its daily limit for changes. Yours are still on this phone and go up later."
     const val GET_BACK = "You'll get back"
     const val OWE = "You owe"
     const val SETTLED = "You're all settled up"
@@ -862,6 +865,8 @@ fun GroupPage(
     var historyNames by remember(groupId) { mutableStateOf(kept?.historyNames ?: emptyMap()) }
     // Decision 122: a record of this group the cloud refused is parked on this phone (`CloudRecords.hasParked`).
     var parkedHere by remember(groupId) { mutableStateOf(kept?.parked ?: false) }
+    // D-273: this group's daily record cap held this phone's changes back (`RecordCap.capped`).
+    var cappedHere by remember(groupId) { mutableStateOf(kept?.capped ?: false) }
     // A read of the group failed (the screen says so): whether it is a copy is
     // not known, so nothing that changes it is offered (fail closed). The
     // banner and the copy's own actions need the mark itself.
@@ -915,6 +920,7 @@ fun GroupPage(
         progress = it.progress
         milestone = it.milestone
         parkedHere = it.parked
+        cappedHere = it.capped
     }
     // D-247: a settle held, undone or written from the next card reads the page again.
     LaunchedEffect(vaultPath, groupId, SyncStatus.revision, requestIds, SettleHold.shared.revision) {
@@ -1018,6 +1024,9 @@ fun GroupPage(
                 // Decision 122: one quiet line under the header, as the header's own meta line.
                 // D-250 fix wave (M4): the page's own pieces come and go in place (iOS's rowsMotion over the page): the
                 // parked line, the Settled card and the milestone fade in and out, the rest closing up.
+                MovingRows(listOfNotNull(OverviewCopy.CAP_REACHED.takeIf { cappedHere }), key = { "capped" }) { line, _ ->
+                    Text(line, style = Type.bodyDim(dark).copy(fontSize = TypeScale.detail.sp))
+                }
                 MovingRows(listOfNotNull(OverviewCopy.COULD_NOT_SYNC.takeIf { parkedHere }), key = { "parked" }) { line, _ ->
                     Text(line, style = Type.bodyDim(dark).copy(fontSize = TypeScale.detail.sp))
                 }
@@ -1257,6 +1266,8 @@ class GroupPageKeep {
         val milestone: Milestones.Shown?,
         /** Decision 122: a record of this group is parked. */
         val parked: Boolean,
+        /** D-273: this group's daily record cap held this phone's changes back. */
+        val capped: Boolean = false,
     )
 
     companion object {
@@ -1310,6 +1321,7 @@ class GroupPageKeep {
                 SettledSummary.blocks(GroupProgress.progressOver(store, groupId, settlements), n.group.settlementCurrency),
                 GroupProgress.milestone(store, groupId, System.currentTimeMillis()),
                 CloudRecords.hasParked(store, groupId),
+                groupId in RecordCap.capped(store),
             )
         }
     }

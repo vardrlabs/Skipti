@@ -294,6 +294,17 @@ dependencies {
     // automatic start is off in the manifest, so nothing is sent without an
     // account; it brings Firebase Installations and Google's data transport.
     implementation("com.google.firebase:firebase-messaging")
+    // D-273 (decisions 270, 405; ADR-0044; CONTRIBUTING rule 4, .drafts/052/d273/justification.md): Firebase App
+    // Check with Google's Play Integrity, the same BoM. WHAT it does: the phone proves to SKIPTI's cloud that it runs
+    // the genuine app on a genuine device; Firestore and the Functions see the proof (monitoring mode: nothing is
+    // refused for a missing one until the founder turns enforcement on). WHO: Google (Firebase, Play). CADENCE: with
+    // the BoM. REPLACES: nothing (CLOUD-SECURITY G-05: any client with an account could talk to the cloud). Installed
+    // in FirebaseConfig.configure with automatic refresh off, so no token is fetched without an account (GUARANTEES
+    // #6 names Play Integrity since ADR-0044).
+    implementation("com.google.firebase:firebase-appcheck-playintegrity")
+    // D-273: App Check's debug provider for `--emulators` runs, Debug builds only (src/debug's ProofLaunch); a release
+    // build carries none of it.
+    debugImplementation("com.google.firebase:firebase-appcheck-debug")
 
     testImplementation("junit:junit:4.13.2")
     // Kotlin reflection runtime for the saver's EXHAUSTIVE sweep (D-113):

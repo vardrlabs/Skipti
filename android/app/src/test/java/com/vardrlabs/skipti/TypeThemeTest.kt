@@ -483,7 +483,7 @@ class TypeThemeTest {
                 Triple("HomeParts.kt", "fontSize = TypeScale.detail.sp", 3),
                 Triple("HomeParts.kt", "Type.numericColored(TypeScale.detail, colour, FontWeight.SemiBold)", 1),
                 Triple("OverviewTab.kt", "Type.numericColored(TypeScale.statValue, colour)", 1),
-                Triple("OverviewTab.kt", "TypeScale.detail.sp", 3), // decision 122: the could-not-sync line
+                Triple("OverviewTab.kt", "TypeScale.detail.sp", 4), // decision 122: the could-not-sync line; D-273: the cap line
                 Triple("GroupsTab.kt", "TypeScale.detail.sp", 4),
                 Triple("ExpenseListScreen.kt", "fontSize = TypeScale.groupCount.sp", 1),
                 Triple("ExpenseDetailScreen.kt", "fontSize = TypeScale.detail.sp", 2),
