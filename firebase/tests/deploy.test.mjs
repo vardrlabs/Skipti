@@ -78,19 +78,28 @@ test('D-235 round 2 m3: the record version the rules and the Functions accept is
   assert.deepEqual([...groupsSrc.matchAll(/r\.payload\.version === (\d+)/g)].map((x) => x[1]), [m[1]], 'recordShape');
 });
 
-test('D-261: the Functions Framework is ours, locked, and on a body-parser past GHSA-27r3-jxmh-p828', () => {
+test('D-261, D-270: the Functions Framework is ours, locked, and on a body-parser past GHSA-27r3-jxmh-p828', () => {
   // Without it in package.json, Google's Node buildpack injects its own framework from its own lock at build time
   // (the 2026-10-20 build: "injected":true, body-parser 1.20.5), outside this lock and outside the npm audit leg.
+  // D-270 (decision 346): the major upgrade to 5.0.5 (Express 5, body-parser 2); framework.test.mjs runs it.
   const pkg = JSON.parse(readFileSync(new URL('../functions/package.json', import.meta.url), 'utf8'));
-  assert.equal(pkg.dependencies['@google-cloud/functions-framework'], '3.5.1', 'declared, pinned exactly');
+  assert.equal(pkg.dependencies['@google-cloud/functions-framework'], '5.0.5', 'declared, pinned exactly');
   const { packages } = JSON.parse(readFileSync(new URL('../functions/package-lock.json', import.meta.url), 'utf8'));
-  assert.equal(packages['node_modules/@google-cloud/functions-framework']?.version, '3.5.1', 'locked');
+  const FW = 'node_modules/@google-cloud/functions-framework';
+  assert.equal(packages[FW]?.version, '5.0.5', 'locked');
+  assert.equal(packages[FW].hasInstallScript, undefined, 'the framework runs nothing at install');
+  // What the framework itself loads, resolved as Node does: its own nested copy first, else the hoisted one.
+  const resolved = (name) => packages[`${FW}/node_modules/${name}`] ?? packages[`node_modules/${name}`];
+  assert.equal(resolved('express')?.version.split('.')[0], '5', 'the framework runs on Express 5');
+  const ownParser = resolved('body-parser');
+  assert.ok(ownParser, 'the framework\'s own body-parser is in the lock');
   const fixed = { 1: [1, 20, 9], 2: [2, 4, 0] };
-  const parsers = Object.entries(packages).filter(([k, v]) => k.endsWith('node_modules/body-parser') && !v.dev);
-  assert.ok(parsers.some(([k]) => k.includes('functions-framework')), 'the framework\'s own body-parser is in the lock');
-  for (const [where, { version }] of parsers) {
+  const pastFix = (version) => {
     const v = version.split('.').map(Number);
     const floor = fixed[v[0]];
-    assert.ok(floor && (v[1] > floor[1] || (v[1] === floor[1] && v[2] >= floor[2])), `${where} ${version} is past the fix`);
-  }
+    return Boolean(floor && (v[1] > floor[1] || (v[1] === floor[1] && v[2] >= floor[2])));
+  };
+  assert.ok(pastFix(ownParser.version), `the framework's body-parser ${ownParser.version} is past the fix`);
+  const parsers = Object.entries(packages).filter(([k, v]) => k.endsWith('node_modules/body-parser') && !v.dev);
+  for (const [where, { version }] of parsers) assert.ok(pastFix(version), `${where} ${version} is past the fix`);
 });
