@@ -815,6 +815,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_qr_encode(
     ): Int
+    external fun uniffi_skipti_core_checksum_func_ffi_recent_categories(
+    ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_redistribute_equal(
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_redistribution_tally(
@@ -839,9 +841,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_split_compute(
     ): Int
+    external fun uniffi_skipti_core_checksum_func_ffi_suggest_category_for_note(
+    ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_sync_key_generate(
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_unpin_group(
+    ): Int
+    external fun uniffi_skipti_core_checksum_func_ffi_when_timestamp(
     ): Int
     external fun uniffi_skipti_core_checksum_func_ffi_write_as_expense(
     ): Int
@@ -1036,6 +1042,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_qr_encode(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_skipti_core_fn_func_ffi_recent_categories(`expenses`: RustBuffer.ByValue,`tree`: RustBuffer.ByValue,`exclude`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_redistribute_equal(`balanceMinor`: Long,`members`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_redistribution_tally(`balanceMinor`: Long,`from`: RustBuffer.ByValue,`members`: RustBuffer.ByValue,`shares`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1060,10 +1068,14 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_split_compute(`totalMinor`: Long,`currencyCode`: RustBuffer.ByValue,`members`: RustBuffer.ByValue,`spec`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_skipti_core_fn_func_ffi_suggest_category_for_note(`tree`: RustBuffer.ByValue,`table`: RustBuffer.ByValue,`note`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_sync_key_generate(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_unpin_group(`pins`: RustBuffer.ByValue,`groupId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_skipti_core_fn_func_ffi_when_timestamp(`choice`: RustBuffer.ByValue,`nowMs`: Long,`offsetNowMinutes`: Int,`offsetTargetMinutes`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
     external fun uniffi_skipti_core_fn_func_ffi_write_as_expense(`expense`: RustBuffer.ByValue,`place`: RustBuffer.ByValue,`mine`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_skipti_core_fn_func_ffi_write_as_redistribution(`r`: RustBuffer.ByValue,`place`: RustBuffer.ByValue,`mine`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1363,6 +1375,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_skipti_core_checksum_func_ffi_qr_encode() != 62121) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_skipti_core_checksum_func_ffi_recent_categories() != 50658) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_skipti_core_checksum_func_ffi_redistribute_equal() != 43150) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1399,10 +1414,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_skipti_core_checksum_func_ffi_split_compute() != 43791) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_skipti_core_checksum_func_ffi_suggest_category_for_note() != 20436) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_skipti_core_checksum_func_ffi_sync_key_generate() != 11587) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_skipti_core_checksum_func_ffi_unpin_group() != 54083) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_skipti_core_checksum_func_ffi_when_timestamp() != 58929) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_skipti_core_checksum_func_ffi_write_as_expense() != 37948) {
@@ -1730,6 +1751,29 @@ public object FfiConverterUInt: FfiConverter<UInt, Int> {
 
     override fun write(value: UInt, buf: ByteBuffer) {
         buf.putInt(value.toInt())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterInt: FfiConverter<Int, Int> {
+    override fun lift(value: Int): Int {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Int {
+        return buf.getInt()
+    }
+
+    override fun lower(value: Int): Int {
+        return value
+    }
+
+    override fun allocationSize(value: Int) = 4UL
+
+    override fun write(value: Int, buf: ByteBuffer) {
+        buf.putInt(value)
     }
 }
 
@@ -9543,6 +9587,224 @@ public object FfiConverterTypeStoreError : FfiConverterRustBuffer<StoreException
 
 
 
+/**
+ * The three answers to "When?".
+ */
+sealed class WhenChoice {
+    
+    object Today : WhenChoice()
+    
+    
+    object Yesterday : WhenChoice()
+    
+    
+    /**
+     * A local calendar day from the day picker: year, month 1 to 12, day
+     * 1 to the month's length (proleptic Gregorian).
+     */
+    data class Day(
+        val `year`: kotlin.Int, 
+        val `month`: kotlin.UByte, 
+        val `day`: kotlin.UByte) : WhenChoice()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeWhenChoice : FfiConverterRustBuffer<WhenChoice>{
+    override fun read(buf: ByteBuffer): WhenChoice {
+        return when(buf.getInt()) {
+            1 -> WhenChoice.Today
+            2 -> WhenChoice.Yesterday
+            3 -> WhenChoice.Day(
+                FfiConverterInt.read(buf),
+                FfiConverterUByte.read(buf),
+                FfiConverterUByte.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: WhenChoice): ULong = when(value) {
+        is WhenChoice.Today -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is WhenChoice.Yesterday -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is WhenChoice.Day -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterInt.allocationSize(value.`year`)
+                + FfiConverterUByte.allocationSize(value.`month`)
+                + FfiConverterUByte.allocationSize(value.`day`)
+            )
+        }
+    }
+
+    override fun write(value: WhenChoice, buf: ByteBuffer) {
+        when(value) {
+            is WhenChoice.Today -> {
+                buf.putInt(1)
+                Unit
+            }
+            is WhenChoice.Yesterday -> {
+                buf.putInt(2)
+                Unit
+            }
+            is WhenChoice.Day -> {
+                buf.putInt(3)
+                FfiConverterInt.write(value.`year`, buf)
+                FfiConverterUByte.write(value.`month`, buf)
+                FfiConverterUByte.write(value.`day`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+
+sealed class WhenException: kotlin.Exception() {
+    
+    /**
+     * The picked day is after today's local day.
+     */
+    class FutureDay(
+        ) : WhenException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * Not a real calendar day (month 13, February 30, a 29 February
+     * outside a leap year).
+     */
+    class InvalidDay(
+        ) : WhenException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * An offset outside UTC-14:00 to UTC+14:00 (every zone in use lies
+     * inside it).
+     */
+    class InvalidOffset(
+        ) : WhenException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * The instant would fall before 1970-01-01T00:00Z, or `now_ms` is
+     * beyond year 9999.
+     */
+    class OutOfRange(
+        ) : WhenException() {
+        override val message
+            get() = ""
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<WhenException> {
+        override fun lift(error_buf: RustBuffer.ByValue): WhenException = FfiConverterTypeWhenError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeWhenError : FfiConverterRustBuffer<WhenException> {
+    override fun read(buf: ByteBuffer): WhenException {
+        
+
+        return when(buf.getInt()) {
+            1 -> WhenException.FutureDay()
+            2 -> WhenException.InvalidDay()
+            3 -> WhenException.InvalidOffset()
+            4 -> WhenException.OutOfRange()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: WhenException): ULong {
+        return when(value) {
+            is WhenException.FutureDay -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is WhenException.InvalidDay -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is WhenException.InvalidOffset -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is WhenException.OutOfRange -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: WhenException, buf: ByteBuffer) {
+        when(value) {
+            is WhenException.FutureDay -> {
+                buf.putInt(1)
+                Unit
+            }
+            is WhenException.InvalidDay -> {
+                buf.putInt(2)
+                Unit
+            }
+            is WhenException.InvalidOffset -> {
+                buf.putInt(3)
+                Unit
+            }
+            is WhenException.OutOfRange -> {
+                buf.putInt(4)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
 
 
 /**
@@ -12549,6 +12811,27 @@ public object FfiConverterSequenceTypeCondition: FfiConverterRustBuffer<List<Con
     }
     
 
+        /**
+         * D-267: the categories page 2 shows beside the suggestion: the most
+         * recently used distinct ones among the live (not deleted) projected
+         * expenses, newest first by date (`timestamp_ms`, else `added_at_ms`),
+         * then creation time, then id; `exclude` (the suggestion) and any id that
+         * is not a live assignable leaf of `tree` skipped; at most `limit`.
+         */ fun `ffiRecentCategories`(`expenses`: List<ProjectedExpenseOut>, `tree`: CategoryTree, `exclude`: kotlin.String?, `limit`: kotlin.UInt): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_skipti_core_fn_func_ffi_recent_categories(
+    
+        
+        FfiConverterSequenceTypeProjectedExpenseOut.lower(`expenses`),
+        FfiConverterTypeCategoryTree.lower(`tree`),
+        FfiConverterOptionalString.lower(`exclude`),
+        FfiConverterUInt.lower(`limit`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `ffiRedistributeEqual`(`balanceMinor`: kotlin.Long, `members`: List<kotlin.String>): List<IdAmount> {
             return FfiConverterSequenceTypeIdAmount.lift(
     uniffiRustCallWithError(CoreException) { _status ->
@@ -12735,6 +13018,25 @@ public object FfiConverterSequenceTypeCondition: FfiConverterRustBuffer<List<Con
     
 
         /**
+         * D-267: page 2's suggested category for the add flow's note (decision
+         * 359): a merchant from the table at any word of the note, else a live
+         * leaf's own name in it, else `None`. Order and tie-breaks:
+         * `merki::suggest`. No score: every match is "from your note".
+         */ fun `ffiSuggestCategoryForNote`(`tree`: CategoryTree, `table`: MerchantTable, `note`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_skipti_core_fn_func_ffi_suggest_category_for_note(
+    
+        
+        FfiConverterTypeCategoryTree.lower(`tree`),
+        FfiConverterTypeMerchantTable.lower(`table`),
+        FfiConverterString.lower(`note`),_status)
+}
+    )
+    }
+    
+
+        /**
          * See `sync_key_generate`: 36 random bytes born in core (iOS's device id source).
          */ fun `ffiSyncKeyGenerate`(): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
@@ -12757,6 +13059,31 @@ public object FfiConverterSequenceTypeCondition: FfiConverterRustBuffer<List<Con
         
         FfiConverterString.lower(`pins`),
         FfiConverterString.lower(`groupId`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * D-267: the `timestampMs` an expense creation saves for the add flow's
+         * "When?" (decisions 358 and 367): Today is `now_ms`; Yesterday or a
+         * picked day is that local day at the current local time of day; a day
+         * after today is refused, an instant after now is clamped to now. Offsets
+         * are minutes east of UTC: `offset_now_minutes` in force at `now_ms`,
+         * `offset_target_minutes` in force on the target day (call once with the
+         * current offset, read the zone's offset at the instant returned, call
+         * again with it). The full rule: `crate::when`.
+         */
+    @Throws(WhenException::class) fun `ffiWhenTimestamp`(`choice`: WhenChoice, `nowMs`: kotlin.ULong, `offsetNowMinutes`: kotlin.Int, `offsetTargetMinutes`: kotlin.Int): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCallWithError(WhenException) { _status ->
+    UniffiLib.uniffi_skipti_core_fn_func_ffi_when_timestamp(
+    
+        
+        FfiConverterTypeWhenChoice.lower(`choice`),
+        FfiConverterULong.lower(`nowMs`),
+        FfiConverterInt.lower(`offsetNowMinutes`),
+        FfiConverterInt.lower(`offsetTargetMinutes`),_status)
 }
     )
     }

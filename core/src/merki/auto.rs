@@ -218,7 +218,10 @@ fn pattern_matches(pattern: &str, needle: &str) -> bool {
 /// Resolve one entry against the CURRENT tree: the named leaf must exist
 /// under the named parent, unarchived. Anything else is `None`: blank
 /// over guess, including after a user renames a category.
-fn resolve_entry(tree: &CategoryTree, entry: &MerchantEntry) -> Option<super::CategoryId> {
+pub(super) fn resolve_entry(
+    tree: &CategoryTree,
+    entry: &MerchantEntry,
+) -> Option<super::CategoryId> {
     tree.categories.iter().find_map(|c| {
         let Some(parent) = &c.parent else { return None };
         let parent_cat = tree.get(parent).ok()?;
