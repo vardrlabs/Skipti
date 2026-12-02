@@ -21,9 +21,15 @@ free; CodeQL green on main; not yet 12-15 (no CVE read).
   no Notifications entry after Not now, photographed). Verify review Approved; full gate 24/24 on f9749b7a (6m52s,
   JVM carried forward); RECORDED (BUILD-LOG D-266); merged to main and pushed. NOT deployed (privacy v5 rides D-264's
   Hosting deploy, his yes).
-- U4 D-267: core task DONE + Approved (ebd92a68 in `.drafts/052/wt/d267`; decisions 377 to 379); Android brief ready.
+- U4 D-267 MERGED 72fde210, pushed: the add flow on both phones (core ebd92a68; Android, iOS twin, twin review 3 I / 7 m,
+  fix wave in two phases, verify Approved); full gate 24/24 on 45884b52 (9m52s, JVM carried forward); 184 sabotage rows;
+  decisions 377 to 379, 387, 390 (corrected twice), 391. Residue in BUILD-LOG section 4 (initials not glyphs, AX5 cuts on
+  iOS, Edit cannot change the date, the import categoriser's "uber eats" row, TalkBack's Add during the 520 ms settle).
+  NOT deployed. Worktree removed (12 GB freed).
 - U5 D-268: plan `.drafts/052/u5/plan.md` (decisions 372 to 376, 380, 381); core insights DONE + Approved (f64c7a40 in
-  `.drafts/052/wt/d268`); art tables task running there.
+  `.drafts/052/wt/d268`); art tables, Android and iOS twin built; twin review Needs fixes (decision 393: curtains about
+  7x dimmer than the prototype, the scrim reads as a plate, curtain blur 1.6x apart); fix wave running (phase A Android).
+- Lock (D-269 planned): `.drafts/052/lock/plan.md`, decisions 384 to 386.
 - U4 D-267 stop point RESOLVED (decision 367): "When?" sets the creation's existing `timestampMs`; Edit shows it read
   only (revisions refuse unknown fields). No wire change.
 
