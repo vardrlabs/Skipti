@@ -2325,6 +2325,22 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   platform item while the lock is closed; the key provider is keyed by vault path, so a hosted test reroutes only its own
   temporary vault; iOS mirrors five flags (385's four plus the delete-owed mark its launch reads), Android four (it has
   no signed-in mark: decision 117's Firebase gate is iOS's). Status: in D-269.
+- **395 (D-269, mine, PROVISIONAL: yours on return; the Android implementer's first concern):** with the key-bound lock
+  on, removing or resetting the phone's screen lock while SKIPTI is locked or closed makes the ledger unopenable on that
+  phone for good (Android invalidates authentication-bound keys; iOS deletes a passcode-only item). Nothing is erased,
+  but the data cannot be read there again; with an account and sync on, the cloud copy and other phones still hold
+  it; with no account, it is gone. Chosen for now: keep the design (any escrow copy of the key would undo the lock), and
+  make it honest: turning the lock on says so in its confirmation, in plain words, with export and sync named as the
+  ways to keep a copy; the "cannot open" screen (D-127) names the cause when it is this one; while the key is held, a
+  screen lock removed is caught and the key goes back to today's storage (the implementer's rescue). Why: a person who
+  turns on a lock must know what it can cost, and the guarantees forbid losing data silently. Overturn: a recovery
+  path (for example the Recovery Kit re-wrapping the key) or no key-bound lock for no-account installs. Fable reviews it.
+  Recorded with it, the implementer's other calls: the bound AES-256-GCM key is IMPORTED into the Keystore for decrypt
+  only (a generated authentication-bound key would need a second prompt to wrap, or would delete the old record with no
+  real read-back; importing keeps one authentication per step, and that authentication is the read-back), for Fable to
+  review; Android's launch decides from the bound record and the vault file's presence (394's mirror cannot change that
+  answer); a bound key always locks whatever the setting says; time spent in the unlock prompt is not time away; no
+  in-front idle lock. StrongBox is unproven (emulators have none): a real-device run is owed. Status: in D-269.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
