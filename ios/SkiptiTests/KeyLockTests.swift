@@ -224,7 +224,9 @@ final class KeyLockTests: XCTestCase {
         holder.zero()
         let before = try Data(contentsOf: URL(fileURLWithPath: path))
         XCTAssertThrowsError(try VaultGate.open(path: path)) { error in
-            XCTAssertEqual(error as? StoreError, .Keystore(KeyHolder.notHeld))
+            // Core names the source of a keystore error ("keystore: ..."); the holder's reason is carried through.
+            guard case .Keystore(let message) = error as? StoreError else { return XCTFail("\(error)") }
+            XCTAssertTrue(message.contains(KeyHolder.notHeld), message)
         }
         XCTAssertThrowsError(try store.kvGet(key: "probe/c"), "a read throws, never nil")
         XCTAssertThrowsError(try store.loadExpenses(), "never an empty ledger")
