@@ -2316,6 +2316,14 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   both; the rest (M4, M5, M8, M9) fixed or recorded by the wave on evidence. For you: the approved prototype itself
   breaks the floors under its own words (faint text about 2.2:1 over its curtain), which is why the phones cannot draw
   it exactly. Status: in D-268's fix wave.
+- **394 (D-269, mine; the lock's first implementer's concerns, adopted for Tasks 2 and 3):** a launch-flag mirror counts
+  only when its vault file exists (iOS backs up UserDefaults but not the vault, so a restore can bring a mirror back
+  alone); the one-time migration seeds the mirrors on existing installs; a missing or stale mirror (a crash between the
+  vault write and the mirror write) fails CLOSED, never read as a first launch with no lock. Recorded with it, the
+  first task's calls: erases get their own key accessor (`VaultKeys.forErase`), because an erase must still remove the
+  platform item while the lock is closed; the key provider is keyed by vault path, so a hosted test reroutes only its own
+  temporary vault; iOS mirrors five flags (385's four plus the delete-owed mark its launch reads), Android four (it has
+  no signed-in mark: decision 117's Firebase gate is iOS's). Status: in D-269.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
