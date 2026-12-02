@@ -2341,6 +2341,15 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   review; Android's launch decides from the bound record and the vault file's presence (394's mirror cannot change that
   answer); a bound key always locks whatever the setting says; time spent in the unlock prompt is not time away; no
   in-front idle lock. StrongBox is unproven (emulators have none): a real-device run is owed. Status: in D-269.
+- **397 (D-269, mine, PROVISIONAL: yours on return; the iOS implementer's first concern):** 395's sentence appeared only
+  when someone turned the lock on from Off, but the lock is ON by default (two minutes), so every new install and every
+  existing install with the lock on would bind the key without ever reading what a removed passcode costs. Chosen for
+  now: the key is bound only after the person has seen that sentence once: a one-time notice at the first unlock after
+  this update (or the first lock on a new install) says it in plain words with export and sync named, and binds on its
+  one button; until then the key stays as today and the lock is today's gate. Why: no default should put a person's
+  only copy of their ledger at a risk they were never told about (guarantee 4's spirit and "never auto-delete user
+  data"). Risk if wrong: a person who never answers the notice keeps today's weaker lock. Overturn: bind on update
+  silently (338 as first written), or make the key-bound lock opt-in only. Status: in D-269's fix wave.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
