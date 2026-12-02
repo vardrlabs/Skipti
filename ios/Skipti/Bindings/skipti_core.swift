@@ -2510,6 +2510,88 @@ public func FfiConverterTypeFxRateSetWire_lower(_ value: FxRateSetWire) -> RustB
 
 
 /**
+ * One of the Balance hero's group rows: a group and your net in it, in one
+ * currency.
+ */
+public struct GroupInsightOut: Equatable, Hashable {
+    public var groupId: String
+    /**
+     * The group's name as `named` gives it; None when `named` does not list
+     * the group.
+     */
+    public var groupName: String?
+    public var currencyCode: String
+    /**
+     * Your net in this group in `currency_code`: positive = money comes to
+     * you.
+     */
+    public var netMinor: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(groupId: String, 
+        /**
+         * The group's name as `named` gives it; None when `named` does not list
+         * the group.
+         */groupName: String?, currencyCode: String, 
+        /**
+         * Your net in this group in `currency_code`: positive = money comes to
+         * you.
+         */netMinor: Int64) {
+        self.groupId = groupId
+        self.groupName = groupName
+        self.currencyCode = currencyCode
+        self.netMinor = netMinor
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension GroupInsightOut: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGroupInsightOut: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GroupInsightOut {
+        return
+            try GroupInsightOut(
+                groupId: FfiConverterString.read(from: &buf), 
+                groupName: FfiConverterOptionString.read(from: &buf), 
+                currencyCode: FfiConverterString.read(from: &buf), 
+                netMinor: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: GroupInsightOut, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.groupId, into: &buf)
+        FfiConverterOptionString.write(value.groupName, into: &buf)
+        FfiConverterString.write(value.currencyCode, into: &buf)
+        FfiConverterInt64.write(value.netMinor, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupInsightOut_lift(_ buf: RustBuffer) throws -> GroupInsightOut {
+    return try FfiConverterTypeGroupInsightOut.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupInsightOut_lower(_ value: GroupInsightOut) -> RustBuffer {
+    return FfiConverterTypeGroupInsightOut.lower(value)
+}
+
+
+/**
  * D-158: one group key the account holds.
  */
 public struct GroupKeyOut: Equatable, Hashable {
@@ -4348,6 +4430,79 @@ public func FfiConverterTypeOverviewGroupIn_lift(_ buf: RustBuffer) throws -> Ov
 #endif
 public func FfiConverterTypeOverviewGroupIn_lower(_ value: OverviewGroupIn) -> RustBuffer {
     return FfiConverterTypeOverviewGroupIn.lower(value)
+}
+
+
+/**
+ * The Balance hero's two group rows. A row with nothing to say is None.
+ */
+public struct OverviewInsightsOut: Equatable, Hashable {
+    /**
+     * "Owes you the most": in the currency of the largest positive total,
+     * the group with the largest positive net.
+     */
+    public var owedMost: GroupInsightOut?
+    /**
+     * "You owe the most": in the currency of the most negative total, the
+     * group with the most negative net.
+     */
+    public var oweMost: GroupInsightOut?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * "Owes you the most": in the currency of the largest positive total,
+         * the group with the largest positive net.
+         */owedMost: GroupInsightOut?, 
+        /**
+         * "You owe the most": in the currency of the most negative total, the
+         * group with the most negative net.
+         */oweMost: GroupInsightOut?) {
+        self.owedMost = owedMost
+        self.oweMost = oweMost
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OverviewInsightsOut: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOverviewInsightsOut: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OverviewInsightsOut {
+        return
+            try OverviewInsightsOut(
+                owedMost: FfiConverterOptionTypeGroupInsightOut.read(from: &buf), 
+                oweMost: FfiConverterOptionTypeGroupInsightOut.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OverviewInsightsOut, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeGroupInsightOut.write(value.owedMost, into: &buf)
+        FfiConverterOptionTypeGroupInsightOut.write(value.oweMost, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOverviewInsightsOut_lift(_ buf: RustBuffer) throws -> OverviewInsightsOut {
+    return try FfiConverterTypeOverviewInsightsOut.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOverviewInsightsOut_lower(_ value: OverviewInsightsOut) -> RustBuffer {
+    return FfiConverterTypeOverviewInsightsOut.lower(value)
 }
 
 
@@ -9390,6 +9545,30 @@ fileprivate struct FfiConverterOptionTypeExpenseInput: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeGroupInsightOut: FfiConverterRustBuffer {
+    typealias SwiftType = GroupInsightOut?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeGroupInsightOut.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeGroupInsightOut.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeGroupPictureOut: FfiConverterRustBuffer {
     typealias SwiftType = GroupPictureOut?
 
@@ -10328,6 +10507,31 @@ fileprivate struct FfiConverterSequenceTypeMerchantEntry: FfiConverterRustBuffer
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeMerchantEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeNamedGroupWire: FfiConverterRustBuffer {
+    typealias SwiftType = [NamedGroupWire]
+
+    public static func write(_ value: [NamedGroupWire], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeNamedGroupWire.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [NamedGroupWire] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [NamedGroupWire]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeNamedGroupWire.read(from: &buf))
         }
         return seq
     }
@@ -11955,6 +12159,19 @@ public func ffiOverview(groups: [OverviewGroupIn], expenses: [ExpenseInput], set
 })
 }
 /**
+ * The Balance hero's two group rows (D-268), over the `OverviewOut` that
+ * `ffi_overview` returned and the groups it was given (for their names).
+ */
+public func ffiOverviewInsights(overview: OverviewOut, named: [NamedGroupWire]) -> OverviewInsightsOut  {
+    return try!  FfiConverterTypeOverviewInsightsOut_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_skipti_core_fn_func_ffi_overview_insights(
+        FfiConverterTypeOverviewOut_lower(overview),
+        FfiConverterSequenceTypeNamedGroupWire.lower(named),uniffiCallStatus
+    )
+})
+}
+/**
  * The "Your spending" card and page (D-248).
  */
 public func ffiSpending(expenses: [SpendingExpenseIn], groups: [SpendingGroupIn], fromMs: UInt64, untilMs: UInt64, view: SpendingView)throws  -> SpendingOut  {
@@ -12229,6 +12446,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_skipti_core_checksum_func_ffi_overview() != 11671) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_skipti_core_checksum_func_ffi_overview_insights() != 64319) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_skipti_core_checksum_func_ffi_spending() != 10839) {
