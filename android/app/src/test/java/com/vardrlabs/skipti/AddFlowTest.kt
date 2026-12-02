@@ -226,6 +226,8 @@ class AddFlowTest {
         assertEquals("a pick leads", listOf("p", "s", "r1"), AddFlow.tiles("s", listOf("r1", "r2"), "p"))
         assertEquals("a pick already shown stays put", listOf("s", "r1", "r2"), AddFlow.tiles("s", listOf("r1", "r2"), "r1"))
         assertEquals(emptyList<String>(), AddFlow.tiles(null, emptyList(), null))
+        // Three at most, whatever it is handed (the sabotage run found this unpinned: core gives two recents today).
+        assertEquals(listOf("s", "r1", "r2"), AddFlow.tiles("s", listOf("r1", "r2", "r3"), null))
         assertEquals("arrives filled in", "s", AddFlow.arriving(null, picked = false, suggestion = "s"))
         assertEquals("a new note's suggestion replaces the old one", "s2", AddFlow.arriving("s1", picked = false, suggestion = "s2"))
         assertEquals("the person's choice stays", "mine", AddFlow.arriving("mine", picked = true, suggestion = "s"))
@@ -361,6 +363,10 @@ class AddFlowTest {
         assertEquals(68f, AddFlowLook.BIG_AMOUNT, 0f)
         assertEquals(30f, AddFlowLook.CARD_AMOUNT, 0f)
         assertEquals(17f, AddFlowLook.NOTE_SIZE, 0f)
+        // The scale's sizes, named (the sabotage run found SEGMENT_SIZE unpinned while 18 still fits the width table).
+        assertEquals(TypeScale.segment, AddFlowLook.SEGMENT_SIZE, 0f)
+        assertEquals(TypeScale.footnote, AddFlowLook.TILE_SIZE, 0f)
+        assertEquals(TypeScale.prose, AddFlowLook.SECTION_SIZE, 0f)
         assertEquals(520, AddFlowLook.AMOUNT_TRAVEL_MS)
         assertEquals(listOf(0.16, 1.0, 0.3, 1.0), AddFlowLook.TRAVEL_EASE)
         assertEquals(360, AddFlowLook.SHAKE_MS)

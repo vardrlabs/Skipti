@@ -67,7 +67,6 @@ object AddFlowCopy {
     const val SPLIT = "Split"
     const val ADD = "Add expense"
     const val SAVE = "Save changes"
-    fun splitSub(how: String): String = how
     const val EQUALLY_WITH = "equally with"
     fun equallyWith(count: Int): String = "$EQUALLY_WITH $count"
     fun addSub(payer: String, how: String): String = "$payer paid, $how"
