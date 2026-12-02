@@ -490,20 +490,29 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
 
     nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
         Task { @MainActor in
-            // D-264 (task 3b): waiting for approval, the token is kept here and goes to the approval ask, never to a
-            // device document.
-            if !self.running, self.waiting {
-                if let fcmToken {
-                    self.waitingToken = fcmToken
-                    Push.tokenWhileWaiting(fcmToken)
-                }
-                return
-            }
-            guard self.running else { return }
-            self.token = fcmToken
-            self.savedFor = nil
-            self.saveToken()
+            // D-269 (decision 385): while the vault key waits for the person, both paths below would open the vault
+            // with nobody present; the token waits outside the vault instead, and the unlock delivers it here.
+            guard let fcmToken else { return self.tokenArrived(nil) }
+            LockedPaths.newToken(fcmToken, waits: VaultKeys.needsUser(path: AppearanceDefault.defaultVaultPath()),
+                                 pending: PendingToken.Defaults()) { self.tokenArrived($0) }
         }
+    }
+
+    /// FCM's token for this phone, now (or at the unlock, from `PendingToken`).
+    func tokenArrived(_ fcmToken: String?) {
+        // D-264 (task 3b): waiting for approval, the token is kept here and goes to the approval ask, never to a
+        // device document.
+        if !self.running, self.waiting {
+            if let fcmToken {
+                self.waitingToken = fcmToken
+                Push.tokenWhileWaiting(fcmToken)
+            }
+            return
+        }
+        guard self.running else { return }
+        self.token = fcmToken
+        self.savedFor = nil
+        self.saveToken()
     }
 
     // MARK: - UNUserNotificationCenterDelegate
@@ -513,7 +522,12 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         if PushRoute.isApproved(notification.request.content.userInfo) {
-            await MainActor.run { Approval.shared.approvedPushArrived() }
+            // D-269 (decision 385): not read while the vault key waits for the person (the unlock's front reads it).
+            await MainActor.run {
+                LockedPaths.approvedPush(waits: VaultKeys.needsUser(path: AppearanceDefault.defaultVaultPath())) {
+                    Approval.shared.approvedPushArrived()
+                }
+            }
         }
         return [.banner, .list, .sound]
     }

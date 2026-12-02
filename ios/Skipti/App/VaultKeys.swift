@@ -5,8 +5,8 @@ import Foundation
 /// makes a `KeychainKeystore` (a source guard in KeyLockTests counts it), so XCTest can put a fake behind every open
 /// path by swapping `platform`, and the key-bound lock (Tasks 2 and 3) changes only `forOpen`.
 ///
-/// Today both answer with the platform keystore, so the app behaves exactly as before: the Keychain item as
-/// `KeychainKeystore` stores it. Android's twin is `VaultKeys` in VaultKeys.kt.
+/// D-269 Task 3: `forOpen` answers the held key while the vault key is bound (`bound`); `forErase` removes every copy.
+/// Android's twin is `VaultKeys` in VaultKeys.kt.
 enum VaultKeys {
     private static let lock = NSLock()
     private static var provider: (String) -> SkiptiKeystore = { _ in KeychainKeystore() }
@@ -18,17 +18,81 @@ enum VaultKeys {
         set { lock.withLock { provider = newValue } }
     }
 
-    /// What a vault open reads its key from. Today the platform keystore itself.
-    static func forOpen(path: String) -> SkiptiKeystore { platform(path) }
+    private static var boundCheck: (String) -> Bool = { path in
+        isApp(path) && KeychainLockKeys.app().isBound()
+    }
+    private static var boundEraser: (String) -> Void = { path in
+        guard isApp(path) else { return }
+        try? KeychainLockKeys.app().deleteBound()
+        BoundMarker().clear()
+        PendingToken.Defaults().clear()
+    }
 
-    /// What an erase destroys: always the platform keystore, held key or not (deleting the item needs no
-    /// authentication, so an erase works while the lock is closed).
-    static func forErase(path: String) -> SkiptiKeystore { platform(path) }
+    /// D-269 Task 3 (decision 384): whether the vault key at a path is stored BOUND (the lock is on and the key needs
+    /// the person): the bound marker, or a bound Keychain item. Only the app's own vault can be bound; a test swaps it
+    /// for its own path. Android's twin is `VaultKeys.bound`.
+    static var bound: (String) -> Bool {
+        get { lock.withLock { boundCheck } }
+        set { lock.withLock { boundCheck = newValue } }
+    }
+
+    /// D-269 Task 3: what an erase removes beside the platform keystore's item: the bound item, its marker and the
+    /// pending FCM token (nothing of the erased ledger stays). None needs authentication.
+    static var eraseBound: (String) -> Void {
+        get { lock.withLock { boundEraser } }
+        set { lock.withLock { boundEraser = newValue } }
+    }
+
+    /// The app's own vault (the one a bound key can belong to).
+    static func isApp(_ path: String) -> Bool {
+        URL(fileURLWithPath: path).standardizedFileURL.path
+            == URL(fileURLWithPath: AppearanceDefault.defaultVaultPath()).standardizedFileURL.path
+    }
+
+    /// What a vault open reads its key from: while the key is bound, ONLY the in-memory holder (filled by one
+    /// authentication at the unlock, zeroed when the lock closes: it throws while empty, so a locked open fails closed
+    /// and core never provisions a new key over a bound one); otherwise the platform keystore, as before.
+    static func forOpen(path: String) -> SkiptiKeystore {
+        bound(path) ? HeldKeystore(holder: .shared) : platform(path)
+    }
+
+    /// What an erase destroys: the platform keystore's item, the bound item and its marker, the pending token and the
+    /// held key, whatever the lock's state (deleting needs no authentication, so an erase works while the lock is
+    /// closed). Every part is tried; the first failure is thrown after the rest ran.
+    static func forErase(path: String) -> SkiptiKeystore {
+        ErasingKeystore(platform: platform(path)) { eraseBound(path) }
+    }
+
+    /// The vault at `path` cannot open without the person now: its key is bound and not held. The no-user paths wait
+    /// on it (decision 385).
+    static func needsUser(path: String) -> Bool { bound(path) && !KeyHolder.shared.isHeld }
 }
 
-/// D-269 (decision 384): the unwrapped vault key while the app is unlocked, in memory only, in one buffer. Not used to
-/// gate anything yet (the platform keystore still answers every open); `HeldKeystore` is how the key-bound lock will
-/// read it.
+/// D-269 Task 3: the erase's keystore. `destroy` removes the platform item, then (even if that threw) the bound copies
+/// and the held key; the platform's failure is rethrown once the rest ran. It never loads or provisions.
+final class ErasingKeystore: SkiptiKeystore, @unchecked Sendable {
+    private let platform: SkiptiKeystore
+    private let rest: () -> Void
+
+    init(platform: SkiptiKeystore, rest: @escaping () -> Void) {
+        self.platform = platform
+        self.rest = rest
+    }
+
+    func provision(key: Data) throws -> () { try platform.provision(key: key) }
+    func load() throws -> Data? { try platform.load() }
+
+    func destroy() throws -> () {
+        var first: Error?
+        do { try platform.destroy() } catch { first = error }
+        rest()
+        KeyHolder.shared.zero()
+        if let first { throw first }
+    }
+}
+
+/// D-269 (decision 384): the unwrapped vault key while the app is unlocked, in memory only, in one buffer. Every open of
+/// a bound vault reads it through `HeldKeystore` (D-269 Task 3).
 ///
 /// `read` fails closed: a holder that holds nothing (never filled, or zeroed) THROWS. It never answers an empty key,
 /// and never nil (nil would make skrin provision a new key, which `HeldKeystore` refuses anyway).
@@ -104,8 +168,8 @@ final class KeyHolder: @unchecked Sendable {
     #endif
 }
 
-/// D-269 (decision 384): a keystore that answers from a `KeyHolder`, for the key-bound lock's opens (Tasks 2 and 3).
-/// Not wired into `VaultKeys` yet. It never makes or stores a key: keys are born in core (D-66) and provisioned through
+/// D-269 (decision 384): a keystore that answers from a `KeyHolder`, for the key-bound lock's opens (`VaultKeys.forOpen`
+/// while the key is bound). It never makes or stores a key: keys are born in core (D-66) and provisioned through
 /// the platform keystore, so `provision` refuses; `destroy` zeroes the holder (the platform item is `forErase`'s).
 final class HeldKeystore: SkiptiKeystore, @unchecked Sendable {
     static let refusesProvision = "a held key is never provisioned: keys are made in core and kept by the platform"

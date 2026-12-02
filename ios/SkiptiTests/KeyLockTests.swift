@@ -261,7 +261,9 @@ final class KeyLockTests: XCTestCase {
     func testTheMirroredFlagsAreTheLaunchsReadsBeforeTheLock() throws {
         let shell = try XCTUnwrap(try appSources().first { $0.name == "SkiptiApp.swift" }?.text)
         let gate = try XCTUnwrap(shell.components(separatedBy: "private func loadGate(retry: Bool = false) {").last?
-            .components(separatedBy: "if launchedBefore { lock.launch() }").first)
+            // D-269 Task 3, amended on purpose: the lock now decides in `loadGate` before the vault opens; these reads
+            // follow in `openVault`, once the lock is open (the mirrors are seeded there).
+            .components(separatedBy: "LaunchFirebase.run(").first)
         for read in ["VaultRecovery.launch(store)", "Account.ownerRead(store)", "Account.signedInMark(store)",
                      "Push.deleteOwed(store)", "WelcomeGate.pending(store)"] {
             XCTAssertTrue(gate.contains(read), read)

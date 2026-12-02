@@ -165,6 +165,8 @@ struct SkiptiApp: App {
     @State private var welcomePending = false
     @State private var welcomeShown = false
     @State private var welcomeExit: WelcomeExit?
+    /// D-269: which `loadGate` is current; one that waited on the unlock and was replaced (a retry, an erase) stops.
+    @State private var gateRun = 0
 
     struct OpenedInvite: Identifiable {
         let link: String
@@ -231,22 +233,30 @@ struct SkiptiApp: App {
                 // D-192: coming to the front and leaving reach the cloud
                 // sync (Firestore listeners from unit 4; nothing yet).
                 .onChange(of: scenePhase) { _, phase in
+                    // D-163: time away decides whether it locks again. D-269: decided first, so the cloud below never
+                    // starts while locked (decision 344).
+                    if !verificationArg {
+                        lock.setActive(phase == .active)
+                        if phase == .background { lock.wentToBackground() }
+                        // D-269 (decision 395): a passcode removed while the key is held keeps the key, before the return
+                        // decides.
+                        if phase == .active { lock.keepIfScreenLockGone() }
+                        if phase == .active { lock.cameToFront() }
+                    }
+                    // D-235: the curtain from the state this handler just set (cameToFront may have locked).
+                    updateCurtain()
                     // D-211: a test host (the hosted XCTest run) starts no cloud
                     // work; the tests reach the cloud components through their
-                    // own seams.
-                    if !verificationArg && LaunchWork.startsCloud() { CloudSync.shared.appIsActive(phase == .active) }
+                    // own seams. D-269 (decision 344): never while the lock is closed or not yet decided; the unlock
+                    // brings the listeners back.
+                    if !verificationArg && LaunchWork.startsCloud() {
+                        CloudSync.shared.appIsActive(phase == .active && cloudMayRun)
+                    }
                     // D-254 fix wave (M4): whether approval heard may start the cloud now (the proofs too: they run in front).
                     Approval.shared.inFront = phase == .active
                     // D-247 (decision 182): a settle held for Undo lands as SKIPTI leaves the front (inactive too: the
                     // app switcher, where a swipe ends the app with no further word).
                     if phase != .active { SettleHold.shared.commit() }
-                    // D-163: time away decides whether it locks again.
-                    if !verificationArg {
-                        if phase == .background { lock.wentToBackground() }
-                        if phase == .active { lock.cameToFront() }
-                    }
-                    // D-235: the curtain from the state this handler just set (cameToFront may have locked).
-                    updateCurtain()
                     // D-244 (ADR-0043): the front moment, after the lock's decision above: an icon change that arrived
                     // from the account is made now, only if it is pending and SKIPTI is unlocked.
                     if phase == .active { settingsFrontMoment() }
@@ -255,6 +265,10 @@ struct SkiptiApp: App {
                 // not in front (the app switcher's snapshot), drawn in their own window above every sheet and alert
                 // (`LockCurtain`). Proof launches are not user flows and skip both.
                 .onChange(of: curtainInputs, initial: true) { _, _ in updateCurtain() }
+                // D-269 (decision 395): the bound key went with the passcode; the recovery screen names the cause.
+                .onChange(of: lock.keyLost) { _, lost in
+                    if lost { vaultError = AppLockCopy.keyGone }
+                }
                 // D-244 (ADR-0043): opening the lock is a front moment too (the arrived icon change waited for it).
                 .onChange(of: lockOpen) { _, open in
                     if open, scenePhase == .active { settingsFrontMoment() }
@@ -351,7 +365,8 @@ struct SkiptiApp: App {
     }
 
     /// D-235 round 4 (shells review M2): a tapped push or an opened link waits for the lock's first decision (the vault
-    /// opens, then `lock.launch()` runs, then `onboardingComplete`), and then for the unlock: a cold launch from one
+    /// opened, then the lock decided, then `onboardingComplete`; D-269: the lock decides first, the vault opens once it
+    /// is open), and then for the unlock: a cold launch from one
     /// never shows it before the lock exists.
     private var held: Bool { onboardingComplete != true || lock.locked }
 
@@ -368,8 +383,10 @@ struct SkiptiApp: App {
         let captureCovers: Bool
     }
 
+    /// D-269: a launch locked before the vault opens shows the lock screen over the waiting tick.
     private var curtainInputs: CurtainInputs {
-        CurtainInputs(enabled: !verificationArg && onboardingComplete == true && vaultError == nil, locked: lock.locked,
+        CurtainInputs(enabled: !verificationArg && (onboardingComplete == true || lock.locked) && vaultError == nil,
+                      locked: lock.locked,
                       active: scenePhase == .active,
                       captureCovers: ScreenPrivacy.covers(enabled: hideWhenCaptured, captured: capture.captured))
     }
@@ -382,6 +399,9 @@ struct SkiptiApp: App {
 
     /// D-244 (ADR-0043): the lock is open (its opening is a front moment for an arrived icon change).
     private var lockOpen: Bool { !lock.locked }
+
+    /// D-269 (decision 344): the cloud may run: the lock decided at this launch and is open.
+    private var cloudMayRun: Bool { lock.launchDecided && !lock.locked }
 
     /// D-244 (ADR-0043): SKIPTI came to the front or was unlocked, the vault open: an icon change that arrived from the
     /// account and is still pending is made now, unless the lock is up (`SettingsSync.frontMoment` decides). Proof launches
@@ -538,6 +558,8 @@ struct SkiptiApp: App {
         // install (incident §5.10).
         if verificationArg { return }
         if retry { guard vaultAttempts.begin() else { return } }
+        gateRun &+= 1
+        let run = gateRun
         DispatchQueue.global(qos: .userInitiated).async {
             let dir = FileManager.default
                 .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -545,7 +567,48 @@ struct SkiptiApp: App {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             // D-162: never in a backup (SPEC §3.7).
             VaultBackup.exclude(dir)
-            let store = LedgerStore(path: dir.appendingPathComponent("ledger-vault.db").path)
+            let path = dir.appendingPathComponent("ledger-vault.db").path
+            // D-269 (decisions 384, 394, 395): the lock decides BEFORE anything opens (and so creates) the vault: from
+            // the vault file and the bound key. An uninstall keeps Keychain items, so with no vault file a bound item
+            // is a leftover protecting nothing; a bound key whose every copy went with the passcode gets the recovery
+            // screen with its cause, never a lock that cannot open.
+            let vaultExists = FileManager.default.fileExists(atPath: path)
+            let keys = KeychainLockKeys.app()
+            if !vaultExists { keys.forgetLeftovers() }
+            let keyBound = VaultKeys.bound(path)
+            let keyLost = vaultExists && keys.lost()
+            Task { @MainActor in
+                guard run == gateRun else { return }
+                if keyLost {
+                    if retry { vaultAttempts.end() }
+                    vaultError = AppLockCopy.keyGone
+                    vaultNote = retry ? .retryFailed : nil
+                    return
+                }
+                // A retry after this process already unlocked keeps it open; anything else decides now.
+                if !(lock.launchDecided && !lock.locked && vaultExists) {
+                    lock.launch(keyBound: keyBound, vaultExists: vaultExists)
+                }
+                var reading = retry
+                if lock.locked {
+                    // The lock screen takes over (the curtain needs no vault error); the open waits for the unlock.
+                    vaultError = nil
+                    vaultNote = nil
+                    if retry { vaultAttempts.end() }
+                    reading = false
+                    await lock.whenOpen()
+                    guard run == gateRun else { return }
+                }
+                openVault(path: path, retry: reading)
+            }
+        }
+    }
+
+    /// D-269: the launch's one read of the vault, once the lock is open (or was never closed). Before D-269 this was
+    /// `loadGate`'s own body.
+    private func openVault(path: String, retry: Bool) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let store = LedgerStore(path: path)
             // D-127: this `try?` used to swallow EVERY failure into
             // `false`, which is how a vault that cannot be opened became
             // "onboarding not done yet": the kit screen forever, and a
@@ -556,6 +619,8 @@ struct SkiptiApp: App {
             // opened SKIPTI before" (it used to mean "the kit is
             // confirmed"; every earlier install that set it did both).
             let launch = VaultRecovery.launch(store)
+            // D-269 (decisions 386, 394): every launch's open rewrites the launch flags' mirrors from the vault.
+            if case .opened = launch { LaunchMirror.seed(path: path) { try store.kvGet(key: $0) } }
             // D-235 (C2, decision 107): the account this vault belongs to, read once the vault opened.
             // D-235 round 4 (shells review M4): read so a vault error is an error, never "no owner" (which signed the
             // real owner out); on an error the check is skipped and the session kept (the cloud gate fails closed).
@@ -579,14 +644,12 @@ struct SkiptiApp: App {
             Task { @MainActor in
                 if retry { vaultAttempts.end() }
                 switch launch {
-                case .opened(let launchedBefore):
+                case .opened:
                     // A9: a retry that opens it is a normal launch.
                     vaultError = nil
                     vaultNote = nil
-                    // D-163: locked BEFORE the ledger first renders, so it
-                    // never flashes. A first launch has nothing to lock
-                    // yet, and meeting a lock prompt first is no welcome.
-                    if launchedBefore { lock.launch() }
+                    // D-163: locked BEFORE the ledger first renders, so it never flashes. D-269: the lock decided in
+                    // `loadGate` before the vault opened (a first launch has nothing to lock yet).
                     // D-235 round 5 (decision 116): Firebase starts only when this install has an account (the vault
                     // holds its owner). The gate signs out a session the vault does not own before anything syncs
                     // (decision 107), then the cloud work this launch's first activation could not start begins.

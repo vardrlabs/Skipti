@@ -3,8 +3,8 @@ import Foundation
 /// D-269 (decision 385): the launch flags the launch reads from the vault BEFORE the lock decides (`loadGate` in
 /// SkiptiApp.swift: whether this phone launched before, whether the vault has an account owner, the signed-in mark,
 /// whether the welcome is pending, whether a push token delete is still owed), mirrored as booleans outside the vault,
-/// so a key-bound lock can decide without opening it (Tasks 2 and 3 switch the launch to the mirror; today the launch
-/// still reads the vault).
+/// so a key-bound lock can decide without opening it (D-269 Task 3: the lock decides before the vault opens; `seed`
+/// rewrites them from each launch's open).
 ///
 /// The vault stays the truth: the mirror is written only after a vault write of one of these keys succeeded
 /// (`LedgerStore.kvSet` / `setKvFlag`, the only writers of these keys), and forgotten when the vault is erased
@@ -72,6 +72,19 @@ final class LaunchMirror: @unchecked Sendable {
     static func follow(path: String, key: String, value: Data) {
         guard let flag = LaunchFlag.of(vaultKey: key), let mirror = mirror(for: path) else { return }
         mirror.set(flag, flag.mirrored(value))
+    }
+
+    /// D-269 Task 3 (decisions 386, 394): the vault opened at a launch, so every flag's mirror is rewritten from it: an
+    /// install from before the mirrors gets them at its first launch after the update, and a mirror a crash left one
+    /// write behind is repaired. A vault value that is absent removes the mirror; a read that fails leaves that flag's
+    /// mirror as it was. Android's twin is `LaunchMirror.seed`.
+    static func seed(path: String, read: (String) throws -> Data?) {
+        guard let mirror = mirror(for: path) else { return }
+        for flag in LaunchFlag.allCases {
+            let value: Data?
+            do { value = try read(flag.vaultKey) } catch { continue }
+            mirror.set(flag, value.flatMap { flag.mirrored($0) })
+        }
     }
 
     /// The vault at `path` was erased: every flag of it is forgotten (absent, as on a new install).

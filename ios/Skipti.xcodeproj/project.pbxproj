@@ -52,6 +52,7 @@
 		A10150 /* People.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10162 /* People.swift */; };
 		A10301 /* VaultKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10301 /* VaultKeys.swift */; };
 		A10302 /* LaunchMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10302 /* LaunchMirror.swift */; };
+		A10304 /* KeyLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10304 /* KeyLock.swift */; };
 		A10269 /* AddFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10269 /* AddFlow.swift */; };
 		A10267 /* GroupOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10267 /* GroupOrder.swift */; };
 		A10265 /* Approval.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10265 /* Approval.swift */; };
@@ -138,6 +139,7 @@
 		A10124 /* AppLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10139 /* AppLock.swift */; };
 		A10125 /* AppLockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10140 /* AppLockTests.swift */; };
 		A10303 /* KeyLockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10303 /* KeyLockTests.swift */; };
+		A10305 /* KeyBoundLockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10305 /* KeyBoundLockTests.swift */; };
 		A10126 /* CurrencyChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10141 /* CurrencyChoice.swift */; };
 		A10127 /* CurrencyChoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10142 /* CurrencyChoiceTests.swift */; };
 		A10128 /* ImportFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10143 /* ImportFlow.swift */; };
@@ -216,6 +218,7 @@
 		B10162 /* People.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = People.swift; sourceTree = "<group>"; };
 		B10301 /* VaultKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultKeys.swift; sourceTree = "<group>"; };
 		B10302 /* LaunchMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchMirror.swift; sourceTree = "<group>"; };
+		B10304 /* KeyLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyLock.swift; sourceTree = "<group>"; };
 		B10269 /* AddFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddFlow.swift; sourceTree = "<group>"; };
 		B10267 /* GroupOrder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupOrder.swift; sourceTree = "<group>"; };
 		B10265 /* Approval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Approval.swift; sourceTree = "<group>"; };
@@ -289,6 +292,7 @@
 		B10139 /* AppLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLock.swift; sourceTree = "<group>"; };
 		B10140 /* AppLockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockTests.swift; sourceTree = "<group>"; };
 		B10303 /* KeyLockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyLockTests.swift; sourceTree = "<group>"; };
+		B10305 /* KeyBoundLockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyBoundLockTests.swift; sourceTree = "<group>"; };
 		B10141 /* CurrencyChoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrencyChoice.swift; sourceTree = "<group>"; };
 		B10142 /* CurrencyChoiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrencyChoiceTests.swift; sourceTree = "<group>"; };
 		B10143 /* ImportFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportFlow.swift; sourceTree = "<group>"; };
@@ -389,6 +393,7 @@
 				B10162 /* People.swift */,
 				B10301 /* VaultKeys.swift */,
 				B10302 /* LaunchMirror.swift */,
+				B10304 /* KeyLock.swift */,
 				B10269 /* AddFlow.swift */,
 				B10267 /* GroupOrder.swift */,
 				B10265 /* Approval.swift */,
@@ -457,6 +462,7 @@
 				B10133 /* GroupRecordsTests.swift */,
 				B10140 /* AppLockTests.swift */,
 				B10303 /* KeyLockTests.swift */,
+				B10305 /* KeyBoundLockTests.swift */,
 				B10142 /* CurrencyChoiceTests.swift */,
 				B10144 /* ImportFlowTests.swift */,
 				B10146 /* AccountOwnerTests.swift */,
@@ -687,6 +693,7 @@
 				A10150 /* People.swift in Sources */,
 				A10301 /* VaultKeys.swift in Sources */,
 				A10302 /* LaunchMirror.swift in Sources */,
+				A10304 /* KeyLock.swift in Sources */,
 				A10269 /* AddFlow.swift in Sources */,
 				A10267 /* GroupOrder.swift in Sources */,
 				A10265 /* Approval.swift in Sources */,
@@ -753,6 +760,7 @@
 				A10118 /* GroupRecordsTests.swift in Sources */,
 				A10125 /* AppLockTests.swift in Sources */,
 				A10303 /* KeyLockTests.swift in Sources */,
+				A10305 /* KeyBoundLockTests.swift in Sources */,
 				A10127 /* CurrencyChoiceTests.swift in Sources */,
 				A10129 /* ImportFlowTests.swift in Sources */,
 				A10131 /* AccountOwnerTests.swift in Sources */,

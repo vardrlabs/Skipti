@@ -198,6 +198,18 @@ object AppLockCopy {
     const val NOT_TURNED_ON = "App lock was not turned on."
     const val NOT_TURNED_OFF = "App lock was not turned off."
 
+    // D-269 Task 3 (decision 395): turning the lock on says what it can cost, in one plain sentence, and names the ways
+    // to keep a copy; the recovery screen names the cause when the key went with the screen lock. The twins of iOS's
+    // AppLockCopy (screen lock here, passcode there). Not drawn yet: the turn-on question and the recovery screen's
+    // cause are wired on Android in D-269's fix wave.
+    const val CONFIRM_ON_TITLE = "Turn on app lock?"
+    const val CONFIRM_ON_BODY =
+        "If this phone's screen lock is ever removed, SKIPTI's ledger can no longer be opened on this phone, so keep a copy with an export or with sync."
+    const val CONFIRM_ON = "Turn on"
+    const val KEEP_OFF = "Keep it off"
+    const val KEY_GONE =
+        "This phone's screen lock was removed while SKIPTI was locked or closed, so the key that opens this ledger is gone. An export or a synced copy still has it."
+
     fun promptTitle(purpose: Purpose): String = when (purpose) {
         Purpose.UNLOCK -> PROMPT_UNLOCK
         Purpose.TURN_ON -> PROMPT_ON

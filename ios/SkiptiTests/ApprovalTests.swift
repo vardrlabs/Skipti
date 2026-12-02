@@ -1048,7 +1048,9 @@ final class ApprovalTests: XCTestCase {
         let push = try appSource("Push.swift")
         let present = try slice(push, from: "        _ center: UNUserNotificationCenter, willPresent notification: UNNotification", to: "\n    }\n")
         inOrder(present, ["if PushRoute.isApproved(notification.request.content.userInfo) {",
-                          "await MainActor.run { Approval.shared.approvedPushArrived() }",
+                          // D-269 (decision 385), amended on purpose: not read while the vault key waits for the person.
+                          "LockedPaths.approvedPush(waits: VaultKeys.needsUser(path: AppearanceDefault.defaultVaultPath())) {",
+                          "Approval.shared.approvedPushArrived()",
                           "return [.banner, .list, .sound]"])
     }
 
@@ -1119,8 +1121,10 @@ final class ApprovalTests: XCTestCase {
         for never in ["saveToken", "device(", "updateData", "requestAuthorization", "running = true"] {
             XCTAssertFalse(waiting.contains(never), "the waiting never \(never)")
         }
-        let received = try slice(push, from: "    nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {", to: "\n    }\n")
-        let branch = try slice(received, from: "if !self.running, self.waiting {", to: "\n            }\n")
+        // D-269 (decision 385), amended on purpose: FCM's callback hands the token to `tokenArrived` (now, or at the
+        // unlock from the pending slot); the waiting branch lives there, unchanged.
+        let received = try slice(push, from: "    func tokenArrived(_ fcmToken: String?) {", to: "\n    }\n")
+        let branch = try slice(received, from: "if !self.running, self.waiting {", to: "\n        }\n")
         inOrder(branch, ["self.waitingToken = fcmToken", "Push.tokenWhileWaiting(fcmToken)", "return"])
         XCTAssertFalse(branch.contains("saveToken"), "never saved while waiting")
         inOrder(received, ["if !self.running, self.waiting {", "guard self.running else { return }", "self.saveToken()"])
