@@ -2365,6 +2365,16 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   closes (iOS's order); a bound record whose key is gone or invalidated, with the plain copy still readable, deletes the
   leftover and rebinds (iOS's A1 on both); 395's question and the cause screen drawn on Android, and the recovery
   screen's "try again first" replaced when this is the cause, on both. Status: in D-269's fix wave.
+- **399 (D-269, mine; the fix wave's calls, accepted, Fable to rule):** where no vault key is bound but a person must
+  still authenticate (the review's Critical fallback and a ledger with no stored key), Android confirms through a
+  Keystore-enforced one-shot key (`ConfirmKey`: an AES-GCM key under the bound key's authentication rules, the prompt
+  carries its cipher, deleted at once), never a key-less prompt, so CodeQL #16's pattern does not return; iOS uses its one
+  `evaluatePolicy` and invalidates the context. One lockout remains, Android only: if the Keystore can make no
+  authentication-bound key at all while a screen lock is set, the lock stays closed with "Nothing was changed." and tries
+  again at the next tap (realistic causes are transient). No automatic prompt shows while 398's notice is up, so a face
+  or finger cannot bind before the sentence is read. "In front per 344" means the timer firing in a live process plus
+  the return rule, no idle close in front; sign-out does not zero the holder (384 holds it while unlocked). Status: in
+  D-269; Fable reviews ConfirmKey and the remaining lockout before any release.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
