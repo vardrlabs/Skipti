@@ -6,9 +6,7 @@ import XCTest
 /// D-191: the Firebase account. Android's twin is AccountTest.
 final class AccountTests: XCTestCase {
     private func tempStore() -> LedgerStore {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("account-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("account", for: self)
         return LedgerStore(path: dir.appendingPathComponent("vault.db").path)
     }
 
@@ -1256,8 +1254,7 @@ final class D235ShellTests: XCTestCase {
     private let device = String(repeating: "d", count: 32)
 
     private func tempDir(_ name: String) -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("\(name)", for: self)
         return dir
     }
 

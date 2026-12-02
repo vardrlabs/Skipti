@@ -9,9 +9,7 @@ import XCTest
 /// Android's twin, GroupOrderTest.kt.
 final class GroupOrderTests: XCTestCase {
     private func tempStore() throws -> LedgerStore {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("grouporder-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("grouporder", for: self)
         return LedgerStore(path: dir.appendingPathComponent("vault.db").path)
     }
 

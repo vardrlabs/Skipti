@@ -19,9 +19,7 @@ final class ProfileSyncTests: XCTestCase {
     private let jpegHead = "ffd8ffe0"
 
     private func tempStore() -> LedgerStore {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("profilesync-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("profilesync", for: self)
         return LedgerStore(path: dir.appendingPathComponent("vault.db").path)
     }
 

@@ -828,9 +828,7 @@ final class AppearanceTests: XCTestCase {
         let name = "d232-settle-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("d232-settle", for: self)
         let vault = dir.appendingPathComponent("ledger-vault.db").path
 
         // A brand-new install: no vault yet.

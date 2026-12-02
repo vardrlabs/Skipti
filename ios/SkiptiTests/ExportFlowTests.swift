@@ -65,9 +65,7 @@ final class ExportFlowTests: XCTestCase {
     /// The vault→snapshot bridge produces state core accepts and round-
     /// trips: seeded store → snapshot → JSON export → import equals seed.
     func testLedgerStoreSnapshotRoundTripsThroughCore() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("exportflow-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("exportflow", for: self)
         let store = LedgerStore(path: dir.appendingPathComponent("v.db").path)
 
         // D-135: export no longer seeds a group, so the test stores a real one
@@ -111,10 +109,7 @@ final class ExportFlowTests: XCTestCase {
     /// D-135: exporting an empty ledger exports it empty and writes nothing.
     /// Before D-135, `snapshot()` seeded the fixture "Goa Trip" into the vault.
     func testExportingAnEmptyLedgerSeedsNothing() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("export-empty-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("export-empty", for: self)
         let path = dir.appendingPathComponent("v.db").path
         let snapshot = try LedgerStore(path: path).snapshot()
         XCTAssertEqual(snapshot.groups.count, 0)

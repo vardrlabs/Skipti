@@ -9,9 +9,7 @@ final class ProfileTests: XCTestCase {
     private var dir: URL!
 
     override func setUpWithError() throws {
-        dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("profile-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        dir = TestVaults.directory("profile", for: self)
     }
 
     override func tearDownWithError() throws {

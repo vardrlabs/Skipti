@@ -216,9 +216,7 @@ final class YouProgressTests: XCTestCase {
         for vaultRead in ["loadSelf(", "loadAvatar(", "namedGroups("] {
             XCTAssertFalse(read.contains(vaultRead), "\(vaultRead) on the main actor")
         }
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("facts-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("facts", for: self)
         let store = LedgerStore(path: dir.appendingPathComponent("ledger.db").path)
         _ = try store.setYourName("Prithvi")
         XCTAssertEqual(VaultFacts.read(store), VaultFacts(hasName: true, hasPicture: false, hasGroup: false))

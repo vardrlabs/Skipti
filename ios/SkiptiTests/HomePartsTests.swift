@@ -428,9 +428,7 @@ final class HomePartsTests: XCTestCase {
 
     /// The negative behind the guard: a group list that cannot be read makes the shared read throw, never empty.
     func testAnUnreadableVaultIsAnErrorNotAnEmptyFeed() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("home-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("home", for: self)
         let path = dir.appendingPathComponent("ledger.db").path
         let store = LedgerStore(path: path)
         try store.setYourName("Tim")
@@ -493,9 +491,7 @@ final class HomePartsTests: XCTestCase {
     /// Design 4: Home's one read returns each group's settled blocks: a group with an expense has its currency's
     /// block; a group with none has no block, so its card draws no meter.
     func testHomeLoadsEachGroupsProgress() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("home-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("home", for: self)
         let store = LedgerStore(path: dir.appendingPathComponent("ledger.db").path)
         let me = try store.setYourName("Tim")
         let goa = try store.createGroup(name: "Goa", settlementCurrency: "INR", people: ["Asha"])

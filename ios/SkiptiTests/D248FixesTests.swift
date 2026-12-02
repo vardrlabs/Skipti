@@ -17,9 +17,7 @@ final class D248FixesTests: XCTestCase {
     private var savedAppearance: (theme: AppTheme, category: UIContentSizeCategory, step: Int)?
 
     override func setUpWithError() throws {
-        dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("d248-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        dir = TestVaults.directory("d248", for: self)
         let shared = AppearanceState.shared
         savedAppearance = (shared.theme, shared.phoneCategory, shared.textStep)
     }

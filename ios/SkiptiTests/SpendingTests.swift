@@ -7,9 +7,7 @@ import XCTest
 /// twin is SpendingTest.kt.
 final class SpendingTests: XCTestCase {
     private func tempStore() throws -> LedgerStore {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("spending-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("spending", for: self)
         return LedgerStore(path: dir.appendingPathComponent("v.db").path)
     }
 
@@ -318,8 +316,7 @@ final class SpendingTests: XCTestCase {
                        "skipti-just-me-2026-11-01.csv")
         XCTAssertEqual(Exporter.justMeName(instant, format: .csv, timeZone: try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))),
                        "skipti-just-me-2026-10-31.csv")
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("exp-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("exp", for: self)
         try Data("x".utf8).write(to: dir.appendingPathComponent("skipti-just-me-2026-10.csv"))
         try Data("x".utf8).write(to: dir.appendingPathComponent("keep.csv"))
         XCTAssertEqual(try Exporter.removeExports(in: dir), 1)

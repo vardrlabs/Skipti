@@ -16,9 +16,7 @@ final class ProjectionBytesTests: XCTestCase {
     private let group = String(repeating: "0", count: 31) + "9"
 
     override func setUpWithError() throws {
-        dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("projection-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        dir = TestVaults.directory("projection", for: self)
     }
 
     override func tearDownWithError() throws {

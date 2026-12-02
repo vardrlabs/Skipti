@@ -123,6 +123,7 @@
 		A10217 /* HomePartsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10217 /* HomePartsTests.swift */; };
 		A10219 /* DoneMomentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10219 /* DoneMomentsTests.swift */; };
 		A10206 /* ThemeMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10206 /* ThemeMotionTests.swift */; };
+		A10990 /* TestVaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10990 /* TestVaults.swift */; };
 		A10215 /* SettledTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10215 /* SettledTests.swift */; };
 		A10214 /* YouProgressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10214 /* YouProgressTests.swift */; };
 		A10248 /* SettleUpTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10248 /* SettleUpTests.swift */; };
@@ -280,6 +281,7 @@
 		B10217 /* HomePartsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePartsTests.swift; sourceTree = "<group>"; };
 		B10219 /* DoneMomentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoneMomentsTests.swift; sourceTree = "<group>"; };
 		B10206 /* ThemeMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeMotionTests.swift; sourceTree = "<group>"; };
+		B10990 /* TestVaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestVaults.swift; sourceTree = "<group>"; };
 		B10215 /* SettledTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettledTests.swift; sourceTree = "<group>"; };
 		B10214 /* YouProgressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouProgressTests.swift; sourceTree = "<group>"; };
 		B10248 /* SettleUpTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettleUpTests.swift; sourceTree = "<group>"; };
@@ -457,6 +459,7 @@
 				B10217 /* HomePartsTests.swift */,
 				B10219 /* DoneMomentsTests.swift */,
 				B10206 /* ThemeMotionTests.swift */,
+				B10990 /* TestVaults.swift */,
 				B10215 /* SettledTests.swift */,
 				B10214 /* YouProgressTests.swift */,
 				B10248 /* SettleUpTests.swift */,
@@ -759,6 +762,7 @@
 				A10217 /* HomePartsTests.swift in Sources */,
 				A10219 /* DoneMomentsTests.swift in Sources */,
 				A10206 /* ThemeMotionTests.swift in Sources */,
+				A10990 /* TestVaults.swift in Sources */,
 				A10215 /* SettledTests.swift in Sources */,
 				A10214 /* YouProgressTests.swift in Sources */,
 				A10248 /* SettleUpTests.swift in Sources */,

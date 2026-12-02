@@ -9,10 +9,7 @@ import XCTest
 /// persisted bytes back.
 final class VaultGateTests: XCTestCase {
     func testConcurrentFreshOpensAllSucceed() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vaultgate-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("vaultgate", for: self)
         let path = dir.appendingPathComponent("gate-vault.db").path
 
         let group = DispatchGroup()
@@ -61,10 +58,7 @@ private final class ErrorBox: @unchecked Sendable {
 /// backup, and the app's own vault location is excluded once it is used.
 extension VaultGateTests {
     func testTheVaultFolderIsNeverBackedUp() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("backup-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("backup", for: self)
         XCTAssertFalse(VaultBackup.isExcluded(dir), "a new folder is backed up by default")
         VaultBackup.exclude(dir)
         XCTAssertTrue(VaultBackup.isExcluded(dir))

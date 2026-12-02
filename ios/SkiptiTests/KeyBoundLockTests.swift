@@ -50,9 +50,7 @@ final class KeyBoundLockTests: XCTestCase {
     }
 
     private func tempPath() -> String {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("keybound-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("keybound", for: self)
         dirs.append(dir)
         return dir.appendingPathComponent("ledger-vault.db").path
     }
