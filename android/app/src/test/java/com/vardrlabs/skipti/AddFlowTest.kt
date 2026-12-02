@@ -449,8 +449,9 @@ class AddFlowTest {
             // Page 2's two buttons, 1 : 1.25 with 10 between, padded 12 a side: the label (Vardr Labs' upper case and
             // tracking) and each fixed second line with "You" paying, every kind.
             val bar = phone - 40 - AddFlowLook.BAR_GAP
-            val splitRoom = bar * AddFlowLook.SPLIT_WEIGHT / (AddFlowLook.SPLIT_WEIGHT + AddFlowLook.ADD_WEIGHT) - 24 - slack
-            val addRoom = bar * AddFlowLook.ADD_WEIGHT / (AddFlowLook.SPLIT_WEIGHT + AddFlowLook.ADD_WEIGHT) - 24 - slack
+            val pad = 2.0 * SubPadding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr).value
+            val splitRoom = bar * AddFlowLook.SPLIT_WEIGHT / (AddFlowLook.SPLIT_WEIGHT + AddFlowLook.ADD_WEIGHT) - pad - slack
+            val addRoom = bar * AddFlowLook.ADD_WEIGHT / (AddFlowLook.SPLIT_WEIGHT + AddFlowLook.ADD_WEIGHT) - pad - slack
             val upper = ButtonLook.of(theme) == ButtonLook.OUTLINED
             fun labelWidth(text: String) =
                 if (upper) width(ButtonLook.label(text, theme), label, 600, 17f, tracking = 0.08) else width(text, label, 600, 17f)

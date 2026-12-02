@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -1596,19 +1597,26 @@ private fun AmountCard(
 /** D-267: a section's label row: its name, and an optional link at the end (All categories, Change). */
 @Composable
 private fun SectionHead(title: String, dark: Boolean, aside: String? = null, link: String? = null, onLink: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, style = Type.name(dark, AddFlowLook.SECTION_SIZE.toInt()), modifier = Modifier.semantics { heading() })
-        Spacer(Modifier.weight(1f))
-        if (aside != null) Text(aside, style = Type.body(dark).copy(fontSize = AddFlowLook.HELP_SIZE.sp, color = Tok.textDim(dark)), maxLines = 1)
-        if (link != null && onLink != null) {
-            Text(
-                link,
-                style = Type.body(dark).copy(fontSize = TypeScale.detail.sp, color = Tok.groundAccent(dark)),
-                modifier = Modifier
-                    .clickable(role = Role.Button, onClick = onLink)
-                    .heightIn(min = BarDecisions.TOUCH_TARGET.dp)
-                    .wrapContentHeight(Alignment.CenterVertically),
+        // The rest of the row, its words at the right end; an aside wraps (never under the title) at the largest sizes.
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            if (aside != null) Text(
+                aside,
+                style = Type.body(dark).copy(fontSize = AddFlowLook.HELP_SIZE.sp, color = Tok.textDim(dark), textAlign = TextAlign.End),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
+            if (link != null && onLink != null) {
+                Text(
+                    link,
+                    style = Type.body(dark).copy(fontSize = TypeScale.detail.sp, color = Tok.groundAccent(dark)),
+                    modifier = Modifier
+                        .clickable(role = Role.Button, onClick = onLink)
+                        .heightIn(min = BarDecisions.TOUCH_TARGET.dp)
+                        .wrapContentHeight(Alignment.CenterVertically),
+                )
+            }
         }
     }
 }
@@ -1698,7 +1706,7 @@ private fun CategoryTile(name: String, chosen: Boolean, why: Boolean, dark: Bool
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (why) Text(AddFlowCopy.FROM_YOUR_NOTE, style = Type.body(dark).copy(fontSize = AddFlowLook.WHY_SIZE.sp, color = Tok.accent(dark)), maxLines = 1)
+        if (why) Text(AddFlowCopy.FROM_YOUR_NOTE, style = Type.body(dark).copy(fontSize = AddFlowLook.WHY_SIZE.sp, color = Tok.accent(dark), textAlign = TextAlign.Center), maxLines = 2)
     }
 }
 
@@ -1737,6 +1745,12 @@ private fun Segments(options: List<String>, chosen: Int, dark: Boolean, onPick: 
                             color = if (i == chosen) Tok.text(dark) else Tok.textDim(dark),
                         ),
                         maxLines = 1,
+                        // The largest text sizes shrink a word to its segment rather than cut it (SpendingSwitch's rule).
+                        autoSize = TextAutoSize.StepBased(
+                            minFontSize = (AddFlowLook.SEGMENT_SIZE * AddFlowLook.SEGMENT_MIN_SCALE).sp,
+                            maxFontSize = AddFlowLook.SEGMENT_SIZE.sp,
+                            stepSize = 0.2.sp,
+                        ),
                     )
                 }
             }

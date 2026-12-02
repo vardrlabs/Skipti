@@ -149,6 +149,8 @@ object AddFlowLook {
     const val SUB_SIZE = 12f
     const val SECTION_SIZE = TypeScale.prose
     const val SEGMENT_SIZE = TypeScale.segment
+    /** At the largest text sizes a segment's word shrinks to fit, down to this share of its size (never cut). */
+    const val SEGMENT_MIN_SCALE = 0.6f
     const val RESULT_SIZE = TypeScale.prose
     /** The finish: "Added" at the app's other done screens' 28 (signed in, erased), its line at 17, the note line at 14. */
     const val FINISH_TITLE = TypeScale.lockTitle
