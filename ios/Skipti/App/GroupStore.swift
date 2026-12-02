@@ -54,7 +54,7 @@ extension LedgerStore {
     /// empty list: D-127's lesson that `try?` on the vault turns "cannot
     /// read" into "nothing there".
     func loadGroups() throws -> [GroupDTO] {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         guard let data = try vault.kvGet(key: Self.groupsKey) else { return [] }
         do {
@@ -65,7 +65,7 @@ extension LedgerStore {
     }
 
     func loadSelf() throws -> SelfDTO? {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         guard let data = try vault.kvGet(key: Self.selfKey) else { return nil }
         do {
@@ -76,7 +76,7 @@ extension LedgerStore {
     }
 
     func selectedGroupID() throws -> String? {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         return try vault.kvGet(key: Self.selectedGroupKey).flatMap { String(data: $0, encoding: .utf8) }
     }
@@ -258,7 +258,7 @@ extension LedgerStore {
     /// D-187: every group's picture, by group id; none for a group showing
     /// its initial.
     func groupPictures() throws -> [String: PictureDTO] {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         guard let data = try vault.kvGet(key: Self.picturesKey) else { return [:] }
         return (try? JSONDecoder().decode([String: PictureDTO].self, from: data)) ?? [:]
@@ -289,7 +289,7 @@ extension LedgerStore {
     }
 
     func selectGroup(id: String) throws {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         try vault.kvSet(key: Self.selectedGroupKey, value: Data(id.utf8))
     }
@@ -397,7 +397,7 @@ extension LedgerStore {
     }
 
     private func write<T: Encodable>(_ value: T, key: String) throws {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         // D-151: the kv ledger's one byte form (sorted keys).
         try vault.kvSet(key: key, value: try LedgerStore.kvEncoder().encode(value))

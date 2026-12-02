@@ -979,7 +979,8 @@ final class DoneMomentsTests: XCTestCase {
         for needle in [
             "GreedyText(VaultRecoveryCopy.title, font: TypeRole.displayUIFont(TypeScale.lockTitle, category: category, theme: theme), alignment: .leading)",
             "GreedyText(reason, font: paragraph, alignment: .leading)",
-            "GreedyText(VaultRecoveryCopy.explain, font: paragraph, alignment: .leading)",
+            // D-269 fix wave (I4): the paragraph is chosen by the reason (the key-gone cause has its own).
+            "GreedyText(VaultRecoveryCopy.explainText(for: reason), font: paragraph, alignment: .leading)",
             "GreedyText(VaultRecoveryCopy.eraseWarning, font: paragraph, alignment: .leading)",
             "GreedyText(note.text, font: paragraph, alignment: .leading)",
             "let paragraph = TypeRole.bodyUIFont(category: category, theme: theme)",

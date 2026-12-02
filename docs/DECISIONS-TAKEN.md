@@ -2341,6 +2341,44 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   review; Android's launch decides from the bound record and the vault file's presence (394's mirror cannot change that
   answer); a bound key always locks whatever the setting says; time spent in the unlock prompt is not time away; no
   in-front idle lock. StrongBox is unproven (emulators have none): a real-device run is owed. Status: in D-269.
+- **397 (D-269, mine, PROVISIONAL: yours on return; the iOS implementer's first concern):** 395's sentence appeared only
+  when someone turned the lock on from Off, but the lock is ON by default (two minutes), so every new install and every
+  existing install with the lock on would bind the key without ever reading what a removed passcode costs. Chosen for
+  now: the key is bound only after the person has seen that sentence once: a one-time notice at the first unlock after
+  this update (or the first lock on a new install) says it in plain words with export and sync named, and binds on its
+  one button; until then the key stays as today and the lock is today's gate. Why: no default should put a person's
+  only copy of their ledger at a risk they were never told about (guarantee 4's spirit and "never auto-delete user
+  data"). Risk if wrong: a person who never answers the notice keeps today's weaker lock. Overturn: bind on update
+  silently (338 as first written), or make the key-bound lock opt-in only. Status: in D-269's fix wave.
+- **398 (D-269, mine, PROVISIONAL with 397: yours on return; the lock's twin review):** 397 is built as a notice ON
+  the lock screen, not after a key-less unlock: until the person has answered it once, the lock screen shows 395's
+  sentence (in plain words, export and sync named) and its unlock button reads as binding the ledger to this phone's
+  screen lock; that one authentication both opens and binds (the flag "notice answered" lives outside the vault, counts
+  only with its vault file present, and is written only after the bound key reads back); the person can turn the lock
+  off afterwards in Settings (one authentication). Why: a key-less gate prompt is exactly CodeQL #16's finding, so the
+  review's other shape (gate first, notice after) would reopen it; this shape keeps one prompt, keeps #16 closed, and
+  nobody is bound without reading what it costs first. Risk if wrong: a person who does not want the binding must bind
+  once, then turn the lock off. Overturn: the gate-then-notice shape, accepting #16 for the interim. Recorded with it,
+  the review's triage for the fix wave: a bind that fails to store falls back to today's storage and opens (never a
+  lockout while the plain key reads: the review's Critical); a lock-off read that throws is "key unreadable", never "no
+  key", and never opens without an authentication; Android's background timer runs the screen-lock rescue before it
+  closes (iOS's order); a bound record whose key is gone or invalidated, with the plain copy still readable, deletes the
+  leftover and rebinds (iOS's A1 on both); 395's question and the cause screen drawn on Android, and the recovery
+  screen's "try again first" replaced when this is the cause, on both. Status: in D-269's fix wave.
+- **399 (D-269, mine; the fix wave's calls, accepted, Fable to rule):** where no vault key is bound but a person must
+  still authenticate (the review's Critical fallback and a ledger with no stored key), Android confirms through a
+  Keystore-enforced one-shot key (`ConfirmKey`: an AES-GCM key under the bound key's authentication rules, the prompt
+  carries its cipher, deleted at once), never a key-less prompt, so CodeQL #16's pattern does not return; iOS uses its one
+  `evaluatePolicy` and invalidates the context. One lockout remains, Android only: if the Keystore can make no
+  authentication-bound key at all while a screen lock is set, the lock stays closed with "Nothing was changed." and tries
+  again at the next tap (realistic causes are transient). No automatic prompt shows while 398's notice is up, so a face
+  or finger cannot bind before the sentence is read. "In front per 344" means the timer firing in a live process plus
+  the return rule, no idle close in front; sign-out does not zero the holder (384 holds it while unlocked). Status: in
+  D-269; Fable reviews ConfirmKey and the remaining lockout before any release.
+- **400 (D-269, mine; the lock review's M8):** the launch-flag mirrors stay (decisions 385 and 394) although the review
+  asked whether the bound record and the vault file's presence make them redundant on Android: iOS's launch still reads
+  them before the lock decides, the twins keep one shape, and 394's rules make a wrong mirror fail closed. Overturn: drop
+  them on both phones once each launch decides from the bound record and the file alone. Status: in D-269.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of

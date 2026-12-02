@@ -802,8 +802,10 @@ class LedgerStore(
         vault.kvGet(key)
     }
 
-    fun rawKvSet(key: String, bytes: ByteArray) = withVault { vault ->
-        vault.kvSet(key, bytes)
+    fun rawKvSet(key: String, bytes: ByteArray) {
+        withVault { vault -> vault.kvSet(key, bytes) }
+        // D-269 (decision 385): a launch flag's mirror follows the vault, only once the write succeeded.
+        LaunchMirror.follow(path, key, bytes)
     }
 
     /** Every record in the vault, in the record path's own HLC order. */

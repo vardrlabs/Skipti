@@ -153,24 +153,29 @@ final class AppLockTests: XCTestCase {
     func testTheAppLockPageConfirmsOff() throws {
         let lock = try s2Source("AppLock.swift")
         let page = try s2Slice(lock, from: "struct AppLockPage: View {", to: "\n}\n")
+        // D-269 Task 3 (decisions 386, 395), amended on purpose: Off from the alert and a timeout from Off now go through
+        // the key steps (`AppLock.turnOff` / `turnOn`, each one authentication), and a timeout from Off asks first; the
+        // page stays while it is asked and shows a step that did not finish in its caption.
         for needle in [
             "@AppStorage(LockTimeout.storageKey) private var stored = LockTimeout.standard.rawValue", "ChoicePage(",
             "title: AppLockCopy.section,",
             "options: available ? LockTimeout.allCases.map { ChoiceOption(value: $0, label: $0.label) } : [],",
-            "caption: available ? (chosen == .off ? AppLockCopy.offDetail : AppLockCopy.on) : AppLockCopy.unavailable,",
-            "stays: { $0 == .off },",
+            "? (pageFailure ?? (chosen == .off ? AppLockCopy.offDetail : AppLockCopy.on)) : AppLockCopy.unavailable,",
+            "stays: { $0 == .off || chosen == .off },",
             "switch AppLockPick.of(choice, chosen: chosen) {",
-            "case .write: stored = choice.rawValue", "case .ask: confirmingOff = true", "case .close: dismiss()",
+            "case .write: AppLock.shared.set(choice)", "case .ask: confirmingOff = true", "case .askOn: askingOn = choice",
+            "case .close: dismiss()",
             ".alert(AppLockCopy.confirmTitle, isPresented: $confirmingOff) {",
-            "Button(AppLockCopy.confirmOff, role: .destructive) { stored = LockTimeout.off.rawValue; dismiss() }",
+            "Button(AppLockCopy.confirmOff, role: .destructive) {", "let outcome = await AppLock.shared.turnOff()",
+            "if outcome == .opened { dismiss() }",
             "Button(AppLockCopy.keepOn, role: .cancel) {}", "Text(verbatim: AppLockCopy.confirmBody)",
             ".hapticWarning(when: confirmingOff)",
         ] {
             XCTAssertTrue(page.contains(needle), "AppLockPage: \(needle)")
         }
-        // Off is written in one place only: the alert's destructive button.
-        XCTAssertEqual(s2Count(page, "LockTimeout.off.rawValue"), 1, "Off is written only once confirmed")
-        XCTAssertEqual(s2Count(page, "stored = "), 3, "the declaration, a timeout at once, Off from the alert")
+        // Off is written in one place only: the key step behind the alert's destructive button.
+        XCTAssertEqual(s2Count(page, "LockTimeout.off.rawValue"), 0, "the page never writes Off itself")
+        XCTAssertEqual(s2Count(page, "stored = "), 1, "the declaration only: the key steps store the setting")
         for banned in ["Picker(", ".pickerStyle(", "FilterChip"] {
             XCTAssertFalse(page.contains(banned), "AppLockPage: \(banned)")
         }
@@ -178,7 +183,8 @@ final class AppLockTests: XCTestCase {
         XCTAssertEqual(AppLockPick.of(.off, chosen: .off), .close)
         for timeout in LockTimeout.allCases where timeout != .off {
             XCTAssertEqual(AppLockPick.of(.off, chosen: timeout), .ask, timeout.rawValue)
-            XCTAssertEqual(AppLockPick.of(timeout, chosen: .off), .write, timeout.rawValue)
+            // D-269 Task 3 (decision 395), amended on purpose: a timeout from Off asks first, then binds the key.
+            XCTAssertEqual(AppLockPick.of(timeout, chosen: .off), .askOn, timeout.rawValue)
             XCTAssertEqual(AppLockPick.of(timeout, chosen: timeout), .write, timeout.rawValue)
         }
         XCTAssertEqual(AppLockCopy.section, "App lock")

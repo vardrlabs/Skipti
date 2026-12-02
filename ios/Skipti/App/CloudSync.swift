@@ -1399,7 +1399,7 @@ enum CloudRecords {
     /// The records not in the vault yet, written in one vault session.
     static func apply(_ records: [RecordWire], store: LedgerStore) throws -> [RecordWire] {
         guard !records.isEmpty else { return [] }
-        let vault = try VaultGate.open(path: store.path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: store.path)
         defer { try? vault.closeVault() }
         var known = Set(try vault.allRecords().map(LedgerStore.Sync.recordIdentity))
         var fresh: [RecordWire] = []

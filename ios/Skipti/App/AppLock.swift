@@ -12,6 +12,9 @@ import SwiftUI
 ///
 /// No passcode on the phone means no lock is possible; Settings says so,
 /// and nothing pretends otherwise.
+///
+/// D-269 Task 3 (decisions 384 to 386, 394, 395): the lock is KEY-BOUND: the one authentication releases the vault key
+/// itself from the Keychain (KeyLock.swift), and closing the lock zeroes it. Android's twin is AppLock.kt.
 
 /// How long SKIPTI may sit in the background before it locks.
 enum LockTimeout: String, CaseIterable, Identifiable {
@@ -62,6 +65,34 @@ enum AppLockRules {
         let away = now.timeIntervalSince(since)
         return away < 0 || away >= limit
     }
+
+    /// D-269 (decisions 384, 385, 394): whether a launch locks, decided BEFORE the vault opens (it may need the key). A
+    /// key stored bound needs the person whatever the setting or the phone says (fail closed: without them the vault
+    /// cannot open). Otherwise the lock must be on and possible, and the ledger launched before (`launchedBefore`).
+    static func lockedAtLaunch(timeout: LockTimeout, available: Bool, keyBound: Bool, vaultExists: Bool) -> Bool {
+        keyBound || (lockedAtLaunch(timeout: timeout, available: available) && launchedBefore(vaultExists: vaultExists))
+    }
+
+    /// Decision 394: the launched-before mirror counts only when its vault file exists (iOS backs up UserDefaults but
+    /// not the vault, so a restore can bring the mirror back alone), and with the vault there a missing or stale mirror
+    /// (an install from before the mirrors, a crash between the vault write and the mirror write) reads as launched
+    /// before, never as a first launch with no lock. So the mirror can only confirm what the vault file already says,
+    /// and the decision is the vault file's presence, read before anything creates the file. Android's twin is the same.
+    static func launchedBefore(vaultExists: Bool) -> Bool { vaultExists }
+
+    /// D-269 (decision 384): after SKIPTI left the front, how long until the lock closes in the background and the held
+    /// key is zeroed (the return then finds it locked), or nil when this lock never closes. Immediately is now.
+    static func closesAfter(timeout: LockTimeout, canLock: Bool) -> TimeInterval? {
+        guard canLock, let seconds = timeout.seconds else { return nil }
+        return seconds
+    }
+
+    /// D-269 fix wave (decisions 397, 398, 394's rule): "the notice was answered" counts only with its vault file.
+    static func answered(flag: Bool, vaultExists: Bool) -> Bool { flag && vaultExists }
+
+    /// Decision 398: the lock screen shows the notice, and its Unlock binds, while the next unlock would bind the key (the
+    /// lock on, the key not bound) and the notice is not answered. A key already bound shows the ordinary lock.
+    static func noticeShows(answered: Bool, keyBound: Bool, lockOn: Bool) -> Bool { lockOn && !keyBound && !answered }
 }
 
 enum AppLockCopy {
@@ -79,6 +110,58 @@ enum AppLockCopy {
     static let confirmBody = "Anyone who picks up your unlocked phone could open SKIPTI and see your ledger."
     static let confirmOff = "Turn off"
     static let keepOn = "Keep it on"
+
+    // D-269 Task 3 (decisions 384 to 386): the system prompt's reasons, and what a key step that did not finish says,
+    // the twins of Android's AppLockCopy (platform words where the phones differ: passcode here, screen lock there).
+    // Task 4 reviews the lock's words on both phones.
+    static let promptOn = "Turn on app lock"
+    static let promptOff = "Turn off app lock"
+    static let keyInvalidated = "This phone's passcode was removed, so it can no longer release SKIPTI's key."
+    static let keyUnreadable = "SKIPTI could not read its key on this phone. Try again."
+    static let notProtected = "SKIPTI could not protect its key on this phone. Nothing was changed."
+    static let notTurnedOn = "App lock was not turned on."
+    static let notTurnedOff = "App lock was not turned off."
+
+    // Decision 395: turning the lock on says what it can cost, in one plain sentence, and names the ways to keep a copy;
+    // the recovery screen (D-127) names the cause when the key went with the passcode.
+    static let confirmOnTitle = "Turn on app lock?"
+    static let confirmOnBody =
+        "If this phone's passcode is ever removed, SKIPTI's ledger can no longer be opened on this phone, so keep a copy with an export or with sync."
+    static let confirmOn = "Turn on"
+    static let keepOff = "Keep it off"
+    static let keyGone =
+        "This phone's passcode was removed while SKIPTI was locked or closed, so the key that opens this ledger is gone. An export or a synced copy still has it."
+
+    // D-269 fix wave (decisions 397, 398): until the notice is answered, the lock screen says what unlocking does before
+    // the one authentication that opens AND binds. The twins of Android's (screen lock there). Task 4 owns the words.
+    static let noticeLead = "Unlocking links SKIPTI's key to this phone's passcode."
+    static let notice = noticeLead + " " + confirmOnBody
+    static let unlockBind = "Unlock and link to passcode"
+
+    static func promptReason(_ purpose: LockPurpose) -> String {
+        switch purpose {
+        case .unlock: return reason
+        case .turnOn: return promptOn
+        case .turnOff: return promptOff
+        }
+    }
+
+    /// What the lock screen says when the unlock did not open it (keyInvalidated goes to the recovery screen instead,
+    /// with `keyGone`; its line stays for the App lock page).
+    static func failed(_ why: LockOutcome.Why) -> String {
+        switch why {
+        case .keyInvalidated: return keyInvalidated
+        case .keyUnreadable: return keyUnreadable
+        case .notProtected, .noKey: return notProtected
+        }
+    }
+
+    /// What the App lock page says when turning the lock on or off did not finish (a cancel says nothing).
+    static func pageFailed(_ outcome: LockOutcome, turningOn: Bool) -> String? {
+        guard case .failed(let why) = outcome else { return nil }
+        if why == .keyInvalidated { return keyInvalidated }
+        return turningOn ? notTurnedOn : notTurnedOff
+    }
 }
 
 /// D-225 (L67 to L70): the Security page's rows. The safe card holds App lock, the screen-privacy switch and Your
@@ -109,57 +192,243 @@ enum SecurityRows {
 final class AppLock: ObservableObject {
     static let shared = AppLock()
 
-    @Published private(set) var locked = false
+    @Published private(set) var locked = false {
+        didSet { if !locked { openWaiters.forEach { $0.resume() }; openWaiters = [] } }
+    }
     @Published private(set) var failure: String?
+    private var openWaiters: [CheckedContinuation<Void, Never>] = []
+    /// D-269 (decision 395): the bound key is gone for good (the passcode was removed while SKIPTI did not hold it).
+    /// The app shows the recovery screen (D-127) with the cause instead of a lock that can never open.
+    @Published private(set) var keyLost = false
+    /// D-269 (Android's 8b0f6f8e fix): how many times SKIPTI came to the front from the background (and its first
+    /// activation). The lock screen asks on each, and only while active: a lock the timer closed in the background draws
+    /// its screen there, and a prompt asked from the background ends at once as "Not unlocked".
+    @Published private(set) var fronts = 0
+    /// Decision 398: the lock screen shows the notice and its Unlock binds (`AppLockRules.noticeShows`).
+    @Published private(set) var noticeShows = false
+    /// D-269 fix wave (M5): SKIPTI went to the background while the unlock prompt was up (the person left; iOS's own
+    /// prompt never backgrounds the app). The return counts as a front, so the lock screen asks again.
+    private var leftDuringPrompt = false
+    /// The scene is active (the prompt asks only then).
+    private(set) var active = false
+    private var everActive = false
     private var backgroundedAt: Date?
     private var prompting = false
+    /// This process has made its launch decision (no listener ran before it).
+    private(set) var launchDecided = false
+    private var cancelClose: (() -> Void)?
+
+    // D-269 Task 3: what closing and opening the lock reach. The tests swap them; the app never does.
+    var holder: KeyHolder = .shared
+    var listenersDown: () -> Void = { if LaunchWork.startsCloud() { CloudSync.shared.appIsActive(false) } }
+    var listenersUp: () -> Void = { if LaunchWork.startsCloud() { CloudSync.shared.appIsActive(true) } }
+    var canLockNow: () -> Bool = { AppLock.available }
+    var schedule: (TimeInterval, @escaping @MainActor () -> Void) -> (() -> Void) = { seconds, run in
+        let item = DispatchWorkItem { MainActor.assumeIsolated { run() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+        return { item.cancel() }
+    }
+    var keys: () -> LockKeys = { KeychainLockKeys.app() }
+    var defaults: UserDefaults = .standard
+    /// D-269 (decision 385): at the unlock, the FCM token that waited is written.
+    var flushToken: () -> Void = {
+        // M7: the token is cleared only when Push took it (a cold launch's unlock runs before Push starts).
+        if LaunchWork.startsCloud() { PendingToken.flush(PendingToken.Defaults()) { Push.shared.tokenArrived($0) } }
+    }
+    /// Decisions 397, 398: what the lock screen decides the notice from, outside the vault.
+    var keyBoundNow: () -> Bool = { VaultKeys.bound(AppearanceDefault.defaultVaultPath()) }
+    var vaultExistsNow: () -> Bool = { FileManager.default.fileExists(atPath: AppearanceDefault.defaultVaultPath()) }
+
+    /// D-269 fix wave (decisions 397, 398): "the notice was answered", written only after a bound key read back.
+    nonisolated static let noticeKey = "applock.bind-notice"
 
     var timeout: LockTimeout {
-        LockTimeout.parse(UserDefaults.standard.string(forKey: LockTimeout.storageKey))
+        LockTimeout.parse(defaults.string(forKey: LockTimeout.storageKey))
     }
 
     /// Whether this phone can lock SKIPTI at all: it needs a passcode.
-    static var available: Bool {
+    nonisolated static var available: Bool {
         LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
     }
 
-    func launch() {
-        locked = AppLockRules.lockedAtLaunch(timeout: timeout, available: Self.available)
+    /// D-269 (decision 394): the launch decides from the bound key and the vault file, BEFORE the vault opens.
+    /// D-269 fix wave (M10): the listeners are brought down by a later launch's close too; only this process's FIRST
+    /// decision skips them (no listener ran before it).
+    func launch(keyBound: Bool, vaultExists: Bool, available: Bool = AppLock.available) {
+        keyLost = false
+        // Decision 398 with 394's rule: a notice answered for a ledger that is gone does not carry to the next one.
+        if !vaultExists { defaults.removeObject(forKey: Self.noticeKey) }
+        let next = AppLockRules.lockedAtLaunch(timeout: timeout, available: available, keyBound: keyBound,
+                                               vaultExists: vaultExists)
+        if next { close() } else { locked = false }
+        launchDecided = true
+        refreshNotice(keyBound: keyBound, vaultExists: vaultExists)
     }
 
+    /// Decision 398: whether the lock screen shows the notice now.
+    private func refreshNotice(keyBound: Bool? = nil, vaultExists: Bool? = nil) {
+        let exists = vaultExists ?? vaultExistsNow()
+        noticeShows = AppLockRules.noticeShows(
+            answered: AppLockRules.answered(flag: defaults.bool(forKey: Self.noticeKey), vaultExists: exists),
+            keyBound: keyBound ?? keyBoundNow(), lockOn: timeout != .off)
+    }
+
+    private func markAnswered() { defaults.set(true, forKey: Self.noticeKey) }
+
+    /// D-269: returns once the lock is open (at once when it is). The launch's vault open waits here.
+    func whenOpen() async {
+        guard locked else { return }
+        await withCheckedContinuation { openWaiters.append($0) }
+    }
+
+    /// The scene became active or stopped being active (inactive or background).
+    func setActive(_ isActive: Bool) {
+        active = isActive
+    }
+
+    /// D-269: SKIPTI went to the background: the close is scheduled at the timeout (Immediately closes now). A move to
+    /// the background while the UNLOCK prompt is up is part of unlocking, never time away: SKIPTI is locked already.
     func wentToBackground(_ now: Date = Date()) {
+        if prompting && locked {
+            leftDuringPrompt = true
+            return
+        }
         backgroundedAt = now
+        scheduleClose()
     }
 
-    func cameToFront(_ now: Date = Date()) {
-        if AppLockRules.locksOnReturn(
-            timeout: timeout, available: Self.available, backgroundedAt: backgroundedAt, now: now
-        ) {
-            locked = true
+    private func scheduleClose() {
+        cancelClose?()
+        cancelClose = nil
+        guard let seconds = AppLockRules.closesAfter(timeout: timeout, canLock: canLockNow()) else { return }
+        if seconds <= 0 {
+            closeIfAway()
+            return
+        }
+        cancelClose = schedule(seconds) { [weak self] in
+            self?.cancelClose = nil
+            self?.closeIfAway()
+        }
+    }
+
+    /// The timer fired: a passcode removed meanwhile keeps the held key first (iOS has already deleted the bound item),
+    /// then the lock closes if SKIPTI is still away and can lock.
+    private func closeIfAway() {
+        keepIfScreenLockGone(available: canLockNow())
+        guard backgroundedAt != nil, !locked, canLockNow() else { return }
+        close()
+    }
+
+    func cameToFront(_ now: Date = Date(), available: Bool = AppLock.available) {
+        cancelClose?()
+        cancelClose = nil
+        let returning = backgroundedAt != nil || !everActive || (leftDuringPrompt && !prompting)
+        if !prompting { leftDuringPrompt = false }
+        everActive = true
+        if AppLockRules.locksOnReturn(timeout: timeout, available: available, backgroundedAt: backgroundedAt, now: now),
+           !locked {
+            close()
         }
         backgroundedAt = nil
+        if returning { fronts += 1 }
     }
 
+    /// D-269 (decisions 344, 384): the lock closed. The held key is zeroed, then the cloud listeners come down (they read
+    /// the vault); the unlock brings them back from the saved cursors. Before this process's launch decision no listener
+    /// ran, so only the key is zeroed.
+    private func close() {
+        locked = true
+        holder.zero()
+        if launchDecided { listenersDown() }
+        refreshNotice()
+    }
+
+    /// D-269 (decision 395, the implementer's rescue): SKIPTI came back, or its timer fired, on a phone whose passcode is
+    /// gone while the key is still held (iOS deleted the bound item with the passcode): the held key is stored as
+    /// before, so the ledger is not lost with it. The lock cannot be used without a passcode anyway.
+    func keepIfScreenLockGone(available: Bool = AppLock.available) {
+        guard !available, holder.isHeld else { return }
+        _ = KeyLock(keys: keys(), holder: holder).keepWithoutScreenLock()
+    }
+
+    /// A timeout chosen while the lock is already on (no key step: the key stays bound). Turning it on or off goes
+    /// through `turnOn` / `turnOff`.
     func set(_ timeout: LockTimeout) {
-        UserDefaults.standard.set(timeout.rawValue, forKey: LockTimeout.storageKey)
+        defaults.set(timeout.rawValue, forKey: LockTimeout.storageKey)
     }
 
-    /// One system prompt; a fresh context every time.
+    /// One system prompt, new every time: it releases the vault key (KeyLock). Never an erase: a cancel or a failure
+    /// leaves SKIPTI locked and says so.
     func unlock() async {
         guard locked, !prompting else { return }
         prompting = true
         defer { prompting = false }
-        let context = LAContext()
-        do {
-            if try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: AppLockCopy.reason) {
-                locked = false
-                failure = nil
-            }
-        } catch {
+        let lock = KeyLock(keys: keys(), holder: holder) { [weak self] in self?.markAnswered() }
+        switch await lock.unlock(lockOn: timeout != .off, vaultExists: vaultExistsNow()) {
+        case .opened:
+            locked = false
+            failure = nil
+            noticeShows = false
+            // D-269 (decision 344): the listeners come back and read on from the saved cursors.
+            if active { listenersUp() }
+            flushToken()
+        case .refused:
             // Cancelled or failed: stay locked, say so plainly.
             failure = AppLockCopy.failed
+        case .failed(let why):
+            // Decision 395: the key is gone for good; the recovery screen says why (never an erase by itself), not a line
+            // under an Unlock that can never work.
+            if why == .keyInvalidated {
+                keyLost = true
+                failure = nil
+            } else {
+                failure = AppLockCopy.failed(why)
+            }
         }
     }
+
+    /// D-269 (decision 386): the App lock page chose `choice` while the lock was off (after its confirmation): the key is
+    /// bound after one authentication, and only then is the setting stored.
+    func turnOn(_ choice: LockTimeout) async -> LockOutcome {
+        guard !prompting, choice != .off else { return .refused }
+        prompting = true
+        defer { prompting = false }
+        let lock = KeyLock(keys: keys(), holder: holder) { [weak self] in self?.markAnswered() }
+        let outcome = await lock.turnOn { [weak self] in self?.set(choice) }
+        // The lock closed while the prompt was up: the key just held goes too.
+        if locked { holder.zero() }
+        return outcome
+    }
+
+    /// D-269 (decision 386): the App lock page's confirmed Off: one authentication releases the key, it is stored as
+    /// before, and only then is the setting stored and the bound item deleted.
+    func turnOff() async -> LockOutcome {
+        guard !prompting else { return .refused }
+        prompting = true
+        defer { prompting = false }
+        let outcome = await KeyLock(keys: keys(), holder: holder).turnOff { set(.off) }
+        // The person just authenticated and the lock is off now: a close during the prompt does not stand.
+        if outcome == .opened, locked { locked = false }
+        return outcome
+    }
+
+    #if DEBUG
+    /// The tests' fresh start.
+    func resetForTest() {
+        cancelClose?()
+        cancelClose = nil
+        locked = false
+        failure = nil
+        keyLost = false
+        active = false
+        everActive = false
+        backgroundedAt = nil
+        prompting = false
+        launchDecided = false
+        leftDuringPrompt = false
+        noticeShows = false
+    }
+    #endif
 }
 
 /// Over everything while locked.
@@ -177,7 +446,9 @@ struct AppLockScreen: View {
             Text(verbatim: AppLockCopy.title)
                 .font(TypeRole.display(TypeScale.lockTitle))
                 .foregroundStyle(Tokens.text)
-            Text(verbatim: AppLockCopy.detail)
+            // Decision 398: until the notice is answered, what unlocking does (the key linked to the passcode, what a
+            // removed passcode costs, export and sync named) stands in for the detail, and the button says it binds.
+            Text(verbatim: lock.noticeShows ? AppLockCopy.notice : AppLockCopy.detail)
                 .font(TypeRole.body())
                 .foregroundStyle(Tokens.textDim)
                 .multilineTextAlignment(.center)
@@ -185,13 +456,18 @@ struct AppLockScreen: View {
                 Text(verbatim: failure).font(TypeRole.body(14)).foregroundStyle(Tokens.owed)
             }
             Spacer()
-            Button { Task { await lock.unlock() } } label: { Text(verbatim: AppLockCopy.unlock) }
+            Button { Task { await lock.unlock() } } label: {
+                Text(verbatim: lock.noticeShows ? AppLockCopy.unlockBind : AppLockCopy.unlock)
+            }
                 .buttonStyle(PrimaryButtonStyle())
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .auroraBackground()
-        .task { await lock.unlock() }
+        // D-269 (Android's look fix): asked on each front while active, never from the background (where the timer can
+        // close the lock). Decision 398: never by itself while the notice shows: the person reads it and taps the binding
+        // Unlock (Face ID would otherwise bind the key before a word was read).
+        .task(id: lock.fronts) { if lock.active, !lock.noticeShows { await lock.unlock() } }
     }
 }
 
@@ -209,11 +485,13 @@ struct PrivacyCover: View {
 
 /// D-225 fix wave (review M6): what a pick on the App lock page does. A timeout is written at once; Off from a
 /// timeout asks first; Off while already Off asks nothing and returns (it used to raise the question again).
+/// D-269 Task 3 (decision 395): a timeout chosen while the lock is off asks first too (`askOn`: what turning it on
+/// can cost), then binds the key with one authentication.
 enum AppLockPick: Equatable {
-    case write, ask, close
+    case write, ask, askOn, close
 
     static func of(_ choice: LockTimeout, chosen: LockTimeout) -> AppLockPick {
-        guard choice == .off else { return .write }
+        guard choice == .off else { return chosen == .off ? .askOn : .write }
         return chosen == .off ? .close : .ask
     }
 }
@@ -225,6 +503,10 @@ enum AppLockPick: Equatable {
 struct AppLockPage: View {
     @AppStorage(LockTimeout.storageKey) private var stored = LockTimeout.standard.rawValue
     @State private var confirmingOff = false
+    /// D-269 Task 3 (decision 395): the timeout waiting on the turn-on question.
+    @State private var askingOn: LockTimeout?
+    /// D-269 Task 3: what the last turn-on or turn-off that did not finish said (a cancel says nothing).
+    @State private var pageFailure: String?
     @Environment(\.dismiss) private var dismiss
     private let available = AppLock.available
 
@@ -234,21 +516,47 @@ struct AppLockPage: View {
             title: AppLockCopy.section,
             options: available ? LockTimeout.allCases.map { ChoiceOption(value: $0, label: $0.label) } : [],
             chosen: chosen,
-            caption: available ? (chosen == .off ? AppLockCopy.offDetail : AppLockCopy.on) : AppLockCopy.unavailable,
-            stays: { $0 == .off },
+            caption: available
+                ? (pageFailure ?? (chosen == .off ? AppLockCopy.offDetail : AppLockCopy.on)) : AppLockCopy.unavailable,
+            stays: { $0 == .off || chosen == .off },
             onPick: { choice in
                 switch AppLockPick.of(choice, chosen: chosen) {
-                case .write: stored = choice.rawValue
+                case .write: AppLock.shared.set(choice)
                 case .ask: confirmingOff = true
+                case .askOn: askingOn = choice
                 case .close: dismiss()
                 }
             }
         )
         .alert(AppLockCopy.confirmTitle, isPresented: $confirmingOff) {
-            Button(AppLockCopy.confirmOff, role: .destructive) { stored = LockTimeout.off.rawValue; dismiss() }
+            // D-269 (decision 386): one authentication releases the key, stored as before, then the setting.
+            Button(AppLockCopy.confirmOff, role: .destructive) {
+                Task {
+                    let outcome = await AppLock.shared.turnOff()
+                    pageFailure = AppLockCopy.pageFailed(outcome, turningOn: false)
+                    if outcome == .opened { dismiss() }
+                }
+            }
             Button(AppLockCopy.keepOn, role: .cancel) {}
         } message: {
             Text(verbatim: AppLockCopy.confirmBody)
+        }
+        // D-269 Task 3 (decision 395): turning the lock on says what it can cost first, then binds the key.
+        .alert(AppLockCopy.confirmOnTitle, isPresented: Binding(
+            get: { askingOn != nil }, set: { if !$0 { askingOn = nil } }
+        )) {
+            Button(AppLockCopy.confirmOn) {
+                guard let choice = askingOn else { return }
+                askingOn = nil
+                Task {
+                    let outcome = await AppLock.shared.turnOn(choice)
+                    pageFailure = AppLockCopy.pageFailed(outcome, turningOn: true)
+                    if outcome == .opened { dismiss() }
+                }
+            }
+            Button(AppLockCopy.keepOff, role: .cancel) {}
+        } message: {
+            Text(verbatim: AppLockCopy.confirmOnBody)
         }
         // D-224 (Design 3): the warning as the question opens.
         .hapticWarning(when: confirmingOff)

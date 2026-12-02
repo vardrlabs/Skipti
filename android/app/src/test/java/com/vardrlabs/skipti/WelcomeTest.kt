@@ -149,7 +149,9 @@ class WelcomeTest {
         // After the lock: the welcome is drawn in the branch the lock screen replaces.
         val lock = root.indexOf("} else if (AppLock.locked) {").takeIf { it >= 0 } ?: root.indexOf("else -> if (AppLock.locked) {")
         assertTrue("the lock comes first", lock in 0 until root.indexOf("WelcomeLayer(vaultPath, WelcomeMode.FIRST_RUN"))
-        assertTrue("never on a first launch's lock (there is none)", "if (opened.launchedBefore) AppLock.launch(context)" in root)
+        // D-269: a first launch has no vault file, so the launch's decision (before the vault opens) locks nothing.
+        assertTrue("never on a first launch's lock (there is none)", "keyBound || (lockedAtLaunch(timeout, available) && launchedBefore(vaultExists))" in src("AppLock.kt"))
+        assertFalse(AppLockRules.lockedAtLaunch(LockTimeout.TWO_MINUTES, true, keyBound = false, vaultExists = false))
     }
 
     // ---- The flow ----
