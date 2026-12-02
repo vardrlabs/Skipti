@@ -34,9 +34,7 @@ final class CategoryWiringTests: XCTestCase {
     private let groceriesId = String(repeating: "1", count: 32)
 
     private func tempStore() throws -> LedgerStore {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("catwiring-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("catwiring", for: self)
         return LedgerStore(path: dir.appendingPathComponent("v.db").path)
     }
 

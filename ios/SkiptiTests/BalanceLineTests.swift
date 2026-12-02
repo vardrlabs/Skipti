@@ -68,10 +68,7 @@ final class BalanceLineTests: XCTestCase {
         // REOPEN, read back, and compute: the line must be identical to
         // the fixture-computed one, proving vault → core → UI without
         // literals.
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("balance-ledger-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("balance-ledger", for: self)
         let store = LedgerStore(path: dir.appendingPathComponent("ledger.db").path)
 
         let seeded = try store.loadOrSeed(seed: [
@@ -178,10 +175,7 @@ final class BalanceLineTests: XCTestCase {
     }
 
     func testAddExpensePersistsThroughTheVaultLoop() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("add-expense-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("add-expense", for: self)
         let store = LedgerStore(path: dir.appendingPathComponent("ledger.db").path)
 
         // The add-expense loop: spec -> core -> shares -> persisted.
@@ -873,10 +867,7 @@ final class BalanceLineTests: XCTestCase {
     /// entries are what each person owes you after what you owe them.
     /// Android's twin: SettleAllTest.
     func testSettleUpCoversEveryGroup() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("settle-all-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("settle-all", for: self)
         let store = LedgerStore(path: dir.appendingPathComponent("ledger.db").path)
         try GroupsProof.seed(store)
 

@@ -6,9 +6,7 @@ import XCTest
 /// is AccountOwnerTest.
 final class AccountOwnerTests: XCTestCase {
     private func tempPath() -> String {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("owner-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("owner", for: self)
         return dir.appendingPathComponent("vault.db").path
     }
 

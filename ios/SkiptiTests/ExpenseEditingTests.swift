@@ -16,9 +16,7 @@ final class ExpenseEditingTests: XCTestCase {
     private let editB = "1200:0:" + String(repeating: "0", count: 31) + "2"
 
     override func setUpWithError() throws {
-        dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("editing-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        dir = TestVaults.directory("editing", for: self)
     }
 
     override func tearDownWithError() throws {

@@ -24,8 +24,7 @@ final class StoreShotsTests: XCTestCase {
     }
 
     private func tempDir() -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("d251-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("d251", for: self)
         return dir
     }
 

@@ -6,8 +6,7 @@ import XCTest
 @MainActor
 final class SettleUpTests: XCTestCase {
     private func tempStore(_ tag: String) throws -> (LedgerStore, URL) {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("\(tag)-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("\(tag)", for: self)
         return (LedgerStore(path: dir.appendingPathComponent("ledger.db").path), dir)
     }
 
@@ -119,7 +118,6 @@ final class SettleUpTests: XCTestCase {
     /// the held settlement counted); once written, the store holds exactly the partial and the card the remainder.
     func testAPartialLeavesTheRemainderOnTheCard() throws {
         let (store, dir) = try tempStore("settle-partial")
-        defer { try? FileManager.default.removeItem(at: dir) }
         let (named, ana) = try paris(store)
         let hold = SettleHold(center: quietCenter(), seconds: 60, written: {})
         let section = try XCTUnwrap(try SettleAll.sections(store).first)
@@ -146,7 +144,6 @@ final class SettleUpTests: XCTestCase {
     /// Undo writes nothing: the write count stays 0, the store stays empty, the card comes back, "Not recorded." shows.
     func testUndoWritesNothing() throws {
         let (store, dir) = try tempStore("settle-undo")
-        defer { try? FileManager.default.removeItem(at: dir) }
         let (named, ana) = try paris(store)
         let center = quietCenter()
         var writes = 0, written = 0
@@ -169,7 +166,6 @@ final class SettleUpTests: XCTestCase {
     /// The window ending writes once (the real store), the Undo toast goes, and a late Undo does nothing.
     func testTheTimeoutWritesOnce() async throws {
         let (store, dir) = try tempStore("settle-timeout")
-        defer { try? FileManager.default.removeItem(at: dir) }
         let (named, ana) = try paris(store)
         let center = quietCenter()
         var writes = 0
@@ -193,7 +189,6 @@ final class SettleUpTests: XCTestCase {
     /// Leaving the front lands it (SkiptiApp's scene phase calls `commit`), once; so does the screen going away.
     func testLeavingTheFrontLandsTheHeldSettle() throws {
         let (store, dir) = try tempStore("settle-front")
-        defer { try? FileManager.default.removeItem(at: dir) }
         let (named, ana) = try paris(store)
         var writes: [LedgerStore.SettlementDTO] = []
         let hold = SettleHold(center: quietCenter(), seconds: 60, write: { _, s in writes.append(s) }, written: {})
@@ -215,7 +210,6 @@ final class SettleUpTests: XCTestCase {
     /// The next Settle tap lands the one held (one at a time), and the new one is held in its place.
     func testTheNextSettleLandsTheHeldOne() throws {
         let (store, dir) = try tempStore("settle-next")
-        defer { try? FileManager.default.removeItem(at: dir) }
         let (named, ana) = try paris(store)
         var writes: [LedgerStore.SettlementDTO] = []
         let hold = SettleHold(center: quietCenter(), seconds: 60, write: { _, s in writes.append(s) }, written: {})
@@ -234,7 +228,6 @@ final class SettleUpTests: XCTestCase {
     /// CLAUDE.md 10: core checks a settle before it is held; a refusal holds nothing, writes nothing, posts nothing.
     func testCoreRefusesBeforeAnythingIsHeld() throws {
         let (store, dir) = try tempStore("settle-check")
-        defer { try? FileManager.default.removeItem(at: dir) }
         let (named, ana) = try paris(store)
         let center = quietCenter()
         var writes = 0
@@ -250,7 +243,6 @@ final class SettleUpTests: XCTestCase {
     /// A write that fails says so and leaves nothing held.
     func testAFailedWriteSaysSo() throws {
         let (store, dir) = try tempStore("settle-fail")
-        defer { try? FileManager.default.removeItem(at: dir) }
         let (named, ana) = try paris(store)
         var written = 0
         let hold = SettleHold(center: quietCenter(), seconds: 60, write: { _, _ in throw CoreError.InvalidInput("disk") },
@@ -287,7 +279,6 @@ final class SettleUpTests: XCTestCase {
     /// by the tap that caused it); the person's next tap clears it before its own landing, which succeeds.
     func testAFailedLandingAtTheNextSettleKeepsItsWords() throws {
         let (store, dir) = try tempStore("settle-kept")
-        defer { try? FileManager.default.removeItem(at: dir) }
         let (named, ana) = try paris(store)
         var calls = 0
         let hold = SettleHold(center: quietCenter(), seconds: 60, write: { _, _ in
@@ -356,7 +347,6 @@ final class SettleUpTests: XCTestCase {
     /// Settle first's payments, worked out before the hold landed, are worked out again: the debt is recorded once.
     func testAHeldSettleThenSettleFirstRecordsTheDebtOnce() throws {
         let (store, dir) = try tempStore("settle-removal")
-        defer { try? FileManager.default.removeItem(at: dir) }
         let (named, ana) = try paris(store)
         let group = named.group.id
         let hold = SettleHold(center: quietCenter(), seconds: 60, written: {})
@@ -398,7 +388,6 @@ final class SettleUpTests: XCTestCase {
     /// shrank it refuses in the cap's words; the card gone (or turned the other way) refuses too; within it settles.
     func testTheCapIsCheckedAgainstTheLiveDebtAtSettle() throws {
         let (store, dir) = try tempStore("settle-live-cap")
-        defer { try? FileManager.default.removeItem(at: dir) }
         let (named, ana) = try paris(store)
         let group = named.group.id
         func live() throws -> ShareOut? {
@@ -436,7 +425,6 @@ final class SettleUpTests: XCTestCase {
         XCTAssertEqual(SettleHold.window(screenReader: false), DoneCenter.actionSeconds)
         XCTAssertEqual(SettleHold.window(screenReader: true), 12)
         let (store, dir) = try tempStore("settle-reader")
-        defer { try? FileManager.default.removeItem(at: dir) }
         let (named, ana) = try paris(store)
         let s = SettleAll.settlement(for: ShareOut(id: ana, minorUnits: -3_200), currency: "EUR", in: named)
         for (reader, seconds) in [(true, 12.0), (false, 5.0)] {
@@ -550,7 +538,6 @@ final class SettleUpTests: XCTestCase {
     /// create came from another device (a joined group) is not; a vault with no records holds none.
     func testCreatedHereReadsOnlyThisDevicesCreates() throws {
         let (store, dir) = try tempStore("created-here")
-        defer { try? FileManager.default.removeItem(at: dir) }
         XCTAssertEqual(try LedgerStore.Sync.createdHere(store), [], "an empty vault")
         _ = try store.setYourName("Prithvi")
         let made = try store.createGroup(name: "Goa trip", settlementCurrency: "INR", people: ["Rahul"])

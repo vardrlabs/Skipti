@@ -13,8 +13,7 @@ final class AddFlowTests: XCTestCase {
     private let utc = TimeZone(identifier: "UTC")!
 
     override func setUpWithError() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("addflow-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        dir = TestVaults.directory("addflow", for: self)
     }
 
     override func tearDownWithError() throws {

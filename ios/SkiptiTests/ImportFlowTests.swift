@@ -8,9 +8,7 @@ final class ImportFlowTests: XCTestCase {
     private let wallet = ImportProofScreen.budgetBakersSheet()
 
     private func tempStore() throws -> LedgerStore {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("import-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("import", for: self)
         return LedgerStore(path: dir.appendingPathComponent("v.db").path)
     }
 

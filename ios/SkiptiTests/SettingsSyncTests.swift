@@ -25,9 +25,7 @@ final class SettingsSyncTests: XCTestCase {
     }
 
     private func tempStore(owner: String? = nil) throws -> LedgerStore {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("settingssync-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("settingssync", for: self)
         let store = LedgerStore(path: dir.appendingPathComponent("vault.db").path)
         if let owner {
             try store.kvSet(key: Account.ownerKey, value: Data(owner.utf8))
@@ -388,9 +386,7 @@ final class SettingsSyncTests: XCTestCase {
     /// a mode (any mode, `system` too), it is a choice and fills the account like any other.
     func testAMigratedModeNeverFillsTheAccountUntilItIsTapped() throws {
         let defaults = tempDefaults()
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("m3-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("m3", for: self)
         let vault = dir.appendingPathComponent("ledger-vault.db").path
         XCTAssertTrue(FileManager.default.createFile(atPath: vault, contents: Data([0])), "an install that ran before")
         AppearanceDefault.settle(defaults, vaultPath: vault)

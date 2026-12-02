@@ -408,9 +408,7 @@ final class SettledTests: XCTestCase {
     /// every step (the pairwise view had 3, then 2, then 1). After both your settles you are square while Kiran still
     /// owes Meera 450.00 (nets: Meera +450, Kiran -450): "You're settled in Flat 4B", never "all settled".
     func testFlat4BNextCardCountsThePlan() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("flat4b-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("flat4b", for: self)
         let store = LedgerStore(path: dir.appendingPathComponent("ledger.db").path)
         try GroupsProof.seed(store)
         let named = try XCTUnwrap(try store.namedGroups().first { $0.group.name == "Flat 4B" })
@@ -455,9 +453,7 @@ final class SettledTests: XCTestCase {
     /// S1: Settle up's cards share the latch: two taps on one card record one settlement, a tap on another card while
     /// one records records nothing, and the reload (the payment gone) lets go.
     func testSettleUpsSecondTapRecordsNothing() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("settle-latch-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("settle-latch", for: self)
         let store = LedgerStore(path: dir.appendingPathComponent("ledger.db").path)
         try GroupsProof.seed(store)
         let flat = try XCTUnwrap(try SettleAll.sections(store).first { $0.named.group.name == "Flat 4B" })
@@ -495,9 +491,7 @@ final class SettledTests: XCTestCase {
     /// The real path on a real vault: you owe Ana 32.00 in Paris; two taps record one settlement; core then reads
     /// the group settled, and the next card has nothing left to pick.
     func testASecondTapWhileSettlingRecordsNothing() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("settled-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let dir = TestVaults.directory("settled", for: self)
         let store = LedgerStore(path: dir.appendingPathComponent("ledger.db").path)
         _ = try store.setYourName("Prithvi")
         let named = try store.createGroup(name: "Paris", settlementCurrency: "EUR", people: ["Ana"])

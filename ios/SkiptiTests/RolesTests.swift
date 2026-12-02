@@ -93,9 +93,7 @@ final class RolesTests: XCTestCase {
     // MARK: - The ledger side of D-210 (not in the brief's list)
 
     private func tempStore() throws -> LedgerStore {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("roles-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("roles", for: self)
         return LedgerStore(path: dir.appendingPathComponent("v.db").path)
     }
 
@@ -383,8 +381,8 @@ final class RolesTests: XCTestCase {
         let good = try tempStore()
         XCTAssertEqual(try CloudRecords.absorb([document], groupId: g, store: good).count, 1)
         // A vault that will not open: the catch-up says so, the notice stays.
-        let broken = LedgerStore(path: FileManager.default.temporaryDirectory
-            .appendingPathComponent("missing-\(UUID().uuidString)/none/v.db").path)
+        let broken = LedgerStore(path: TestVaults.directory("missing", for: self)
+            .appendingPathComponent("none/v.db").path)
         XCTAssertThrowsError(try CloudRecords.absorb([document], groupId: g, store: broken))
     }
 
@@ -1740,9 +1738,7 @@ final class GroupFixesTests: XCTestCase {
     private var dir: URL!
 
     override func setUpWithError() throws {
-        dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("group-fixes-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        dir = TestVaults.directory("group-fixes", for: self)
     }
 
     override func tearDownWithError() throws {
@@ -1867,8 +1863,7 @@ final class FinalFixesTests: XCTestCase {
     private var dir: URL!
 
     override func setUpWithError() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("final-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        dir = TestVaults.directory("final", for: self)
     }
 
     override func tearDownWithError() throws {
@@ -2146,8 +2141,7 @@ final class GroupEndTests: XCTestCase {
     private let at = Date(timeIntervalSince1970: 1_800_000_000)
 
     override func setUpWithError() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("groupend-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        dir = TestVaults.directory("groupend", for: self)
     }
 
     override func tearDownWithError() throws {

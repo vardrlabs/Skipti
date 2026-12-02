@@ -23,9 +23,7 @@ final class KeyLockTests: XCTestCase {
     }
 
     private func tempPath() -> String {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("keylock-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = TestVaults.directory("keylock", for: self)
         dirs.append(dir)
         return dir.appendingPathComponent("vault.db").path
     }
