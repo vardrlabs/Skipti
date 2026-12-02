@@ -2488,6 +2488,57 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   (`.drafts/053/scene/reference-girl-stars.webp`, mood only, never copied): one girl as a black silhouette on a low dark
   hill reaching for a starry sky with a Milky Way and shooting stars over an amber horizon glow; brief
   `.drafts/053/scene/brief.md`. The dog port (414, D-274) waits for that session, which decides whether the dog stays.
+- **418 (D-273, mine; the implementer's calls, accepted, with the fix wave; carries out 270, 317, 405, 406 and 413):**
+  App Check and the per-group record cap are built, nothing deployed. (1) iOS uses App Attest, and Apple's DeviceCheck only
+  where `DCAppAttestService.isSupported` is false; Android uses Play Integrity. (2) Automatic token refresh is off on both
+  phones (an Info.plist key; `installAppCheckProviderFactory(factory, false)`), so a token is fetched only when the cloud is
+  used and the attestation services see a phone only when it syncs, as ADR-0044's "without an account, none of them"
+  needs. (3) The debug provider exists only in DEBUG and for `--emulators` on iOS, and in Android's debug source set,
+  installed by `ProofLaunch.emulators`, with the library as `debugImplementation`; it exchanges its secret with production
+  App Check and prints it, so no look's token is ever registered (removing the provider from emulator runs is yours).
+  (4) Android installs App Check only when an account attaches (`AppCheckSetup.attach`: after the vault keeps the account
+  in `Account.signIn`, in `CloudSync.appIsActive` with a signed-in account, and in `CloudFunctions.callJson` after its
+  signed-in check; the first attach wins), because the review found Android's configure runs on every launch; iOS is
+  unchanged (`FirebaseGate`). Risk: the first sign-in request carries no App Check token (monitoring only). (5) The counter
+  is ONE document per group, `groups/{g}/quota/records` {n, start, records}, written in the same transaction as the
+  records it admits; `records` lists the admitted ids (1 to 100, distinct), n climbs by exactly that many, and a record is
+  taken only if the counter after the request lists it and the request changed the counter. Why: a bare "counter after =
+  counter before + 1" is bypassable in a batch (one step with 499 records riding along); binding each record to a listed
+  id closes that and keeps batches of 99. The first and last listed ids are checked as created in the request (rules have
+  no loops, so the ones between cannot be: a member can pad the list at the cost of n, which only spends its own group's day
+  faster; for Fable). (6) CAP is 2,000 per group per window, one constant in the rules and mirrored on both shells,
+  pinned equal by their tests: about forty times a busy group's day, with room for a Splitwise import of 2,000 expenses at
+  once (an import is a new group with every expense a record, and imports have no row limit); a larger import takes days
+  and the group page says so. Change the three together. (7) The window runs by server time: a new window (n back to the
+  batch size, start = `request.time`) only once a day has passed since the old start, and a counter under the cap keeps
+  climbing past a day; the phone never names a day. Risk: a group can wait up to a day after its 2,000th record, and up to
+  about 4,000 can land within hours across a reset. (8) The version gate, `recordCapEnforced()`, is false as committed:
+  0.5.2 phones write the counter against the new rules, 0.5.1 phones' uncounted records are still taken, and the cap binds
+  only cooperative phones until you flip it (one rules deploy, once every tester runs 0.5.2). A 0.5.1 phone after the flip
+  shows its existing "One change could not sync. It is still on this phone." and its records go up after it updates; no new
+  "update" copy exists on 0.5.2 (it never needs it), and a server-held minimum version was not built. (9) A capped write
+  waits on the phone: a counted write refused while the counter read full and its window has not clearly ended (phone
+  clock, one hour of slack) is the cap, so the group's remaining records are not parked and other groups go on; a refusal
+  outside that test takes the old path (existence read, approval, phone flag, park); a phone clock more than an hour fast
+  parks, and decision 114 retries daily, three times. (10) A one-time unpark (`sync/migrations/unpark-groups-d273`) on the
+  first push of 0.5.2 resends every parked group record (personal ones stay parked), so a phone that ran 0.5.1 after the gate
+  went on sends its records counted; it stays broad because a parked entry keeps no reason, and the same rules judge each
+  one again. (11) The mutant R17 (the counter's `isMember` on writes) survived and is accepted as redundant: the request must
+  create the first listed record, whose create rule requires `isMember`, so a non-member's counter write always fails with
+  its record; the review confirmed it from the rules and the check stays as defence in depth. (12) Guarantee 6 now names Apple's
+  and Google's attestation services beside the push services, used only with an account (ADR-0044, your 405), and
+  guarantee 2 states the cap in your 413's words; the ADR also records that never rolling the rules back to 0.5.1's once a
+  0.5.2 phone exists is the rule (set the gate false instead). Signed iOS builds need the App Attest capability on the App
+  ID from the merge on. (13) The deploy-day order: register both apps in the App Check console (every API left
+  Unenforced) and enable the App Attest capability on the App ID; deploy Functions; deploy the rules with the gate false
+  BEFORE any 0.5.2 build reaches a tester (a 0.5.2 phone's counter write is refused by 0.5.1's rules and its group records
+  would park); deploy Hosting; CLOUD-SECURITY.md rows the same day; then TestFlight and Play. Later, each your yes: watch the
+  metrics, flip the gate, enforce in the console. Why: each call follows ADR-0044 and your 405, 406 and 413, with the
+  smallest rules that bind 0.5.2 phones and cannot be bypassed by a batch. Risk if wrong: a rules evaluation limit in
+  production for a 99-record counted request (measured fine in the emulator), and the cap is group-wide, so one member can keep
+  a group at its cap each window (a day at a time; an admin can remove the member). Overturn: one record per transaction
+  with a single `record` id instead of `records`; a UTC-day document id for the window; set the gate false to undo the
+  cap. Status: built in D-273, not deployed.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
