@@ -157,16 +157,34 @@ test('the counter never moves without a record: none written, one that already e
   assert.equal(await commit('alice', [recW('alice', a), counter(1, [a])]), OK);
   const q = await quota();
   assert.equal(await commit('alice', [counter(2, [a], q.start)]), DENIED, 'a record that is already there');
+  const fresh = rid();
+  assert.equal(await commit('alice', [recW('alice', fresh), counter(3, [a, fresh], q.start)]), DENIED,
+    'the first listed record is already there');
+  assert.equal(await commit('alice', [recW('alice', fresh), counter(3, [fresh, a], q.start)]), DENIED,
+    'review M3: the last listed record is already there');
   const b = rid();
   assert.equal(await commit('alice', [recW('alice', b), counter(3, [b, b], q.start)]), DENIED, 'the same id twice');
   assert.equal(await commit('alice', [recW('alice', b), counter(2, [], q.start)]), DENIED, 'an empty list');
   assert.equal(await commit('alice', [recW('alice', b), counter(2, [7], q.start)]), DENIED, 'not an id');
   assert.equal(await commit('alice', [recW('alice', b), counter(2, ['groups/x'], q.start)]), DENIED, 'not an id\'s shape');
+  const phantom = rid();
+  assert.equal(await commit('alice', [recW('alice', b), counter(3, [b, phantom], q.start)]), DENIED,
+    'review M3: the last id is created in the request too');
+  assert.equal(await commit('alice', [recW('alice', b), counter(3, [b, 'not-an-id'], q.start)]), DENIED,
+    'review M3: the last id is an id');
+  const odd = () => w(`groups/${G}/records/not-a-record-id`, record('alice', rid()));
+  assert.equal(await commit('alice', [recW('alice', b), odd(), counter(3, [b, 'not-a-record-id'], q.start)]), DENIED,
+    'review M3: the last id has a record id\'s shape, even when its record is written');
+  assert.equal(await commit('alice', [recW('alice', b), odd(), counter(3, ['not-a-record-id', b], q.start)]), DENIED,
+    'the first id has a record id\'s shape, even when the last one is right');
+  assert.equal(await commit('alice', [recW('alice', b), counter(3, [phantom, b], q.start)]), DENIED,
+    'the first id is created in the request, even when the last one is');
   assert.equal(await commit('alice', [w(`groups/${G}/records/not-a-record-id`, record('alice', rid())),
     counter(2, ['not-a-record-id'], q.start)]), DENIED,
     'a record whose id is not a record id\'s shape');
   const many = Array.from({ length: 101 }, rid);
-  assert.equal(await commit('alice', [recW('alice', many[0]), counter(102, many, q.start)]), DENIED, 'more than 100');
+  assert.equal(await commit('alice', [...many.map((id) => recW('alice', id)), counter(102, many, q.start)]), DENIED,
+    'more than 100, every one written');
   assert.equal(await commit('alice', [recW('alice', b),
     w(QUOTA, { n: 2, start: q.start, records: [b], note: 'x' })]), DENIED, 'a field the counter does not have');
 });
@@ -268,6 +286,11 @@ test('gate on', async (t) => {
     const b = rid();
     assert.equal(await commit('alice', [recW('alice', a), recW('alice', b), counter(11, [a], q.start), counter(11, [b], q.start)]),
       DENIED, 'a is not in the last list');
+  });
+  await t.test('review M1: 99 counted records and their counter go up in one request with the gate on', async () => {
+    const ids = Array.from({ length: 99 }, rid);
+    assert.equal(await commit('alice', [...ids.map((id) => recW('alice', id)), counter(99, ids)]), OK);
+    assert.equal((await quota()).n, 99);
   });
   await t.test('personal records are never counted', async () => {
     const a = rid();

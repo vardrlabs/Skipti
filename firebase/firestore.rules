@@ -195,6 +195,13 @@ service cloud.firestore {
         && q.records[0] is string && q.records[0].matches('^[0-9]{1,20}-[0-9]{1,10}-[0-9a-f]{32}$')
         && existsAfter(/databases/$(database)/documents/groups/$(groupId)/records/$(q.records[0]))
         && !exists(/databases/$(database)/documents/groups/$(groupId)/records/$(q.records[0]))
+        // Review M3: the LAST id too (a phone lists only records it creates in the request). The ones between are not
+        // checked (rules cannot loop): a member can still pad the list, at a cost of n, which only spends its own
+        // group's day faster; recorded for the security pass.
+        && q.records[q.records.size() - 1] is string
+        && q.records[q.records.size() - 1].matches('^[0-9]{1,20}-[0-9]{1,10}-[0-9a-f]{32}$')
+        && existsAfter(/databases/$(database)/documents/groups/$(groupId)/records/$(q.records[q.records.size() - 1]))
+        && !exists(/databases/$(database)/documents/groups/$(groupId)/records/$(q.records[q.records.size() - 1]))
         && q.n <= recordCap()
         && ((resource != null && q.start == resource.data.start && q.n == resource.data.n + q.records.size())
           || (q.start == request.time && q.n == q.records.size()
