@@ -175,6 +175,10 @@ final class AddFlowTests: XCTestCase {
                        AddResult(label: AddFlowCopy.getBack, amount: "63.15", tone: .get))
         XCTAssertEqual(AddFlow.result(effect: -2_105, formatted: "21.05", payerIsYou: false, payerName: "Sam Rivera", problem: nil, money: money, currency: "USD"),
                        AddResult(label: "You owe Sam", amount: "21.05", tone: .owe))
+        // You paid and still come out behind (an adjustment): the words say nothing changes, the amount in the owe colour
+        // (Android's twin). The sabotage run found this branch unpinned.
+        XCTAssertEqual(AddFlow.result(effect: -500, formatted: "5.00", payerIsYou: true, payerName: "You", problem: nil, money: money, currency: "USD"),
+                       AddResult(label: AddFlowCopy.nothingChanges, amount: "5.00", tone: .owe))
         XCTAssertEqual(AddFlow.result(effect: 0, formatted: "0.00", payerIsYou: true, payerName: "You", problem: nil, money: money, currency: "USD"),
                        AddResult(label: AddFlowCopy.nothingChanges, amount: nil, tone: .plain))
         XCTAssertNil(AddFlow.result(effect: nil, formatted: nil, payerIsYou: true, payerName: "You", problem: nil, money: money, currency: "USD"),
@@ -293,8 +297,14 @@ final class AddFlowTests: XCTestCase {
         _ = try store.appendExpense(JustMeExpense.dto(you: me, totalMinor: 1_000, currency: "USD", note: "a", category: older, nowMs: 1_000_000))
         _ = try store.appendExpense(JustMeExpense.dto(you: me, totalMinor: 1_000, currency: "USD", note: "b", category: groceries, nowMs: 2_000_000))
         _ = try store.appendExpense(JustMeExpense.dto(you: me, totalMinor: 1_000, currency: "USD", note: "c", category: newer, nowMs: 3_000_000))
-        let pool = try store.projectedExpenses().expenses
+        var pool = try store.projectedExpenses().expenses
         XCTAssertEqual(AddFlow.recents(pool, tree: tree, suggestion: groceries), [newer, older], "newest first, the suggestion out")
+        // Two at most, whatever the ledger holds (the sabotage run found the limit unpinned with only two candidates).
+        let third = try XCTUnwrap(leaves.first { ![groceries, older, newer].contains($0.id) }).id
+        _ = try store.appendExpense(JustMeExpense.dto(you: me, totalMinor: 1_000, currency: "USD", note: "d", category: third, nowMs: 4_000_000))
+        pool = try store.projectedExpenses().expenses
+        XCTAssertEqual(AddFlow.recents(pool, tree: tree, suggestion: groceries), [third, newer], "the two newest")
+        pool = Array(pool.filter { $0.category != third })
         XCTAssertEqual(AddFlow.tiles(suggestion: groceries, recents: AddFlow.recents(pool, tree: tree, suggestion: groceries), picked: nil),
                        [groceries, newer, older].compactMap { $0 })
         // The screen reads the recents with the ledger (a new expense, an edit) and again at each Next and Add another,
