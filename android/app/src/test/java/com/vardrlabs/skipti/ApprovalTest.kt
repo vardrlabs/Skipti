@@ -248,8 +248,8 @@ class ApprovalTest {
     }
 
     /** Where it is: the waiting Sync card, the join pages' waiting block, Find on SKIPTI's and a group's invite line; the
-     *  button draws itself only through [ApprovalAsk.shows]; the mail goes out through ACTION_SENDTO with the whole
-     *  mailto URL, and no app taking it shows the no-mail line. */
+     *  button draws itself only through [ApprovalAsk.shows]; the mail goes out through ACTION_SENDTO built from the
+     *  pure parts (decision 370), and no app taking it shows the no-mail line. */
     @Test
     fun ask_for_approval_sits_where_the_account_waits() {
         val invites = main("Invites.kt")
@@ -259,9 +259,13 @@ class ApprovalTest {
         assertTrue("CardCaption(ApprovalCopy.ASK_HINT, dark)" in ask)
         assertTrue("noMail = if (ApprovalMailIntent.open(context, name, uid)) null else ApprovalCopy.noMail(uid)" in ask)
         val intent = slice(invites, "internal object ApprovalMailIntent {", "\n}\n")
-        inOrder(intent, "Intent(Intent.ACTION_SENDTO, android.net.Uri.parse(ApprovalMail.url(ApprovalMail.PHONE, name, uid)))",
-            "Intent.EXTRA_EMAIL, arrayOf(ApprovalMail.TO)", "Intent.EXTRA_SUBJECT, ApprovalMail.SUBJECT",
-            "Intent.EXTRA_TEXT, ApprovalMail.body(ApprovalMail.PHONE, name, uid)", "catch (e: android.content.ActivityNotFoundException)")
+        inOrder(intent, "Intent(parts.action, android.net.Uri.parse(parts.data))",
+            ".putExtra(Intent.EXTRA_EMAIL, parts.to.toTypedArray())", ".putExtra(Intent.EXTRA_SUBJECT, parts.subject)",
+            ".putExtra(Intent.EXTRA_TEXT, parts.text)", "context.startActivity(intent(parts(name, uid)))",
+            "catch (e: android.content.ActivityNotFoundException)")
+        // Package visibility hides the mail apps from a query: no app found is the exception, never a query first.
+        assertFalse("resolveActivity" in intent)
+        assertFalse("queryIntentActivities" in intent)
         inOrder(slice(invites, "fun ApprovalJoinBlock(", "\n}\n"), "Text(words", "AskForApproval(dark)", "PrimaryAction(ApprovalCopy.DONE")
         inOrder(slice(main("AccountHubScreen.kt"), "private fun ApprovalSyncCard(", "\n}\n"), "Text(body", "AskForApproval(dark, Modifier.padding(top = 10.dp))")
         inOrder(main("People.kt"), "ApprovalCopy.invite(Approval.state)?.let {", "AskForApproval(dark)", "return@PushedPage")
@@ -269,6 +273,29 @@ class ApprovalTest {
         // Nowhere else draws it (the add-person sheet keeps its one line).
         val sites = mainSources().sumOf { (_, text) -> Regex("""AskForApproval\(dark""").findAll(text).count() }
         assertEquals("the declaration, the join block, the Sync card, Find on SKIPTI, a group's invite line", 5, sites)
+    }
+
+    /** Fix wave (decision 370): the intent Android's Common intents guide documents for composing an email: ACTION_SENDTO
+     *  with the bare `mailto:` (only email apps answer), and the address, subject and body in the standard extras, from
+     *  the pure builder's parts. The subject and body are never also in the data (no mail app can show them twice), and
+     *  the body keeps plain line breaks (CRLF belongs to the RFC 6068 URL alone). Words re-derived from decision 341. */
+    @Test
+    fun the_approval_intent_is_the_guides_compose_intent() {
+        val p = ApprovalMailIntent.parts("Sam Rivera", "kT4pQ8wLzR2vNs7F3a9C")
+        assertEquals("android.intent.action.SENDTO", p.action)
+        assertEquals("mailto:", p.data)
+        assertEquals(listOf("skipti@vardrlabs.com"), p.to)
+        assertEquals("Please approve my SKIPTI account", p.subject)
+        assertEquals(
+            "Hello,\n\nI just signed up for SKIPTI on my Android phone and I'm waiting for approval. My name in the app is " +
+                "Sam Rivera and my account id ends in 7F3a9C.\n\nThank you.",
+            p.text,
+        )
+        assertFalse("nothing but the scheme in the data", '?' in p.data || '@' in p.data)
+        assertFalse("plain line breaks in the extra", '\r' in p.text)
+        // No name: the shorter sentence, as the URL's body.
+        assertEquals(ApprovalMail.body(ApprovalMail.PHONE, null, "abc"), ApprovalMailIntent.parts(null, "abc").text)
+        assertTrue("My account id ends in abc." in ApprovalMailIntent.parts("  ", "abc").text)
     }
 
     // ---- The account hub ----

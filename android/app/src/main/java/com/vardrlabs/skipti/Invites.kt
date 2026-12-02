@@ -576,8 +576,8 @@ fun ApprovalJoinBlock(title: String, words: String, dark: Boolean, onDone: () ->
 
 /** D-266 (decisions 341, 353): "Ask for approval" (secondary), its hint, and, when no mail app takes the email, the
  *  line that says where to write. Draws nothing unless the signed-in account waits ([ApprovalAsk.shows]), so it is
- *  absent without an account and gone once approved. The email opens in the phone's own mail app (ACTION_SENDTO, as
- *  About's security email does); SKIPTI sends nothing. iOS's twin is `AskForApproval` in Invites.swift. */
+ *  absent without an account and gone once approved. The email opens in the phone's own mail app (ACTION_SENDTO,
+ *  [ApprovalMailIntent]); SKIPTI sends nothing. iOS's twin is `AskForApproval` in Invites.swift. */
 @Composable
 fun AskForApproval(dark: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -600,17 +600,31 @@ fun AskForApproval(dark: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** D-266: the email as an ACTION_SENDTO intent: the whole `mailto:` URL (RFC 6068) as its data, and the same address,
- *  subject and body as the standard extras, which some mail apps read instead of the URL. False when no app takes it. */
+/** D-266 (fix wave, decision 370): the email as Android's Common intents guide composes one: ACTION_SENDTO with the
+ *  bare `mailto:` as its data (only email apps answer), and the address, subject and body in the standard extras, built
+ *  from [ApprovalMail]'s parts. The subject and body are not also in the data, so no mail app shows them twice. No
+ *  `resolveActivity` first (package visibility hides the mail apps from it): an [android.content.ActivityNotFoundException]
+ *  is "no mail app", and open says false. iOS's twin opens [ApprovalMail.url] (iOS's only way). */
 internal object ApprovalMailIntent {
-    fun intent(name: String?, uid: String): Intent =
-        Intent(Intent.ACTION_SENDTO, android.net.Uri.parse(ApprovalMail.url(ApprovalMail.PHONE, name, uid)))
-            .putExtra(Intent.EXTRA_EMAIL, arrayOf(ApprovalMail.TO))
-            .putExtra(Intent.EXTRA_SUBJECT, ApprovalMail.SUBJECT)
-            .putExtra(Intent.EXTRA_TEXT, ApprovalMail.body(ApprovalMail.PHONE, name, uid))
+    /** The intent's parts, pure (the JVM tests pin them: Robolectric is not in the project). */
+    data class Parts(val action: String, val data: String, val to: List<String>, val subject: String, val text: String)
+
+    fun parts(name: String?, uid: String): Parts = Parts(
+        action = Intent.ACTION_SENDTO,
+        data = "mailto:",
+        to = listOf(ApprovalMail.TO),
+        subject = ApprovalMail.SUBJECT,
+        text = ApprovalMail.body(ApprovalMail.PHONE, name, uid),
+    )
+
+    fun intent(parts: Parts): Intent =
+        Intent(parts.action, android.net.Uri.parse(parts.data))
+            .putExtra(Intent.EXTRA_EMAIL, parts.to.toTypedArray())
+            .putExtra(Intent.EXTRA_SUBJECT, parts.subject)
+            .putExtra(Intent.EXTRA_TEXT, parts.text)
 
     fun open(context: android.content.Context, name: String?, uid: String): Boolean = try {
-        context.startActivity(intent(name, uid))
+        context.startActivity(intent(parts(name, uid)))
         true
     } catch (e: android.content.ActivityNotFoundException) {
         false
