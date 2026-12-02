@@ -37,8 +37,9 @@ SPEC §15 are signed off.
 ## Guarantees
 
 See [GUARANTEES.md](GUARANTEES.md): no subscription, no ads, no telemetry;
-no caps on logging expenses (one limit on sharing: a group's cloud copy takes
-up to 2,000 changes a day); no paid tiers; full open-format export in one
+no cap on logging an expense (one limit applies to sharing: a group's copy in
+SKIPTI's cloud takes up to 2,000 changes a day, and anything past that stays on
+your phone and goes up the next day); no paid tiers; full open-format export in one
 tap; your own ledger fully functional offline with no account; no third-party
 network origins beyond SKIPTI's cloud, sign-in, notifications and app attestation; only you and
 your groups' members can read your data.
