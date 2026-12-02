@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -330,6 +331,10 @@ object BarDecisions {
 
     /** A pill label's size in dp: the scaled 17 ([scaledDp], the font scale's), 17 to [PILL_TEXT_CAP]. */
     fun pillTextDp(scaledDp: Float): Float = barTextDp(scaledDp, PILL_TEXT_CAP)
+
+    /** D-267 fix wave: the add flow's step words ("2 of 3") in dp: the scaled 13 ([scaledDp], the font scale's), stopping
+     *  at the bar's cap ([PILL_TEXT_CAP], 20) as iOS's do (`TitleStyle.barButtonCap`); no floor (they are not bar text). */
+    fun stepTextDp(scaledDp: Float): Float = scaledDp.coerceAtMost(PILL_TEXT_CAP)
 
     /** A pill's whole node, dp, for a label [labelDp] wide: the label, [PILL_SIDE_PADDING] each side, and its inset in
      *  the target. */
@@ -886,6 +891,42 @@ fun SheetPage(
             }
         }
         if (actions != null) FormActionBar(actions)
+    }
+}
+
+/** D-267: the add flow's bar (the approved prototype's nav): the sheet's Cancel pill, or the back chevron on a later page
+ *  (never a "Back" word), the page's title centred, and where the page is in the flow ("2 of 3") at the end, dim. The
+ *  ground comes in as [scroll] moves, as every bar's does. The twin of iOS's add flow toolbar. */
+@Composable
+fun StepBar(
+    title: String,
+    step: String,
+    onCancel: (() -> Unit)?,
+    onBack: (() -> Unit)?,
+    scroll: ScrollState? = null,
+    backdrop: Backdrop? = null,
+) {
+    val dark = isSystemInDarkTheme()
+    val groundOn by remember(scroll) { derivedStateOf { BarDecisions.barGroundShown(scroll?.value ?: 0) } }
+    BarFrame(
+        dark, groundOn,
+        start = when {
+            onBack != null -> ({ BackButton(dark, onBack) })
+            onCancel != null -> ({ BarPill(BarDecisions.CANCEL_LABEL, dark, true, false, onCancel) })
+            else -> null
+        },
+        end = {
+            val size = with(LocalDensity.current) { BarDecisions.stepTextDp(AddFlowLook.HELP_SIZE.sp.toDp().value).dp.toSp() }
+            Text(
+                step,
+                style = Type.body(dark).copy(fontSize = size, fontWeight = FontWeight.Medium, color = Tok.textDim(dark)),
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = BarDecisions.PILL_TARGET_INSET.dp + 8.dp),
+            )
+        },
+        backdrop = backdrop,
+    ) {
+        InlineTitle(title, BarForm.SHEET, dark, 1f, heading = true)
     }
 }
 

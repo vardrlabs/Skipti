@@ -519,6 +519,22 @@ fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterInt32: FfiConverterPrimitive {
+    typealias FfiType = Int32
+    typealias SwiftType = Int32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Int32, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
     typealias FfiType = UInt64
     typealias SwiftType = UInt64
@@ -8820,6 +8836,195 @@ public func FfiConverterTypeStoreError_lower(_ value: StoreError) -> RustBuffer 
 }
 
 
+/**
+ * The three answers to "When?".
+ */
+
+public enum WhenChoice: Equatable, Hashable {
+    
+    case today
+    case yesterday
+    /**
+     * A local calendar day from the day picker: year, month 1 to 12, day
+     * 1 to the month's length (proleptic Gregorian).
+     */
+    case day(year: Int32, month: UInt8, day: UInt8
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension WhenChoice: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeWhenChoice: FfiConverterRustBuffer {
+    typealias SwiftType = WhenChoice
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> WhenChoice {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .today
+        
+        case 2: return .yesterday
+        
+        case 3: return .day(year: try FfiConverterInt32.read(from: &buf), month: try FfiConverterUInt8.read(from: &buf), day: try FfiConverterUInt8.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: WhenChoice, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .today:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .yesterday:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .day(year,month,day):
+            writeInt(&buf, Int32(3))
+            FfiConverterInt32.write(year, into: &buf)
+            FfiConverterUInt8.write(month, into: &buf)
+            FfiConverterUInt8.write(day, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWhenChoice_lift(_ buf: RustBuffer) throws -> WhenChoice {
+    return try FfiConverterTypeWhenChoice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWhenChoice_lower(_ value: WhenChoice) -> RustBuffer {
+    return FfiConverterTypeWhenChoice.lower(value)
+}
+
+
+
+public 
+enum WhenError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * The picked day is after today's local day.
+     */
+    case FutureDay
+    /**
+     * Not a real calendar day (month 13, February 30, a 29 February
+     * outside a leap year).
+     */
+    case InvalidDay
+    /**
+     * An offset outside UTC-14:00 to UTC+14:00 (every zone in use lies
+     * inside it).
+     */
+    case InvalidOffset
+    /**
+     * The instant would fall before 1970-01-01T00:00Z, or `now_ms` is
+     * beyond year 9999.
+     */
+    case OutOfRange
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension WhenError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeWhenError: FfiConverterRustBuffer {
+    typealias SwiftType = WhenError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> WhenError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .FutureDay
+        case 2: return .InvalidDay
+        case 3: return .InvalidOffset
+        case 4: return .OutOfRange
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: WhenError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .FutureDay:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .InvalidDay:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .InvalidOffset:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .OutOfRange:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWhenError_lift(_ buf: RustBuffer) throws -> WhenError {
+    return try FfiConverterTypeWhenError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWhenError_lower(_ value: WhenError) -> RustBuffer {
+    return FfiConverterTypeWhenError.lower(value)
+}
+
+
 
 
 /**
@@ -11436,6 +11641,24 @@ public func ffiQrEncode(text: String)throws  -> QrOut  {
     )
 })
 }
+/**
+ * D-267: the categories page 2 shows beside the suggestion: the most
+ * recently used distinct ones among the live (not deleted) projected
+ * expenses, newest first by date (`timestamp_ms`, else `added_at_ms`),
+ * then creation time, then id; `exclude` (the suggestion) and any id that
+ * is not a live assignable leaf of `tree` skipped; at most `limit`.
+ */
+public func ffiRecentCategories(expenses: [ProjectedExpenseOut], tree: CategoryTree, exclude: String?, limit: UInt32) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_skipti_core_fn_func_ffi_recent_categories(
+        FfiConverterSequenceTypeProjectedExpenseOut.lower(expenses),
+        FfiConverterTypeCategoryTree_lower(tree),
+        FfiConverterOptionString.lower(exclude),
+        FfiConverterUInt32.lower(limit),uniffiCallStatus
+    )
+})
+}
 public func ffiRedistributeEqual(balanceMinor: Int64, members: [String])throws  -> [IdAmount]  {
     return try  FfiConverterSequenceTypeIdAmount.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
@@ -11578,6 +11801,22 @@ public func ffiSplitCompute(totalMinor: Int64, currencyCode: String, members: [S
 })
 }
 /**
+ * D-267: page 2's suggested category for the add flow's note (decision
+ * 359): a merchant from the table at any word of the note, else a live
+ * leaf's own name in it, else `None`. Order and tie-breaks:
+ * `merki::suggest`. No score: every match is "from your note".
+ */
+public func ffiSuggestCategoryForNote(tree: CategoryTree, table: MerchantTable, note: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_skipti_core_fn_func_ffi_suggest_category_for_note(
+        FfiConverterTypeCategoryTree_lower(tree),
+        FfiConverterTypeMerchantTable_lower(table),
+        FfiConverterString.lower(note),uniffiCallStatus
+    )
+})
+}
+/**
  * See `sync_key_generate`: 36 random bytes born in core (iOS's device id source).
  */
 public func ffiSyncKeyGenerate() -> Data  {
@@ -11596,6 +11835,27 @@ public func ffiUnpinGroup(pins: String, groupId: String) -> String  {
     uniffi_skipti_core_fn_func_ffi_unpin_group(
         FfiConverterString.lower(pins),
         FfiConverterString.lower(groupId),uniffiCallStatus
+    )
+})
+}
+/**
+ * D-267: the `timestampMs` an expense creation saves for the add flow's
+ * "When?" (decisions 358 and 367): Today is `now_ms`; Yesterday or a
+ * picked day is that local day at the current local time of day; a day
+ * after today is refused, an instant after now is clamped to now. Offsets
+ * are minutes east of UTC: `offset_now_minutes` in force at `now_ms`,
+ * `offset_target_minutes` in force on the target day (call once with the
+ * current offset, read the zone's offset at the instant returned, call
+ * again with it). The full rule: `crate::when`.
+ */
+public func ffiWhenTimestamp(choice: WhenChoice, nowMs: UInt64, offsetNowMinutes: Int32, offsetTargetMinutes: Int32)throws  -> UInt64  {
+    return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeWhenError_lift) {
+        uniffiCallStatus in
+    uniffi_skipti_core_fn_func_ffi_when_timestamp(
+        FfiConverterTypeWhenChoice_lower(choice),
+        FfiConverterUInt64.lower(nowMs),
+        FfiConverterInt32.lower(offsetNowMinutes),
+        FfiConverterInt32.lower(offsetTargetMinutes),uniffiCallStatus
     )
 })
 }
@@ -11899,6 +12159,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_skipti_core_checksum_func_ffi_qr_encode() != 62121) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_skipti_core_checksum_func_ffi_recent_categories() != 50658) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_skipti_core_checksum_func_ffi_redistribute_equal() != 43150) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11935,10 +12198,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_skipti_core_checksum_func_ffi_split_compute() != 43791) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_skipti_core_checksum_func_ffi_suggest_category_for_note() != 20436) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_skipti_core_checksum_func_ffi_sync_key_generate() != 11587) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_skipti_core_checksum_func_ffi_unpin_group() != 54083) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_skipti_core_checksum_func_ffi_when_timestamp() != 58929) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_skipti_core_checksum_func_ffi_write_as_expense() != 37948) {

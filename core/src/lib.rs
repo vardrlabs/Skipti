@@ -11,6 +11,7 @@ pub mod norn;
 pub mod overview;
 pub mod qr;
 pub mod straumr;
+pub mod when;
 
 // SQLCipher cannot target wasm32; the web shell brings its own store per
 // SPEC §10.2 (IndexedDB, records encrypted individually).

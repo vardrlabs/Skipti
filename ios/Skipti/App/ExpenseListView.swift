@@ -232,12 +232,8 @@ struct ExpenseListView: View {
         .navigationDestination(isPresented: $openSpending) { SpendingScreen(fromJustMeHeader: true) } // decision 206
         .sheet(item: $editing) { target in
             NavigationStack {
-                AddExpenseScreen(onSaved: { editing = nil; load() }, editing: target)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { editing = nil }.barButtonText().barTint()
-                        }
-                    }
+                // D-267: the screen owns its bar's Cancel (on every page of an edit).
+                AddExpenseScreen(onSaved: { editing = nil; load() }, onCancel: { editing = nil }, editing: target)
             }
         }
         // D-178: read again when sync brings records.

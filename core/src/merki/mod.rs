@@ -24,6 +24,7 @@
 use crate::money::Currency;
 
 pub mod auto;
+pub mod suggest;
 use serde::{Deserialize, Serialize};
 
 pub const MAX_DEPTH: usize = 2;

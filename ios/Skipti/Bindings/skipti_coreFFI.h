@@ -609,6 +609,11 @@ RustBuffer uniffi_skipti_core_fn_func_ffi_project_groups(RustBuffer records, Rus
 RustBuffer uniffi_skipti_core_fn_func_ffi_qr_encode(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_RECENT_CATEGORIES
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_RECENT_CATEGORIES
+RustBuffer uniffi_skipti_core_fn_func_ffi_recent_categories(RustBuffer expenses, RustBuffer tree, RustBuffer exclude, uint32_t limit, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_REDISTRIBUTE_EQUAL
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_REDISTRIBUTE_EQUAL
 RustBuffer uniffi_skipti_core_fn_func_ffi_redistribute_equal(int64_t balance_minor, RustBuffer members, RustCallStatus *_Nonnull out_status
@@ -670,6 +675,11 @@ RustBuffer uniffi_skipti_core_fn_func_ffi_snapshot_personal(RustBuffer snapshot,
 RustBuffer uniffi_skipti_core_fn_func_ffi_split_compute(int64_t total_minor, RustBuffer currency_code, RustBuffer members, RustBuffer spec, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_SUGGEST_CATEGORY_FOR_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_SUGGEST_CATEGORY_FOR_NOTE
+RustBuffer uniffi_skipti_core_fn_func_ffi_suggest_category_for_note(RustBuffer tree, RustBuffer table, RustBuffer note, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_SYNC_KEY_GENERATE
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_SYNC_KEY_GENERATE
 RustBuffer uniffi_skipti_core_fn_func_ffi_sync_key_generate(RustCallStatus *_Nonnull out_status
@@ -679,6 +689,11 @@ RustBuffer uniffi_skipti_core_fn_func_ffi_sync_key_generate(RustCallStatus *_Non
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_UNPIN_GROUP
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_UNPIN_GROUP
 RustBuffer uniffi_skipti_core_fn_func_ffi_unpin_group(RustBuffer pins, RustBuffer group_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_WHEN_TIMESTAMP
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_WHEN_TIMESTAMP
+uint64_t uniffi_skipti_core_fn_func_ffi_when_timestamp(RustBuffer choice, uint64_t now_ms, int32_t offset_now_minutes, int32_t offset_target_minutes, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_WRITE_AS_EXPENSE
@@ -1311,6 +1326,12 @@ uint16_t uniffi_skipti_core_checksum_func_ffi_qr_encode(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_RECENT_CATEGORIES
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_RECENT_CATEGORIES
+uint16_t uniffi_skipti_core_checksum_func_ffi_recent_categories(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_REDISTRIBUTE_EQUAL
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_REDISTRIBUTE_EQUAL
 uint16_t uniffi_skipti_core_checksum_func_ffi_redistribute_equal(void
@@ -1383,6 +1404,12 @@ uint16_t uniffi_skipti_core_checksum_func_ffi_split_compute(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_SUGGEST_CATEGORY_FOR_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_SUGGEST_CATEGORY_FOR_NOTE
+uint16_t uniffi_skipti_core_checksum_func_ffi_suggest_category_for_note(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_SYNC_KEY_GENERATE
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_SYNC_KEY_GENERATE
 uint16_t uniffi_skipti_core_checksum_func_ffi_sync_key_generate(void
@@ -1392,6 +1419,12 @@ uint16_t uniffi_skipti_core_checksum_func_ffi_sync_key_generate(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_UNPIN_GROUP
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_UNPIN_GROUP
 uint16_t uniffi_skipti_core_checksum_func_ffi_unpin_group(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_WHEN_TIMESTAMP
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_WHEN_TIMESTAMP
+uint16_t uniffi_skipti_core_checksum_func_ffi_when_timestamp(void
     
 );
 #endif

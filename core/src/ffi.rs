@@ -3633,6 +3633,66 @@ pub fn ffi_auto_categorise(
     crate::merki::auto::auto_categorise(&tree, &table, &rules, &context)
 }
 
+/// D-267: page 2's suggested category for the add flow's note (decision
+/// 359): a merchant from the table at any word of the note, else a live
+/// leaf's own name in it, else `None`. Order and tie-breaks:
+/// `merki::suggest`. No score: every match is "from your note".
+#[uniffi::export]
+pub fn ffi_suggest_category_for_note(
+    tree: crate::merki::CategoryTree,
+    table: crate::merki::auto::MerchantTable,
+    note: String,
+) -> Option<String> {
+    crate::merki::suggest::suggest_for_note(&tree, &table, &note)
+}
+
+/// D-267: the categories page 2 shows beside the suggestion: the most
+/// recently used distinct ones among the live (not deleted) projected
+/// expenses, newest first by date (`timestamp_ms`, else `added_at_ms`),
+/// then creation time, then id; `exclude` (the suggestion) and any id that
+/// is not a live assignable leaf of `tree` skipped; at most `limit`.
+#[uniffi::export]
+pub fn ffi_recent_categories(
+    expenses: Vec<ProjectedExpenseOut>,
+    tree: crate::merki::CategoryTree,
+    exclude: Option<String>,
+    limit: u32,
+) -> Vec<String> {
+    let uses: Vec<crate::merki::suggest::CategoryUse<'_>> = expenses
+        .iter()
+        .filter(|e| !e.deleted)
+        .filter_map(|e| {
+            e.category
+                .as_deref()
+                .map(|category| crate::merki::suggest::CategoryUse {
+                    category,
+                    when_ms: e.timestamp_ms.unwrap_or(e.added_at_ms),
+                    added_at_ms: e.added_at_ms,
+                    id: &e.id,
+                })
+        })
+        .collect();
+    crate::merki::suggest::recent_categories(&tree, &uses, exclude.as_deref(), limit as usize)
+}
+
+/// D-267: the `timestampMs` an expense creation saves for the add flow's
+/// "When?" (decisions 358 and 367): Today is `now_ms`; Yesterday or a
+/// picked day is that local day at the current local time of day; a day
+/// after today is refused, an instant after now is clamped to now. Offsets
+/// are minutes east of UTC: `offset_now_minutes` in force at `now_ms`,
+/// `offset_target_minutes` in force on the target day (call once with the
+/// current offset, read the zone's offset at the instant returned, call
+/// again with it). The full rule: `crate::when`.
+#[uniffi::export]
+pub fn ffi_when_timestamp(
+    choice: crate::when::WhenChoice,
+    now_ms: u64,
+    offset_now_minutes: i32,
+    offset_target_minutes: i32,
+) -> Result<u64, crate::when::WhenError> {
+    crate::when::when_timestamp(choice, now_ms, offset_now_minutes, offset_target_minutes)
+}
+
 #[uniffi::export]
 pub fn ffi_apply_import_plan(
     existing: LedgerSnapshot,
@@ -9281,5 +9341,134 @@ mod merki_ffi_tests {
         let b = ffi_auto_categorise(tree, table, vec![], ctx).unwrap();
         assert_eq!(a, b, "the same merchant classifies identically, every run");
         assert!(a.is_some(), "uber eats is in the bundled starter table");
+    }
+}
+
+#[cfg(test)]
+mod add_flow_ffi_tests {
+    //! D-267: the add flow's three core calls through the FFI types the
+    //! shells hold. The rules themselves are pinned in `when` and
+    //! `merki::suggest`; these pin what the FFI layer adds: deleted
+    //! expenses and uncategorised ones are not "used", the date falls back
+    //! to the creation time, and the calls are wired to the right rules.
+    use super::{
+        ffi_category_tree_default, ffi_merchant_table_bundled, ffi_recent_categories,
+        ffi_suggest_category_for_note, ffi_when_timestamp, ExpenseInput, ProjectedExpenseOut,
+    };
+    use crate::when::{WhenChoice, WhenError};
+
+    fn leaf(tree: &crate::merki::CategoryTree, name: &str) -> String {
+        tree.assignable_leaves()
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .id
+            .clone()
+    }
+
+    fn spent(
+        id: &str,
+        category: Option<&str>,
+        timestamp_ms: Option<u64>,
+        added_at_ms: u64,
+        deleted: bool,
+    ) -> ProjectedExpenseOut {
+        ProjectedExpenseOut {
+            id: id.into(),
+            expense: ExpenseInput {
+                payer: "11".repeat(16),
+                paid_minor: 500,
+                currency_code: "USD".into(),
+                shares: vec![],
+                group: None,
+                conversion: None,
+            },
+            note: Some("lunch".into()),
+            category: category.map(str::to_string),
+            timestamp_ms,
+            added_by: None,
+            added_at_ms,
+            deleted,
+            last_edited_at_ms: None,
+            last_edited_by: None,
+            seen: vec![],
+            money_conflict: vec![],
+        }
+    }
+
+    #[test]
+    fn recents_skip_deleted_and_uncategorised_expenses() {
+        let tree = ffi_category_tree_default();
+        let (g, r, c) = (
+            leaf(&tree, "Groceries"),
+            leaf(&tree, "Restaurants"),
+            leaf(&tree, "Cafés"),
+        );
+        let expenses = vec![
+            spent("a", Some(&g), Some(100), 100, false),
+            spent("b", Some(&r), Some(900), 900, true),
+            spent("c", None, Some(800), 800, false),
+            spent("d", Some(&c), Some(300), 300, false),
+        ];
+        assert_eq!(
+            ffi_recent_categories(expenses, tree, None, 2),
+            vec![c, g],
+            "the deleted Restaurants expense is not a recent use"
+        );
+    }
+
+    #[test]
+    fn recents_date_an_expense_without_a_timestamp_by_its_creation() {
+        let tree = ffi_category_tree_default();
+        let (g, r) = (leaf(&tree, "Groceries"), leaf(&tree, "Restaurants"));
+        // Groceries carries no timestamp but was created at 700; Restaurants
+        // was backdated to 500 although created at 1000.
+        let expenses = vec![
+            spent("a", Some(&g), None, 700, false),
+            spent("b", Some(&r), Some(500), 1000, false),
+        ];
+        assert_eq!(
+            ffi_recent_categories(expenses.clone(), tree.clone(), None, 2),
+            vec![g.clone(), r.clone()]
+        );
+        assert_eq!(ffi_recent_categories(expenses, tree, Some(g), 2), vec![r]);
+    }
+
+    #[test]
+    fn the_note_suggestion_and_when_cross_the_boundary() {
+        let tree = ffi_category_tree_default();
+        let delivery = leaf(&tree, "Delivery");
+        assert_eq!(
+            ffi_suggest_category_for_note(
+                tree.clone(),
+                ffi_merchant_table_bundled(),
+                "Dinner from Swiggy".into()
+            ),
+            Some(delivery)
+        );
+        assert_eq!(
+            ffi_suggest_category_for_note(tree, ffi_merchant_table_bundled(), "Pizza night".into()),
+            None
+        );
+        // 2026-12-01T14:37:21.123Z; yesterday at UTC+05:30 is 2026-11-30 at
+        // the same local time (.drafts/052/u4/when_golden.py).
+        let now = 1_796_135_841_123;
+        assert_eq!(
+            ffi_when_timestamp(WhenChoice::Yesterday, now, 330, 330),
+            Ok(now - 86_400_000)
+        );
+        assert_eq!(
+            ffi_when_timestamp(
+                WhenChoice::Day {
+                    year: 2026,
+                    month: 12,
+                    day: 25
+                },
+                now,
+                330,
+                330
+            ),
+            Err(WhenError::FutureDay)
+        );
     }
 }

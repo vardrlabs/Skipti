@@ -69,13 +69,16 @@ class AuditFixesTest {
      *  was set only after the IO work returned), the button reads it, and a failure lets go. */
     @Test
     fun add_expense_takes_its_latch_before_launching_the_save() {
+        // D-267 (amended on purpose): the save is one function every Add expense and Save changes button calls.
         val screen = body("AddExpenseScreen.kt", "fun AddExpenseScreen(")
-        val click = screen.substringAfter("label = when {").substringBefore("{ (minor, code) ->")
-        assertTrue("enabled reads the latch", "!saving.busy" in click)
-        val begin = click.indexOf("if (saved || !saving.begin()) return@PrimaryAction")
+        assertTrue("enabled reads the latch", "val canAdd = amountReady && !saved && !saving.busy" in screen)
+        val click = screen.substringAfter("fun save() {").substringBefore("{ (minor, code) ->")
+        val begin = click.indexOf("if (saved || !saving.begin()) return")
         val launch = click.indexOf("scope.launch {")
         assertTrue("the latch is taken first", begin in 0 until launch)
-        assertTrue("a failed save lets go", "error = result\n                            saving.release()" in screen)
+        assertTrue("a failed save lets go", "error = result\n                saving.release()" in screen)
+        // D-267 fix wave: each through the settle rule too (AddFlowTest pins it), and TalkBack's Add action alike.
+        assertEquals("every Add and Save button saves through it", 3, Regex("""onClick = \{ settled \{ save\(\) \} \}""").findAll(screen).count())
     }
 
     @Test
@@ -262,7 +265,8 @@ class AuditFixesTest {
         assertEquals("x".repeat(1_000), AddExpenseUi.capNote("x".repeat(1_000)))
         assertEquals("x".repeat(1_000), AddExpenseUi.capNote("x".repeat(1_001)))
         assertEquals("a pasted essay keeps its start", "y".repeat(1_000), AddExpenseUi.capNote("y".repeat(1_000) + "z".repeat(5_000)))
-        assertTrue("FieldRow(note, { note = AddExpenseUi.capNote(it) }" in body("AddExpenseScreen.kt", "fun AddExpenseScreen("))
+        // D-267 (amended on purpose): page 1's note field caps what it takes.
+        assertTrue("note = AddExpenseUi.capNote(it)" in body("AddExpenseScreen.kt", "fun AddExpenseScreen("))
         // The cap at core's: a capped note is written (the shell never offers what core refuses).
         val store = device("note")
         val me = store.setYourName("Asha").id
