@@ -2298,7 +2298,22 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   largest sizes); from accessibility XL up, beyond Android's 200%, a row puts its amount under its words; the card hero
   and the growing hero share one ground; the hero rows join `homeShape`. Found on the way, outside this unit and handed
   to the fix wave: the EXISTING curtain blurs differ between the shells by about 1.5x (iOS `.blur(9/14)` draws sigma
-  about 8.5/13.2, Android's `BlurEffect(9/14 dp)` about 5.7/8.6). Status: in D-268.
+  about 8.5/13.2, Android's `BlurEffect(9/14 dp)` 5.39/8.27 dp at 2.625 density; Corrected by the twin review, which first read 5.7/8.6). Status: in D-268.
+- **393 (D-268, mine; the twin review's triage):** (1) Balance's night curtains get their own strength,
+  `auroraBalanceCurtains`, derived by porting the prototype's `curtains()` into `sky_floors.py` and matching its
+  top-band brightness at the same width (the review measured p95 luminance 0.143 in the prototype against 0.022 and
+  0.025 on the phones; it expects about 0.85 to 0.9); every other screen keeps today's page strength. (2) The scrim
+  stops reading as a plate: the stars are shaded down inside each word's zone only (a soft mask in the sky's own
+  drawing), and each text run gets its own small scrim only as strong as the curtains need there (none behind the glass
+  rows or chips, which already blur their own ground), values from `sky_floors.py`; the fallback is a per-run scrim
+  with pad 4, feather 16, 8 rings, corner 8. (3) One shared curtain-blur conversion per shell so the existing Aurora
+  page art and hero match across phones: Android radius = (sigma px - 0.5) / 0.57735, iOS radius = sigma / 0.94, from
+  twin constants (the Look Book's 9 and 14), parity-tested; every Aurora page and the Aurora hero change together, the
+  floors unaffected. (4) The review's Minors: Android's insight-row amount shrinks to 0.6 as iOS's; per-frame
+  allocations in both scene renderers moved out of the frame; dead `WhoOwes` and `OverviewCopy` across words removed on
+  both; the rest (M4, M5, M8, M9) fixed or recorded by the wave on evidence. For you: the approved prototype itself
+  breaks the floors under its own words (faint text about 2.2:1 over its curtain), which is why the phones cannot draw
+  it exactly. Status: in D-268's fix wave.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
