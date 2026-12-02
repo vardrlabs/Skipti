@@ -77,7 +77,8 @@ class AuditFixesTest {
         val launch = click.indexOf("scope.launch {")
         assertTrue("the latch is taken first", begin in 0 until launch)
         assertTrue("a failed save lets go", "error = result\n                saving.release()" in screen)
-        assertEquals("every Add and Save button saves through it", 3, Regex("""onClick = \{ save\(\) \}""").findAll(screen).count())
+        // D-267 fix wave: each through the settle rule too (AddFlowTest pins it), and TalkBack's Add action alike.
+        assertEquals("every Add and Save button saves through it", 3, Regex("""onClick = \{ settled \{ save\(\) \} \}""").findAll(screen).count())
     }
 
     @Test

@@ -876,7 +876,17 @@ internal fun ActionWords(label: String, sub: String?, style: androidx.compose.ui
         return
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = style, maxLines = 1)
+        // D-267 fix wave: at the largest text sizes the label shrinks to its share of the row (iOS's 0.6), never cut.
+        Text(
+            label,
+            style = style,
+            maxLines = 1,
+            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                minFontSize = style.fontSize * AddFlowLook.SEGMENT_MIN_SCALE,
+                maxFontSize = style.fontSize,
+                stepSize = 0.2.sp,
+            ),
+        )
         Text(
             sub,
             style = Type.body(dark).copy(fontSize = AddFlowLook.SUB_SIZE.sp, color = style.color.copy(alpha = SUB_ALPHA)),

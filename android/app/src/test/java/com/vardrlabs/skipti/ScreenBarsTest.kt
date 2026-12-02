@@ -180,10 +180,11 @@ class ScreenBarsTest {
         assertEquals(2, Regex("""^\s+UsernameScreen\(""", RegexOption.MULTILINE).findAll(username).count())
     }
 
-    /** iOS: the add and edit form's bar says Cancel on both (HomeShell.swift:179-181, ExpenseListView.swift:198,
-     *  ExpenseDetailView.swift:57); its title is LARGE under the bar and Save is the pinned primary button. */
+    /** iOS: the add and edit form's bar says Cancel on both (HomeShell.swift, ExpenseListView.swift,
+     *  ExpenseDetailView.swift); since D-267 its title is INLINE on the add flow's bar (decision 390) and Save is the
+     *  pinned primary button. (D-267 fix wave: renamed from "...has a large title...", stale since the inline title.) */
     @Test
-    fun the_add_and_edit_form_says_cancel_on_both_and_has_a_large_title_and_a_pinned_save() {
+    fun the_add_and_edit_form_says_cancel_on_both_and_has_an_inline_title_and_a_pinned_save() {
         // D-267 (decisions 357 to 360; amended on purpose): the form is three pages on the add flow's bar. Its titles are
         // the step model's ("New expense" or "Edit expense", "Details", "Split", centred, no large title: the approved
         // prototype); Cancel on page 1 and on every page of an edit, the bar's back chevron on a new expense's later

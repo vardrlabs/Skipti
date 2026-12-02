@@ -208,7 +208,7 @@ final class AddFlowTests: XCTestCase {
         // The screen saves core's time on both paths.
         let save = try slice(try appSource("AddExpenseScreen.swift"), from: "    private func save() {", to: "\n    }\n")
         XCTAssertTrue(save.contains("guard let choice = AddFlow.whenChoice(whenPick, day: pickedDay) else { throw WhenError.InvalidDay }"))
-        XCTAssertTrue(save.contains("let whenMs = try AddFlow.timestamp(choice, nowMs: UInt64(Self.nowMs), zone: .current)"))
+        XCTAssertTrue(save.contains("whenMs = try AddFlow.timestamp(choice, nowMs: UInt64(Self.nowMs), zone: .current)"))  // D-267 fix wave: new only
     }
 
     /// Decision 377: across a daylight saving change the second call (the zone's offset at the first answer) keeps the
@@ -525,6 +525,9 @@ final class AddFlowTests: XCTestCase {
         let t = try appSource("AddExpenseScreen.swift")
         let save = try slice(t, from: "    private func save() {", to: "\n    }\n")
         XCTAssertTrue(save.contains("timestampMs: whenMs,"), "a group's expense at that time")
+        // D-267 fix wave: only a new expense asks core for its time (an edit never computes one, nor fails on one).
+        XCTAssertTrue(save.contains("if editing == nil {\n                guard let choice = AddFlow.whenChoice(whenPick, day: pickedDay) else { throw WhenError.InvalidDay }\n                whenMs = try AddFlow.timestamp("))
+        XCTAssertEqual(count(save, "AddFlow.timestamp("), 1, "one call to core's When?")
         XCTAssertTrue(save.contains("try saveJustMe(total: total, whenMs: whenMs)"))
         let justMe = try slice(t, from: "    private func saveJustMe(total: Int64, whenMs: UInt64) throws {", to: "\n    }\n")
         XCTAssertTrue(justMe.contains("note: note.isEmpty ? nil : note, category: selectedCategoryID,\n                                                         nowMs: whenMs))"),
@@ -605,6 +608,70 @@ final class AddFlowTests: XCTestCase {
         XCTAssertTrue(t.contains("private var cardAmount: String { money(amountMinor ?? 0, currency) }"), "every amount drawn is core's")
         XCTAssertTrue(t.contains("(try? ffiMoneyFormat(minorUnits: minor, currencyCode: code, locale: AppLocale.current)) ?? Placeholder.none"))
         XCTAssertTrue(t.contains("let total = try AmountEntry.parse(amountText, currency: currency)"), "Save reads through core's typed parser")
+    }
+
+    // MARK: - D-267 fix wave: the twin review's findings
+
+    /// A page change takes the next tap on the bar's actions only once it has settled (the travel's 520 ms), so a quick
+    /// second tap on Next or Split never lands on the next page's Add (both phones; Android's twin).
+    func testAQuickSecondTapNeverLandsOnTheNextPagesAdd() throws {
+        XCTAssertEqual(AddFlowLook.pageSettleMs, 520)
+        XCTAssertFalse(AddFlow.takesTap(sinceChangeMs: 0), "the tap right after a page change")
+        XCTAssertFalse(AddFlow.takesTap(sinceChangeMs: Int64(AddFlowLook.pageSettleMs) - 1))
+        XCTAssertTrue(AddFlow.takesTap(sinceChangeMs: Int64(AddFlowLook.pageSettleMs)), "once settled")
+        XCTAssertTrue(AddFlow.takesTap(sinceChangeMs: 60_000), "an edit opened long ago")
+        let t = try appSource("AddExpenseScreen.swift")
+        let goTo = try slice(t, from: "    private func goTo(_ next: AddStep, then: (() -> Void)? = nil) {", to: "\n    }\n")
+        XCTAssertTrue(goTo.contains("pageChangedAt = Self.uptimeMs"), "every page change is timed")
+        XCTAssertTrue(t.contains("if AddFlow.takesTap(sinceChangeMs: Self.uptimeMs - pageChangedAt) { action() }"))
+        let bar = try slice(t, from: "    private func actions(_ step: AddStep) -> some View {", to: "\n    }\n")
+        XCTAssertTrue(bar.contains("Button { settled { next() } }"), "Next")
+        XCTAssertTrue(bar.contains("Button { settled { goTo(.split) } }"), "Split")
+        XCTAssertEqual(count(bar, "Button { settled { save() } }"), 3, "every Add and Save")
+        XCTAssertFalse(bar.contains("Button { save() }"), "no bare save in the bar")
+    }
+
+    /// Page 2 shows why Add is held: the same problem line page 3 shows, over the two buttons; nothing when it is not held,
+    /// and never a line that is not a problem. Add's VoiceOver hint is one twin string with Android's TalkBack hint.
+    func testPageTwoSaysWhyAddIsHeldAndAddHasItsHint() throws {
+        let warn = AddResult(label: AddFlowCopy.leftToShare, amount: "$5.00", tone: .warn)
+        XCTAssertEqual(AddFlow.heldReason(held: true, result: warn), warn)
+        XCTAssertNil(AddFlow.heldReason(held: false, result: warn), "not held")
+        XCTAssertNil(AddFlow.heldReason(held: true, result: nil), "no line")
+        XCTAssertNil(AddFlow.heldReason(held: true, result: AddResult(label: AddFlowCopy.getBack, amount: "$1.00", tone: .get)),
+                     "never a line that is not a problem")
+        let t = try appSource("AddExpenseScreen.swift")
+        XCTAssertTrue(t.contains("if let reason = AddFlow.heldReason(held: held, result: resultLine) { ResultLine(result: reason) }"))
+        XCTAssertTrue(t.contains("if let resultLine { ResultLine(result: resultLine) }"), "page 3 draws the same line")
+        XCTAssertEqual(AddFlow.addHint(editing: false), "Records this expense in your ledger. It does not move money.")
+        XCTAssertEqual(AddFlow.addHint(editing: true), "Records this change in your ledger. The earlier version is kept.")
+        XCTAssertTrue(t.contains("private var saveHint: String { AddFlow.addHint(editing: editing != nil) }"))
+        XCTAssertEqual(count(t, ".accessibilityHint(saveHint)"), 3, "every Add and Save carries it")
+        XCTAssertEqual(AddFlow.spoken(warn), "Left to share out, $5.00")
+        XCTAssertEqual(AddFlow.spoken(AddResult(label: AddFlowCopy.nothingChanges, amount: nil, tone: .plain)), AddFlowCopy.nothingChanges)
+    }
+
+    /// Screen readers: a category tile is a selected button on both phones; the help line and the result line are announced
+    /// politely when they change, as Android's live regions announce the same two lines.
+    func testBothPhonesReadTheTilesAndLinesAlike() throws {
+        let t = try appSource("AddExpenseScreen.swift")
+        let tile = try slice(t, from: "private struct CategoryTile: View {", to: "\n}\n")
+        XCTAssertTrue(tile.contains(".accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)"))
+        XCTAssertTrue(t.contains(".onChange(of: AddFlow.noteHelp(note, nudged: nudged, editing: editingMode)) { _, help in\n            if step == .amount, let help { Self.announce(help) }"))
+        XCTAssertTrue(t.contains("Self.announce(AddFlow.spoken(line))"))
+        XCTAssertTrue(t.contains("spoken.accessibilitySpeechAnnouncementPriority = .low"))
+    }
+
+    /// At the largest text sizes the card's amount (to 0.5) and a two-line button's label (to 0.6) shrink to fit, never
+    /// cut, on both phones; the back chevron is the label colour, as Android's and D-217's bar chevron.
+    func testLargeTextShrinksAmountsAndLabelsAndTheChevronIsTheLabelColour() throws {
+        XCTAssertEqual(AddFlowLook.cardAmountMinScale, 0.5)
+        XCTAssertEqual(AddFlowLook.segmentMinScale, 0.6)
+        let t = try appSource("AddExpenseScreen.swift")
+        XCTAssertTrue(t.contains(".minimumScaleFactor(AddFlowLook.cardAmountMinScale)"))
+        XCTAssertTrue(try appSource("DesignTokens.swift").contains("label.lineLimit(1).minimumScaleFactor(AddFlowLook.segmentMinScale)"))
+        XCTAssertTrue(t.contains("LucideIcon(glyph: .chevronLeft, size: 22)\n                    .foregroundStyle(Tokens.text)"))
+        XCTAssertFalse(try slice(t, from: "    private var leftControl: some View {", to: "\n    }\n").contains("groundAccent"))
     }
 
     // MARK: - A whole new expense, through the real store

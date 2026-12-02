@@ -24,17 +24,20 @@
 //! - `offset_target_minutes`: the offset in force on the TARGET day at that
 //!   time of day. It turns the target's local wall time back into an
 //!   instant. Across a DST change the two differ by the shift, and using the
-//!   target day's own offset keeps the wall-clock time (9:40 yesterday is
-//!   9:40 yesterday) and, more importantly, the local DAY: with today's
-//!   offset alone, "Yesterday" at 00:30 the morning after a spring-forward
-//!   change lands at 23:30 two days back.
+//!   target day's own offset keeps the local DAY (the tested case: in New
+//!   York at 00:30 EDT on 2026-03-09, 04:30Z, the morning after the spring
+//!   forward, Yesterday with the target day's offset, EST -300, is 2026-03-08
+//!   00:30 EST = 05:30Z; with today's offset, EDT -240, alone it would be
+//!   04:30Z = 2026-03-07 23:30 EST, the wrong day).
 //!   How a shell gets it: call once with `offset_target_minutes =
 //!   offset_now_minutes`, ask the phone's zone for its offset AT the instant
 //!   that returns, and call again with that offset. (The first instant is
 //!   within an hour of the answer, so the zone's offset there is the target
 //!   day's offset except inside the changeover hour itself, where any of the
 //!   two readings names a valid instant on the chosen day.) For Today the
-//!   target offset is ignored.
+//!   target offset is ignored. A wall time that falls in the target day's
+//!   DST gap (it never happens) or overlap (it happens twice) may shift by up
+//!   to an hour; the day stays right.
 //!
 //! Integer milliseconds throughout (ADR-0002: no floats).
 

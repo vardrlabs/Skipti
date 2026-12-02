@@ -624,7 +624,9 @@ final class ThemeMotionTests: XCTestCase {
         // D-245: the welcome's Skip, its back chevron (decision 198) and its "Welcome to" lead sit on the ground: 5.
         // D-267 (amended on purpose): 7, the add flow's section links (All categories, Change, Done) on the page ground
         // (Android's `groundAccent` links) and its back chevron on the bar, as the welcome's.
-        XCTAssertEqual(try count("Tokens.groundAccent"), 7)
+        // D-267 fix wave (review I2): 6, the add flow's back chevron takes the label colour, as Android's bar chevron and
+        // D-217's (its section links keep the ground accent).
+        XCTAssertEqual(try count("Tokens.groundAccent"), 6)
     }
 
     /// D-225 fix wave (decision 26, review I3, look F4): a section label names what follows and is not faint text, so

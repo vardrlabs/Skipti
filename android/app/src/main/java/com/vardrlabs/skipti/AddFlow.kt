@@ -50,6 +50,8 @@ object AddFlowCopy {
     const val CATEGORY = "Category"
     const val ALL_CATEGORIES = "All categories"
     const val FROM_YOUR_NOTE = "from your note"
+    /** A chosen tile's state to TalkBack (D-267 fix wave): VoiceOver's own word for iOS's selected trait. */
+    const val SELECTED = "Selected"
     const val NO_CATEGORY = "No category"
     const val WHEN = "When?"
     const val TODAY = "Today"
@@ -110,6 +112,10 @@ object AddFlowCopy {
     const val ADDED = "Added"
     const val GO_TO_BALANCE = "Go to Balance"
     const val ADD_ANOTHER = "Add another"
+
+    // Add's hint to TalkBack and VoiceOver (D-267 fix wave: one twin string; iOS's words since D-143).
+    const val ADD_HINT = "Records this expense in your ledger. It does not move money."
+    const val SAVE_HINT = "Records this change in your ledger. The earlier version is kept."
     fun finishSub(note: String, ledger: String): String = if (note.isBlank()) "In $ledger" else "${note.trim()} in $ledger"
 
     /** Every fixed word above, for the em dash and twin tables (the functions at a sample value). */
@@ -121,7 +127,7 @@ object AddFlowCopy {
         addSub(YOU, HOW_EQUALLY), PAID_BY, EQUAL, EXACT, SHARES,
         MORE, PERCENT, ADJUST, ITEMS, PAYER_ONLY, WHOS_IN, TAP_TO_LEAVE_OUT, PAID, IN, LEFT_OUT, OUT, YOU, GET_BACK,
         owe("Sam"), NOTHING_CHANGES, LEFT_TO_SHARE, TOO_MUCH_BY, HOW_JUST_ME, HOW_EQUALLY, howWays(3), HOW_ONLY_YOU,
-        HOW_EXACT, HOW_SHARES, HOW_PERCENT, HOW_ADJUST, HOW_ITEMS, HOW_PAYER_ONLY, ADDED, GO_TO_BALANCE, ADD_ANOTHER,
+        HOW_EXACT, HOW_SHARES, HOW_PERCENT, HOW_ADJUST, HOW_ITEMS, HOW_PAYER_ONLY, ADDED, GO_TO_BALANCE, ADD_ANOTHER, ADD_HINT, SAVE_HINT,
         finishSub("Groceries", "Brooklyn apartment"), finishSub("", "Just me"),
     )
 }
@@ -136,6 +142,8 @@ object AddFlowLook {
     const val BIG_AMOUNT = 68f
     /** The amount on the card of pages 2 and 3, 600 (the prototype's 30). */
     const val CARD_AMOUNT = 30f
+    /** At the largest text sizes the card's amount shrinks to fit, down to this share of its size (never cut). */
+    const val CARD_AMOUNT_MIN_SCALE = 0.5f
     /** The note field's text (17) and its corner. */
     const val NOTE_SIZE = 17f
     const val NOTE_RADIUS = 16
@@ -182,6 +190,10 @@ object AddFlowLook {
     /** The one motion moment: the amount travels from page 1's middle into the card, 520 ms on (.16, 1, .3, 1). */
     const val AMOUNT_TRAVEL_MS = 520
     val TRAVEL_EASE = listOf(0.16, 1.0, 0.3, 1.0)
+
+    /** D-267 fix wave: a page change takes the next tap on the bar's actions only once this long has passed (the
+     *  travel's time), so a quick second tap on Next or Split never lands on the next page's Add. */
+    const val PAGE_SETTLE_MS = 520
 
     /** Next with no note: the field shakes once, 360 ms on the same ease, through these (time, dp) points. */
     const val SHAKE_MS = 360
@@ -339,6 +351,31 @@ object AddFlow {
     /** Shares starts at one share each for the people in (an equal split until a weight changes), so its result line
      *  reads at once and no blank weight counts as none. */
     const val ONE_SHARE = "1"
+
+    /** D-267 fix wave (decision 387 (10), iOS's `sharesBroughtBack`): a person brought back into a Shares split (tapped
+     *  back in, or made the payer) starts at one share, never blank; someone with a weight keeps it; any other kind is
+     *  untouched. */
+    fun sharesBroughtBack(id: String, draft: SplitDraft): SplitDraft {
+        if (draft !is SplitDraft.Shares || !draft.weights[id].isNullOrBlank()) return draft
+        return SplitDraft.Shares(draft.weights + (id to ONE_SHARE))
+    }
+
+    /** D-267 fix wave (decision 387 (11), iOS's `choose`): the kind already chosen, its entries afresh for new people (a
+     *  ledger change, a new group, a reload); Shares starts at one share each, never at none. */
+    fun freshKind(draft: SplitDraft, participants: Set<String>): SplitDraft = when (draft) {
+        is SplitDraft.Shares -> SplitDraft.Shares(participants.associateWith { ONE_SHARE })
+        else -> AddExpenseUi.allKinds.first { it::class == draft::class }
+    }
+
+    /** D-267 fix wave: whether the bar's actions take a tap [sinceChangeMs] after the page last changed (a quick second
+     *  tap on Next or Split would otherwise land on the next page's Add, which sits where they were). */
+    fun takesTap(sinceChangeMs: Long): Boolean = sinceChangeMs >= AddFlowLook.PAGE_SETTLE_MS
+
+    /** D-267 fix wave: page 2's line under the buttons while Add is held: the same problem line page 3 shows. */
+    fun heldReason(held: Boolean, result: AddResult?): AddResult? = result?.takeIf { held && it.tone == AddResult.Tone.WARN }
+
+    /** Add's hint to TalkBack (iOS's VoiceOver hint, the same words). */
+    fun addHint(editing: Boolean): String = if (editing) AddFlowCopy.SAVE_HINT else AddFlowCopy.ADD_HINT
 
     /** A More kind picked on its page: kept as it is when already chosen, else fresh. */
     fun pickMore(label: String, draft: SplitDraft): SplitDraft {

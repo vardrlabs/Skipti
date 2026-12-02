@@ -36,6 +36,9 @@ enum AddFlowCopy {
     static let category = "Category"
     static let allCategories = "All categories"
     static let fromYourNote = "from your note"
+    /// A chosen tile's state as Android's TalkBack says it (D-267 fix wave); VoiceOver says this word for the selected
+    /// trait the tile carries here.
+    static let selected = "Selected"
     static let noCategory = "No category"
     static let when = "When?"
     static let today = "Today"
@@ -96,6 +99,10 @@ enum AddFlowCopy {
     static let added = "Added"
     static let goToBalance = "Go to Balance"
     static let addAnother = "Add another"
+
+    // Add's hint to VoiceOver and TalkBack (D-267 fix wave: one twin string; iOS's words since D-143).
+    static let addHint = "Records this expense in your ledger. It does not move money."
+    static let saveHint = "Records this change in your ledger. The earlier version is kept."
     static func finishSub(_ note: String, _ ledger: String) -> String {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "In \(ledger)" : "\(trimmed) in \(ledger)"
@@ -110,7 +117,7 @@ enum AddFlowCopy {
         addSub(you, howEqually), paidBy, equal, exact, shares,
         more, percent, adjust, items, payerOnly, whosIn, tapToLeaveOut, paid, `in`, leftOut, out, you, getBack,
         owe("Sam"), nothingChanges, leftToShare, tooMuchBy, howJustMe, howEqually, howWays(3), howOnlyYou,
-        howExact, howShares, howPercent, howAdjust, howItems, howPayerOnly, added, goToBalance, addAnother,
+        howExact, howShares, howPercent, howAdjust, howItems, howPayerOnly, added, goToBalance, addAnother, addHint, saveHint,
         finishSub("Groceries", "Brooklyn apartment"), finishSub("", "Just me"),
     ]
 }
@@ -125,6 +132,8 @@ enum AddFlowLook {
     static let bigAmount: CGFloat = 68
     /// The amount on the card of pages 2 and 3, 600 (the prototype's 30).
     static let cardAmount: CGFloat = 30
+    /// At the largest text sizes the card's amount shrinks to fit, down to this share of its size (never cut).
+    static let cardAmountMinScale: CGFloat = 0.5
     /// The note field's text (17) and its corner.
     static let noteSize: CGFloat = 17
     static let noteRadius: CGFloat = 16
@@ -171,6 +180,10 @@ enum AddFlowLook {
     /// The one motion moment: the amount travels from page 1's middle into the card, 520 ms on (.16, 1, .3, 1).
     static let amountTravelMs = 520
     static let travelEase: [Double] = [0.16, 1.0, 0.3, 1.0]
+
+    /// D-267 fix wave: a page change takes the next tap on the bar's actions only once this long has passed (the
+    /// travel's time), so a quick second tap on Next or Split never lands on the next page's Add.
+    static let pageSettleMs = 520
 
     /// Next with no note: the field shakes once, 360 ms on the same ease, through these (time, point) points.
     static let shakeMs = 360
@@ -454,6 +467,25 @@ enum AddFlow {
         var out = entries
         out[id] = oneShare
         return out
+    }
+
+    /// D-267 fix wave: whether the bar's actions take a tap `sinceChangeMs` after the page last changed (a quick second
+    /// tap on Next or Split would otherwise land on the next page's Add, which sits where they were).
+    static func takesTap(sinceChangeMs: Int64) -> Bool { sinceChangeMs >= Int64(AddFlowLook.pageSettleMs) }
+
+    /// D-267 fix wave: page 2's line over the buttons while Add is held: the same problem line page 3 shows.
+    static func heldReason(held: Bool, result: AddResult?) -> AddResult? {
+        guard held, let result, result.tone == .warn else { return nil }
+        return result
+    }
+
+    /// Add's hint to VoiceOver (Android's TalkBack hint, the same words).
+    static func addHint(editing: Bool) -> String { editing ? AddFlowCopy.saveHint : AddFlowCopy.addHint }
+
+    /// What a screen reader says for a result line (its words, then core's amount), announced when it changes.
+    static func spoken(_ result: AddResult) -> String {
+        if let amount = result.amount { return "\(result.label), \(amount)" }
+        return result.label
     }
 
     /// A More kind picked on its page.

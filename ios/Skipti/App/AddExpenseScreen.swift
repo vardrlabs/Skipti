@@ -362,6 +362,8 @@ struct AddExpenseScreen: View {
     @State private var recentPool: [ProjectedExpenseOut] = []
     /// The one motion moment's trips (each Next from page 1 is one), whether one is under way, and its two ends.
     @State private var trips = 0
+    /// D-267 fix wave: when the page last changed (uptime ms), for the bar's settle rule.
+    @State private var pageChangedAt: Int64 = 0
     @State private var travelling = false
     @State private var travelFrom: CGRect?
     @State private var travelTo: CGRect?
@@ -384,11 +386,8 @@ struct AddExpenseScreen: View {
          resultLine == nil ? "none" : "result"] + participants.sorted() + itemLines.map(\.id.uuidString)
     }
 
-    private var saveHint: String {
-        editing == nil
-            ? String(localized: "Records this expense in your ledger. It does not move money.")
-            : String(localized: "Records this change in your ledger. The earlier version is kept.")
-    }
+    /// Add's VoiceOver hint (D-267 fix wave: one twin string with Android's TalkBack hint).
+    private var saveHint: String { AddFlow.addHint(editing: editing != nil) }
 
     private var members: [(id: String, name: String)] {
         guard let named else { return [] }
@@ -476,6 +475,17 @@ struct AddExpenseScreen: View {
         .formActionBar {
             if let step { actions(step) }
         }
+        // D-267 fix wave: the note's help line and the result line are announced when they change (politely), as
+        // Android's live regions announce the same two lines.
+        .onChange(of: AddFlow.noteHelp(note, nudged: nudged, editing: editingMode)) { _, help in
+            if step == .amount, let help { Self.announce(help) }
+        }
+        .onChange(of: resultLine) { _, line in
+            guard let line else { return }
+            if step == .split || (step == .details && AddFlow.heldReason(held: held, result: line) != nil) {
+                Self.announce(AddFlow.spoken(line))
+            }
+        }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -548,8 +558,9 @@ struct AddExpenseScreen: View {
             Button(AddFlowCopy.cancel) { cancel() }.barButtonText()
         case .back:
             Button { back() } label: {
+                // D-267 fix wave: the label colour, as Android's bar chevron and iOS 26's own (D-217).
                 LucideIcon(glyph: .chevronLeft, size: 22)
-                    .foregroundStyle(Tokens.groundAccent)
+                    .foregroundStyle(Tokens.text)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -582,28 +593,33 @@ struct AddExpenseScreen: View {
     private func actions(_ step: AddStep) -> some View {
         switch step {
         case .amount:
-            Button { next() } label: { Text(verbatim: AddFlowCopy.next) }
+            Button { settled { next() } } label: { Text(verbatim: AddFlowCopy.next) }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(!amountReady)
         case .details:
             if AddFlow.showsSplitButton(justMe: justMe) {
-                WeightedRow(weights: [AddFlowLook.splitWeight, AddFlowLook.addWeight], spacing: AddFlowLook.barGap) {
-                    Button { goTo(.split) } label: { Text(verbatim: AddFlowCopy.split) }
-                        .buttonStyle(SecondaryButtonStyle(sub: AddFlow.splitSub(kind: kind, inCount: participants.count, everyone: members.count)))
-                    Button { save() } label: { Text(verbatim: AddFlow.addLabel(editing: editingMode)) }
-                        .buttonStyle(PrimaryButtonStyle(sub: AddFlow.addSub(payerName: nameOf(payer), payerIsYou: payer == named?.selfId,
-                                                                             kind: kind, inCount: participants.count, everyone: members.count)))
-                        .disabled(!canAdd)
-                        .accessibilityHint(saveHint)
+                // D-267 fix wave: why Add is held, the same problem line page 3 shows (an amount changed on page 1 under an
+                // Exact split, say).
+                VStack(spacing: 8) {
+                    if let reason = AddFlow.heldReason(held: held, result: resultLine) { ResultLine(result: reason) }
+                    WeightedRow(weights: [AddFlowLook.splitWeight, AddFlowLook.addWeight], spacing: AddFlowLook.barGap) {
+                        Button { settled { goTo(.split) } } label: { Text(verbatim: AddFlowCopy.split) }
+                            .buttonStyle(SecondaryButtonStyle(sub: AddFlow.splitSub(kind: kind, inCount: participants.count, everyone: members.count)))
+                        Button { settled { save() } } label: { Text(verbatim: AddFlow.addLabel(editing: editingMode)) }
+                            .buttonStyle(PrimaryButtonStyle(sub: AddFlow.addSub(payerName: nameOf(payer), payerIsYou: payer == named?.selfId,
+                                                                                 kind: kind, inCount: participants.count, everyone: members.count)))
+                            .disabled(!canAdd)
+                            .accessibilityHint(saveHint)
+                    }
                 }
             } else {
-                Button { save() } label: { Text(verbatim: AddFlow.addLabel(editing: editingMode)) }
+                Button { settled { save() } } label: { Text(verbatim: AddFlow.addLabel(editing: editingMode)) }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(!canAdd)
                     .accessibilityHint(saveHint)
             }
         case .split:
-            Button { save() } label: { Text(verbatim: AddFlow.addLabel(editing: editingMode)) }
+            Button { settled { save() } } label: { Text(verbatim: AddFlow.addLabel(editing: editingMode)) }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(!canAdd)
                 .accessibilityHint(saveHint)
@@ -643,6 +659,16 @@ struct AddExpenseScreen: View {
     }
 
     static var nowMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    /// A polite announcement to VoiceOver (low priority: it waits for what is being read), Android's polite live region.
+    static func announce(_ words: String) {
+        var spoken = AttributedString(words)
+        spoken.accessibilitySpeechAnnouncementPriority = .low
+        AccessibilityNotification.Announcement(spoken).post()
+    }
+
+    /// The phone's uptime in ms (a clock that never jumps), for the settle rule.
+    static var uptimeMs: Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1000) }
 
     // MARK: - The pages
 
@@ -727,7 +753,7 @@ struct AddExpenseScreen: View {
                         .font(TypeRole.numeric(AddFlowLook.cardAmount, weight: 600))
                         .foregroundStyle(Tokens.text)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.5)
+                        .minimumScaleFactor(AddFlowLook.cardAmountMinScale)
                         .opacity(shown == .details && travelling ? 0 : 1)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { frame in
                             if shown == .details { travelTo = frame }
@@ -1165,10 +1191,16 @@ struct AddExpenseScreen: View {
         }
         // The page's way out is set first, so the page leaving takes it; the change follows on the next turn.
         move = AddFlow.pageMove(from: current, to: next)
+        pageChangedAt = Self.uptimeMs
         DispatchQueue.main.async {
             step = next
             then?()
         }
+    }
+
+    /// D-267 fix wave: the bar's actions take a tap only once the page change has settled (`AddFlow.takesTap`).
+    private func settled(_ action: () -> Void) {
+        if AddFlow.takesTap(sinceChangeMs: Self.uptimeMs - pageChangedAt) { action() }
     }
 
     private func back() {
@@ -1402,8 +1434,14 @@ struct AddExpenseScreen: View {
             }
             // D-267 (decisions 367, 377): a new expense's When? is its timestampMs, core's for the pick; an edit keeps
             // the creation's date (a revision carries none).
-            guard let choice = AddFlow.whenChoice(whenPick, day: pickedDay) else { throw WhenError.InvalidDay }
-            let whenMs = try AddFlow.timestamp(choice, nowMs: UInt64(Self.nowMs), zone: .current)
+            // D-267 fix wave: only a new expense asks core for its time, so an edit never computes one (nor fails on one).
+            let whenMs: UInt64
+            if editing == nil {
+                guard let choice = AddFlow.whenChoice(whenPick, day: pickedDay) else { throw WhenError.InvalidDay }
+                whenMs = try AddFlow.timestamp(choice, nowMs: UInt64(Self.nowMs), zone: .current)
+            } else {
+                whenMs = UInt64(Self.nowMs)
+            }
             if justMe {
                 try saveJustMe(total: total, whenMs: whenMs)
                 return

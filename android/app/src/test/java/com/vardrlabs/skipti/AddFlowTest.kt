@@ -110,6 +110,18 @@ class AddFlowTest {
         assertFalse(AddFlow.addHeld(even))
         assertFalse("Equal computes", AddFlow.addHeld(live(SplitDraft.Equal)))
         assertTrue("a percentage short of 100", AddFlow.addHeld(live(SplitDraft.Percentage(mapOf(me to "50", sam to "20")))))
+        // D-267 fix wave (decision 387 (10), iOS's twin): a blank Percent row is held, with core's own problem line.
+        val blank = live(SplitDraft.Percentage(mapOf(me to "50")))
+        assertTrue("a blank Percent row holds Add", AddFlow.addHeld(blank))
+        assertEquals("The percentages add up to 50%. They need to make 100%.",
+            AddFlow.result(null, null, true, "You", blank, { it.toString() }, "USD")?.label)
+        assertFalse("it adds up", AddFlow.addHeld(live(SplitDraft.Percentage(mapOf(me to "50", sam to "50")))))
+        assertEquals("a blank row reads as none", SplitDraft.Percentage(mapOf(me to "50", sam to "0")),
+            AddExpenseUi.liveDraft(SplitDraft.Percentage(mapOf(me to "50", sam to " ")), setOf(me, sam)))
+        // Save still wants a whole number in each row (blanks are never read as none there).
+        assertTrue(runCatching {
+            AddExpenseUi.buildExpense("84.20", "USD", "Groceries", null, setOf(me, sam), SplitDraft.Percentage(mapOf(me to "50")), me, "g")
+        }.exceptionOrNull() is IllegalArgumentException)
         // The negative: a refusal that is not about the split adding up (an amount not read) never holds Add; Save says it.
         assertFalse(AddFlow.addHeld(AmountEntry.Refusal("Enter an amount like 12.50.")))
         assertFalse(AddFlow.addHeld(IllegalStateException("x")))
@@ -280,6 +292,22 @@ class AddFlowTest {
         assertEquals("Shares starts at one each", SplitDraft.Shares(mapOf("a" to "1", "b" to "1")), AddFlow.pick(SplitChip.SHARES, SplitDraft.Equal, setOf("a", "b")))
         assertEquals("and keeps its weights", SplitDraft.Shares(mapOf("a" to "2")), AddFlow.pick(SplitChip.SHARES, SplitDraft.Shares(mapOf("a" to "2")), setOf("a", "b")))
         assertEquals(SplitDraft.Equal, AddFlow.pick(SplitChip.EQUAL, typed))
+        // D-267 fix wave (decision 387 (10), (11), iOS's twins): brought back into Shares, one share, never blank; a weight
+        // kept; any other kind untouched. New people (a ledger change, a new group, a reload) start at one each.
+        assertEquals(SplitDraft.Shares(mapOf("a" to "2", "c" to "1")), AddFlow.sharesBroughtBack("c", SplitDraft.Shares(mapOf("a" to "2"))))
+        assertEquals(SplitDraft.Shares(mapOf("c" to "1")), AddFlow.sharesBroughtBack("c", SplitDraft.Shares(mapOf("c" to " "))))
+        assertEquals(SplitDraft.Shares(mapOf("a" to "2")), AddFlow.sharesBroughtBack("a", SplitDraft.Shares(mapOf("a" to "2"))))
+        assertEquals(SplitDraft.Exact(), AddFlow.sharesBroughtBack("c", SplitDraft.Exact()))
+        assertEquals(SplitDraft.Shares(mapOf("x" to "1", "y" to "1")), AddFlow.freshKind(SplitDraft.Shares(mapOf("a" to "3")), setOf("x", "y")))
+        assertEquals(SplitDraft.Exact(), AddFlow.freshKind(SplitDraft.Exact(mapOf("a" to "4")), setOf("x")))
+        assertEquals(SplitDraft.Equal, AddFlow.freshKind(SplitDraft.Equal, setOf("x")))
+        assertEquals(SplitDraft.Percentage(), AddFlow.freshKind(SplitDraft.Percentage(mapOf("a" to "50")), setOf("x")))
+        // The screen wires each: a tap back in, a new payer, another ledger, and the reload path.
+        val screen = src("AddExpenseScreen.kt")
+        assertTrue("a tap back in", "if (it in participants) draft = AddFlow.sharesBroughtBack(it, draft)" in screen)
+        assertTrue("a new payer", "participants = AddFlow.withPayer(it, participants)\n                                        draft = AddFlow.sharesBroughtBack(it, draft)" in screen)
+        assertEquals("choose and the reload start afresh, one share each", 2, screen.split("draft = AddFlow.freshKind(draft, participants)").size - 1)
+        assertFalse("no Shares without weights", "AddExpenseUi.allKinds.first { it::class == draft::class }" in screen)
         val pct = SplitDraft.Percentage(mapOf("a" to "50"))
         assertEquals(pct, AddFlow.pickMore("Percent", pct))
         assertEquals(SplitDraft.PayerOnly, AddFlow.pickMore("Payer only", pct))
@@ -567,7 +595,9 @@ class AddFlowTest {
     fun the_save_writes_through_the_store_with_cores_time() {
         val t = src("AddExpenseScreen.kt")
         val save = t.substringAfter("    fun save() {").substringBefore("\n    }\n")
-        assertTrue("core's time", "val whenMs = AddFlow.timestamp(AddFlow.whenChoice(pick, day), System.currentTimeMillis(), ZoneId.systemDefault())" in save)
+        // D-267 fix wave: only a new expense asks core for its time (an edit never computes one, nor fails on one).
+        assertTrue("core's time", "val whenMs = if (editing == null) AddFlow.timestamp(AddFlow.whenChoice(pick, day), System.currentTimeMillis(), ZoneId.systemDefault()) else System.currentTimeMillis()" in save)
+        assertEquals("one call to core's When?", 1, save.split("AddFlow.timestamp(").size - 1)
         assertTrue("a group's expense at that time", "nowMs = whenMs," in save)
         assertTrue("Just me's at that time", "JustMeExpense.dto(me.id, total, currency, note.ifEmpty { null }, selectedCategory, nowMs = whenMs)" in save)
         assertEquals("two appends, both the store's", 2, Regex("""\.appendExpense\(""").findAll(save).count())
@@ -624,6 +654,95 @@ class AddFlowTest {
         // Add and Save wait while the split does not add up (core's live refusal), for a group's expense.
         assertTrue("val held = !justMe && AddFlow.addHeld(liveProblem)" in t)
         assertTrue("val canAdd = amountReady && !saved && !saving.busy && (named != null || justMe) && !held" in t)
+    }
+
+    // ---- D-267 fix wave: the twin review's findings ----
+
+    /** A page change takes the next tap on the bar's actions only once it has settled (the travel's 520 ms), so a quick
+     *  second tap on Next or Split never lands on the next page's Add (both phones). */
+    @Test
+    fun a_quick_second_tap_never_lands_on_the_next_pages_add() {
+        assertEquals(520, AddFlowLook.PAGE_SETTLE_MS)
+        assertFalse("the tap right after a page change", AddFlow.takesTap(0))
+        assertFalse(AddFlow.takesTap(AddFlowLook.PAGE_SETTLE_MS - 1L))
+        assertTrue("once settled", AddFlow.takesTap(AddFlowLook.PAGE_SETTLE_MS.toLong()))
+        assertTrue("an edit opened long ago", AddFlow.takesTap(60_000))
+        val t = src("AddExpenseScreen.kt")
+        val goTo = t.substringAfter("    fun goTo(next: AddStep) {").substringBefore("\n    }\n")
+        assertTrue("every page change is timed", goTo.indexOf("pageChangedAt = SystemClock.uptimeMillis()") in 0 until goTo.indexOf("stepName = next.name"))
+        assertTrue("if (AddFlow.takesTap(SystemClock.uptimeMillis() - pageChangedAt)) action()" in t)
+        val bar = t.substringAfter("if (step != null) FormActionBar {").substringBefore("\n    // The pushed pages")
+        assertTrue("Next", "onClick = { settled { next() } }" in bar)
+        assertTrue("Split", "{ settled { goTo(AddStep.SPLIT) } }" in bar)
+        assertEquals("every Add and Save", 3, bar.split("onClick = { settled { save() } }").size - 1)
+        assertFalse("no bare save in the bar", "onClick = { save() }" in bar)
+        assertTrue("and TalkBack's Add action", "if (canAdd) settled { save() }" in t)
+    }
+
+    /** Page 2 shows why Add is held: the same problem line page 3 shows, over the two buttons; nothing when it is not
+     *  held, and never a line that is not a problem. Add carries iOS's VoiceOver hint words as its TalkBack hint. */
+    @Test
+    fun page_two_says_why_add_is_held_and_add_has_its_hint() {
+        val warn = AddResult(AddFlowCopy.LEFT_TO_SHARE, "$5.00", AddResult.Tone.WARN)
+        assertEquals(warn, AddFlow.heldReason(true, warn))
+        assertNull("not held", AddFlow.heldReason(false, warn))
+        assertNull("no line", AddFlow.heldReason(true, null))
+        assertNull("never a line that is not a problem", AddFlow.heldReason(true, AddResult(AddFlowCopy.GET_BACK, "$1.00", AddResult.Tone.GET)))
+        val t = src("AddExpenseScreen.kt")
+        val details = t.substringAfter("AddStep.DETAILS -> if (AddFlow.showsSplitButton(justMe)) {").substringBefore("SecondaryAction(")
+        assertTrue("AddFlow.heldReason(held, resultLine)?.let { ResultLine(it, dark) }" in details)
+        assertTrue("page 3 draws the same line", "result = resultLine," in t)
+        // The hint: one twin string (iOS's AddFlowCopy.addHint / saveHint, checked by the copy table test).
+        assertEquals("Records this expense in your ledger. It does not move money.", AddFlow.addHint(editing = false))
+        assertEquals("Records this change in your ledger. The earlier version is kept.", AddFlow.addHint(editing = true))
+        assertTrue("onClick(label = AddFlow.addHint(editingMode))" in t)
+        assertEquals("every Add and Save carries it", 3, t.split(".then(addSemantics)").size - 1)
+        val swift = java.io.File("../../ios/Skipti/App/AddExpenseScreen.swift").readText()
+        assertTrue("iOS reads the same words", "private var saveHint: String { AddFlow.addHint(editing: editing != nil) }" in swift)
+    }
+
+    /** Screen readers: a category tile is a button with its selected state on both phones (no radio), its words the name
+     *  and "from your note"; the help line and the result line announce politely on both (Android's live regions, iOS's
+     *  low-priority announcements of the same lines). */
+    @Test
+    fun both_phones_read_the_tiles_and_lines_alike() {
+        val t = src("AddExpenseScreen.kt")
+        val tile = t.substringAfter("private fun CategoryTile(").substringBefore("\n}\n")
+        assertTrue(".clickable(role = Role.Button, onClick = onClick)" in tile)
+        assertTrue("\"Selected\" on the chosen one only", ".semantics { if (chosen) stateDescription = AddFlowCopy.SELECTED }" in tile)
+        assertEquals("Selected", AddFlowCopy.SELECTED)
+        assertFalse("no radio", "Role.RadioButton" in tile)
+        assertTrue("the initial is drawing, not words", "modifier = Modifier.clearAndSetSemantics {})" in tile)
+        assertEquals("the help line and the result line", 2, t.split("liveRegion = LiveRegionMode.Polite").size - 1)
+        val swift = java.io.File("../../ios/Skipti/App/AddExpenseScreen.swift").readText()
+        assertTrue(".accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)" in swift)
+        assertTrue(".onChange(of: AddFlow.noteHelp(note, nudged: nudged, editing: editingMode)) { _, help in" in swift)
+        assertTrue("Self.announce(AddFlow.spoken(line))" in swift)
+        assertTrue("spoken.accessibilitySpeechAnnouncementPriority = .low" in swift)
+    }
+
+    /** At the largest text sizes the card's amount (to 0.5) and a two-line button's label (to 0.6) shrink to fit, as iOS's
+     *  do, never cut; the step words stop at the bar's 20, as iOS's. */
+    @Test
+    fun large_text_shrinks_amounts_and_labels_and_caps_the_step_words() {
+        assertEquals(0.5f, AddFlowLook.CARD_AMOUNT_MIN_SCALE, 0f)
+        val card = src("AddExpenseScreen.kt").substringAfter("private fun AmountCard(").substringBefore("\n}\n")
+        assertTrue("minFontSize = (AddFlowLook.CARD_AMOUNT * AddFlowLook.CARD_AMOUNT_MIN_SCALE).sp," in card)
+        assertTrue("maxFontSize = AddFlowLook.CARD_AMOUNT.sp," in card)
+        val words = src("GroupScreens.kt").substringAfter("internal fun ActionWords(").substringBefore("\n}\n")
+        assertTrue("minFontSize = style.fontSize * AddFlowLook.SEGMENT_MIN_SCALE," in words)
+        val swift = java.io.File("../../ios/Skipti/App/AddExpenseScreen.swift").readText()
+        assertTrue(".minimumScaleFactor(AddFlowLook.cardAmountMinScale)" in swift)
+        assertTrue("label.lineLimit(1).minimumScaleFactor(AddFlowLook.segmentMinScale)" in java.io.File("../../ios/Skipti/App/DesignTokens.swift").readText())
+        // The step words: 13 scaled, no floor, 20 at most (13 x 2.0 = 26 draws at 20).
+        assertEquals(13f, BarDecisions.stepTextDp(13f), 0f)
+        assertEquals(20f, BarDecisions.stepTextDp(26f), 0f)
+        assertEquals(11.05f, BarDecisions.stepTextDp(11.05f), 0f)
+        val bar = src("SkiptiBar.kt").substringAfter("fun StepBar(").substringBefore("\n}\n")
+        assertTrue("BarDecisions.stepTextDp(AddFlowLook.HELP_SIZE.sp.toDp().value)" in bar)
+        // iOS's back chevron is the label colour, as Android's (D-217).
+        assertTrue("LucideIcon(glyph: .chevronLeft, size: 22)\n                    .foregroundStyle(Tokens.text)" in swift)
+        assertTrue("tint = Tok.text(dark)" in src("SkiptiBar.kt").substringAfter("private fun BackButton(").substringBefore("\n}\n"))
     }
 
     // ---- A whole new expense, through the real store ----

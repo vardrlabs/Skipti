@@ -332,6 +332,10 @@ object BarDecisions {
     /** A pill label's size in dp: the scaled 17 ([scaledDp], the font scale's), 17 to [PILL_TEXT_CAP]. */
     fun pillTextDp(scaledDp: Float): Float = barTextDp(scaledDp, PILL_TEXT_CAP)
 
+    /** D-267 fix wave: the add flow's step words ("2 of 3") in dp: the scaled 13 ([scaledDp], the font scale's), stopping
+     *  at the bar's cap ([PILL_TEXT_CAP], 20) as iOS's do (`TitleStyle.barButtonCap`); no floor (they are not bar text). */
+    fun stepTextDp(scaledDp: Float): Float = scaledDp.coerceAtMost(PILL_TEXT_CAP)
+
     /** A pill's whole node, dp, for a label [labelDp] wide: the label, [PILL_SIDE_PADDING] each side, and its inset in
      *  the target. */
     fun pillNodeWidth(labelDp: Float): Float = labelDp + 2 * PILL_SIDE_PADDING + 2 * PILL_TARGET_INSET
@@ -912,9 +916,10 @@ fun StepBar(
             else -> null
         },
         end = {
+            val size = with(LocalDensity.current) { BarDecisions.stepTextDp(AddFlowLook.HELP_SIZE.sp.toDp().value).dp.toSp() }
             Text(
                 step,
-                style = Type.body(dark).copy(fontSize = AddFlowLook.HELP_SIZE.sp, fontWeight = FontWeight.Medium, color = Tok.textDim(dark)),
+                style = Type.body(dark).copy(fontSize = size, fontWeight = FontWeight.Medium, color = Tok.textDim(dark)),
                 maxLines = 1,
                 modifier = Modifier.padding(horizontal = BarDecisions.PILL_TARGET_INSET.dp + 8.dp),
             )

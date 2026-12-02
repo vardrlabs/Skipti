@@ -1,5 +1,6 @@
 package com.vardrlabs.skipti
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
@@ -69,6 +70,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -339,6 +342,11 @@ object AddExpenseUi {
     fun liveDraft(draft: SplitDraft, participants: Set<String>): SplitDraft = when (draft) {
         is SplitDraft.Exact -> SplitDraft.Exact(
             participants.associateWith { id -> draft.amounts[id]?.takeIf { it.isNotBlank() } ?: "0" },
+        )
+        // D-267 fix wave (decision 387 (10), iOS's `blanksAsZero`): a Percent row left blank is none here, so core's
+        // PercentMismatch holds Add with its own problem line; Save still wants a whole number in each row.
+        is SplitDraft.Percentage -> SplitDraft.Percentage(
+            participants.associateWith { id -> draft.percents[id]?.takeIf { it.isNotBlank() } ?: "0" },
         )
         else -> draft
     }
@@ -668,6 +676,8 @@ fun AddExpenseScreen(
     var travelFrom by remember { mutableStateOf<Rect?>(null) }
     var travelTo by remember { mutableStateOf<Rect?>(null) }
     var hostCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    /** D-267 fix wave: when the page last changed (uptime ms), for the bar's settle rule. */
+    var pageChangedAt by remember { mutableStateOf(0L) }
 
     // D-248 (U29.3): the amount takes the keyboard when a NEW expense opens (never on Edit), once per round.
     val amountFocus = remember { FocusRequester() }
@@ -801,7 +811,7 @@ fun AddExpenseScreen(
                         if (reload.resetPeople) {
                             payer = g.selfId
                             participants = g.group.members.toSet()
-                            draft = AddExpenseUi.allKinds.first { it::class == draft::class }
+                            draft = AddFlow.freshKind(draft, participants)
                             if (amountText.isEmpty()) currency = g.group.settlementCurrency
                         }
                     }
@@ -826,7 +836,7 @@ fun AddExpenseScreen(
         chosenGroupId = next.group.id
         payer = next.selfId
         participants = next.group.members.toSet()
-        draft = AddExpenseUi.allKinds.first { it::class == draft::class }
+        draft = AddFlow.freshKind(draft, participants)
         if (amountText.isEmpty() || currency == previousCurrency) currency = next.group.settlementCurrency
     }
 
@@ -872,7 +882,13 @@ fun AddExpenseScreen(
             focusManager.clearFocus()
             keyboard?.hide()
         }
+        pageChangedAt = SystemClock.uptimeMillis()
         stepName = next.name
+    }
+
+    /** D-267 fix wave: the bar's actions take a tap only once the page change has settled ([AddFlow.takesTap]). */
+    fun settled(action: () -> Unit) {
+        if (AddFlow.takesTap(SystemClock.uptimeMillis() - pageChangedAt)) action()
     }
 
     fun back() {
@@ -909,7 +925,9 @@ fun AddExpenseScreen(
                 try {
                     // D-267 (decisions 367, 377): a new expense's When? is its timestampMs, core's for the pick; an edit
                     // keeps the creation's date (a revision carries none).
-                    val whenMs = AddFlow.timestamp(AddFlow.whenChoice(pick, day), System.currentTimeMillis(), ZoneId.systemDefault())
+                    // D-267 fix wave: only a new expense asks core for its time; an edit's revision carries none, so an
+                    // edit never computes one (nor fails on one).
+                    val whenMs = if (editing == null) AddFlow.timestamp(AddFlow.whenChoice(pick, day), System.currentTimeMillis(), ZoneId.systemDefault()) else System.currentTimeMillis()
                     if (justMe) {
                         // D-249 (U10): a Just me expense, new or edited: you paid and the whole is yours, no group (the
                         // personal scope). The store runs core's `ffiCheckExpense` and the note bound before anything is
@@ -1087,6 +1105,26 @@ fun AddExpenseScreen(
     val travelLeft = (trips - travel).coerceIn(0f, 1f)
     val travelling = step == AddStep.DETAILS && travelLeft > 0f && travelFrom != null && travelTo != null
     val cardAmount = BalanceUi.moneyFormat(amountMinor ?: 0, currency, AppLocale.current)
+    // The result line (page 3, and page 2 while Add is held): core's effect for you, or how far the split is off.
+    val resultLine = run {
+        val effect = built?.getOrNull()?.let { b -> named?.let { g -> runCatching { ffiYourEffect(b.toInput(), g.selfId) }.getOrNull() } }
+        AddFlow.result(
+            effect = effect?.amountMinor,
+            formatted = effect?.let { BalanceUi.moneyFormat(kotlin.math.abs(it.amountMinor), it.currencyCode, AppLocale.current) },
+            payerIsYou = payer == named?.selfId,
+            payerName = nameOf(payer),
+            problem = liveProblem,
+            money = { BalanceUi.moneyFormat(it, currency, AppLocale.current) },
+            currency = currency,
+        )
+    }
+    // D-267 fix wave: Add's TalkBack hint (iOS's VoiceOver hint, the same words); its action is Add's own, guarded alike.
+    val addSemantics = Modifier.semantics {
+        onClick(label = AddFlow.addHint(editingMode)) {
+            if (canAdd) settled { save() }
+            canAdd
+        }
+    }
 
     Column(Modifier.fillMaxSize().auroraBackground(dark)) {
         Box(Modifier.weight(1f).onGloballyPositioned { hostCoords = it }) {
@@ -1193,27 +1231,20 @@ fun AddExpenseScreen(
                                     onPayer = {
                                         payer = it
                                         participants = AddFlow.withPayer(it, participants)
+                                        draft = AddFlow.sharesBroughtBack(it, draft)
                                         payerOpen = false
                                     },
                                     draft = draft,
                                     onDraft = { draft = it },
                                     onMore = { choosing = "more" },
                                     participants = participants,
-                                    onToggle = { participants = AddFlow.toggle(it, participants, payer) },
+                                    onToggle = {
+                                        participants = AddFlow.toggle(it, participants, payer)
+                                        if (it in participants) draft = AddFlow.sharesBroughtBack(it, draft)
+                                    },
                                     shares = built?.getOrNull()?.shares?.associate { it.id to BalanceUi.moneyFormat(it.amountMinor, currency, AppLocale.current) } ?: emptyMap(),
                                     currency = currency,
-                                    result = run {
-                                        val effect = built?.getOrNull()?.let { b -> named?.let { g -> runCatching { ffiYourEffect(b.toInput(), g.selfId) }.getOrNull() } }
-                                        AddFlow.result(
-                                            effect = effect?.amountMinor,
-                                            formatted = effect?.let { BalanceUi.moneyFormat(kotlin.math.abs(it.amountMinor), it.currencyCode, AppLocale.current) },
-                                            payerIsYou = payer == named?.selfId,
-                                            payerName = nameOf(payer),
-                                            problem = liveProblem,
-                                            money = { BalanceUi.moneyFormat(it, currency, AppLocale.current) },
-                                            currency = currency,
-                                        )
-                                    },
+                                    result = resultLine,
                                     error = error,
                                     dark = dark,
                                 )
@@ -1253,25 +1284,28 @@ fun AddExpenseScreen(
         }
         if (step != null) FormActionBar {
             when (step) {
-                AddStep.AMOUNT -> PrimaryAction(AddFlowCopy.NEXT, dark, enabled = amountReady, onClick = { next() })
+                AddStep.AMOUNT -> PrimaryAction(AddFlowCopy.NEXT, dark, enabled = amountReady, onClick = { settled { next() } })
                 AddStep.DETAILS -> if (AddFlow.showsSplitButton(justMe)) {
+                    // D-267 fix wave: why Add is held, the same problem line page 3 shows (an amount changed on page 1 under
+                    // an Exact split, say).
+                    AddFlow.heldReason(held, resultLine)?.let { ResultLine(it, dark) }
                     Row(horizontalArrangement = Arrangement.spacedBy(AddFlowLook.BAR_GAP.dp), verticalAlignment = Alignment.CenterVertically) {
                         SecondaryAction(
                             AddFlowCopy.SPLIT, dark,
                             sub = AddFlow.splitSub(draft, participants.size, members.size),
                             modifier = Modifier.weight(AddFlowLook.SPLIT_WEIGHT),
-                        ) { goTo(AddStep.SPLIT) }
+                        ) { settled { goTo(AddStep.SPLIT) } }
                         PrimaryAction(
                             AddFlow.addLabel(editingMode), dark, enabled = canAdd,
                             sub = AddFlow.addSub(nameOf(payer), payer == named?.selfId, draft, participants.size, members.size),
-                            modifier = Modifier.weight(AddFlowLook.ADD_WEIGHT),
-                            onClick = { save() },
+                            modifier = Modifier.weight(AddFlowLook.ADD_WEIGHT).then(addSemantics),
+                            onClick = { settled { save() } },
                         )
                     }
                 } else {
-                    PrimaryAction(AddFlow.addLabel(editingMode), dark, enabled = canAdd, onClick = { save() })
+                    PrimaryAction(AddFlow.addLabel(editingMode), dark, enabled = canAdd, modifier = Modifier.fillMaxWidth().then(addSemantics), onClick = { settled { save() } })
                 }
-                AddStep.SPLIT -> PrimaryAction(AddFlow.addLabel(editingMode), dark, enabled = canAdd, onClick = { save() })
+                AddStep.SPLIT -> PrimaryAction(AddFlow.addLabel(editingMode), dark, enabled = canAdd, modifier = Modifier.fillMaxWidth().then(addSemantics), onClick = { settled { save() } })
             }
         }
     }
@@ -1559,6 +1593,12 @@ private fun AmountCard(
                     amount,
                     style = AddFlowMotion.cardAmountStyle(dark),
                     maxLines = 1,
+                    // D-267 fix wave: at the largest text sizes the amount shrinks to its room (iOS's 0.5), never cut.
+                    autoSize = TextAutoSize.StepBased(
+                        minFontSize = (AddFlowLook.CARD_AMOUNT * AddFlowLook.CARD_AMOUNT_MIN_SCALE).sp,
+                        maxFontSize = AddFlowLook.CARD_AMOUNT.sp,
+                        stepSize = 0.2.sp,
+                    ),
                     modifier = Modifier
                         .onGloballyPositioned(onAmount)
                         .graphicsLayer { alpha = if (hidden) 0f else 1f },
@@ -1654,7 +1694,7 @@ private fun DetailsPage(
             if (tiles.isEmpty()) {
                 Text(AddFlowCopy.NO_CATEGORY, style = Type.bodyDim(dark).copy(fontSize = TypeScale.detail.sp))
             } else {
-                Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(AddFlowLook.TILE_GAP.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AddFlowLook.TILE_GAP.dp)) {
                     tiles.forEach { (id, name) ->
                         CategoryTile(name, chosen = id == category, why = id == suggestion, dark = dark, modifier = Modifier.weight(1f)) { onTile(id) }
                     }
@@ -1687,7 +1727,11 @@ private fun CategoryTile(name: String, chosen: Boolean, why: Boolean, dark: Bool
             .clip(shape)
             .background(if (chosen) Tok.accentSoft(dark) else Tok.surface(dark), shape)
             .border(1.dp, if (chosen) Tok.accent(dark) else Tok.hairline(dark), shape)
-            .selectable(selected = chosen, role = Role.RadioButton, onClick = onClick)
+            // D-267 fix wave: a button with its selected state to TalkBack, as VoiceOver reads iOS's tile ("Selected" on the
+            // chosen one, nothing on the rest; Compose's `selected` would read "checked"); its words are the name and
+            // "from your note" (the initial is drawing, not words).
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { if (chosen) stateDescription = AddFlowCopy.SELECTED }
             .padding(horizontal = AddFlowLook.TILE_PAD_H.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
@@ -1698,7 +1742,7 @@ private fun CategoryTile(name: String, chosen: Boolean, why: Boolean, dark: Bool
                 .background(if (chosen) Tok.accent(dark) else Tok.surfaceRaised(dark), ThemeArt.panelShape(Appearance.theme, 11)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(GroupTone.initial(name), style = Type.name(dark, AddFlowLook.SECTION_SIZE.toInt()).copy(color = if (chosen) Tok.onAccent(dark) else Tok.textDim(dark)))
+            Text(GroupTone.initial(name), style = Type.name(dark, AddFlowLook.SECTION_SIZE.toInt()).copy(color = if (chosen) Tok.onAccent(dark) else Tok.textDim(dark)), modifier = Modifier.clearAndSetSemantics {})
         }
         Text(
             name.withRunes(),

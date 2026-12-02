@@ -188,7 +188,7 @@ final class CategoryWiringTests: XCTestCase {
         // form. D-267 (amended on purpose): three scrolling pages (the flow's `FlowPage`, the finish, Pick a day), each on the
         // ground; the bar holds Next, Split beside Add expense, or Add expense (AddFlowTests pins each and its hold).
         for (kept, n) in [("ScrollView {", 3), (".auroraBackground()", 3), (".scrollDismissesKeyboard(.interactively)", 1), (".formActionBar {", 1),
-                          ("Button { next() } label: { Text(verbatim: AddFlowCopy.next) }", 1),
+                          ("Button { settled { next() } } label: { Text(verbatim: AddFlowCopy.next) }", 1),  // D-267 fix wave: the settle rule
                           ("Text(verbatim: AddFlow.addLabel(editing: editingMode)) }", 3)] {
             XCTAssertEqual(t6Count(screen, kept), n, kept)
         }
