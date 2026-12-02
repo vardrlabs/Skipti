@@ -276,17 +276,18 @@ object BarDecisions {
     fun largeTitleBottomPx(positionY: Int, heightPx: Int, topPadPx: Int): Int = positionY + heightPx + topPadPx
 
     /** D-272 (decision 411): a tab root drawn with a HEADLINE in place of its large title (Balance's date and greeting,
-     *  [TabRootScaffold]'s `headline`) starts its content at the bar's top, so the headline sits in the bar's band beside
-     *  the trailing glyph while the page is at rest; the bar's inline title shows once the whole headline has scrolled
-     *  under the bar, its bottom at or above the bar's TOP edge ([bottomBelowBarTopPx]: the headline's bottom below that
-     *  edge, scrolled; [heightPx]: its height; nothing until it is measured, and never for an empty headline). The twin
-     *  of iOS's `BalanceHeadline.titleShown(bottomBelowBarTop:height:)`. (D-268's large-title fold went with the title
-     *  scrim it faded.) */
-    fun headlineTitleShown(bottomBelowBarTopPx: Int, heightPx: Int): Boolean = heightPx > 0 && bottomBelowBarTopPx <= 0
+     *  [TabRootScaffold]'s `headline`): the bar's inline title shows once the whole headline has scrolled under the bar,
+     *  its bottom at or above the bar's LOWER edge ([bottomBelowBarPx]: the headline's bottom below that edge, scrolled;
+     *  [heightPx]: its height; nothing until it is measured, and never for an empty headline). The twin of iOS's
+     *  `BalanceHeadline.titleShown(bottomBelowBar:height:)`. (D-268's large-title fold went with the title scrim it
+     *  faded.) */
+    fun headlineTitleShown(bottomBelowBarPx: Int, heightPx: Int): Boolean = heightPx > 0 && bottomBelowBarPx <= 0
 
-    /** D-272: where a headline tab root's content starts, dp from the bar's top: at it (the headline centres on the bar's
-     *  44 at the default text size: the date's line and the greeting's are about 47 together). */
-    const val HEADLINE_TOP_PAD = 0
+    /** D-272 (the founder, on the fix wave's look: a swipe that started on the headline in the bar's band did not scroll
+     *  on iOS, whose bar takes the touch): the headline starts just under the bar row, the account glyph alone on that
+     *  row, where iOS's inline bar starts a ScrollView padded [iosPadding] ([scrollTop]: the bar, its 9.5 clearance and
+     *  the padding), dp from the bar's top. */
+    fun headlineTop(iosPadding: Int): Float = scrollTop(iosPadding.toFloat())
 
     /** D-234 (L4, decision 92): where a large-title page comes to rest, as UIKit's large title does: a scroll that
      *  stopped with the title partly under the bar (between 0 and [foldPx], the scroll at which its bottom reaches the
@@ -557,10 +558,10 @@ fun TabRootScaffold(
     iosPadding: Int = BarDecisions.TAB_ROOT_BASE_PADDING,
     /** D-223 fix wave (F5): the iOS twin's stack spacing under its Norse ornament (Balance's empty state: 12). */
     iosOrnamentSpacing: Int = BarDecisions.CONTENT_SPACING,
-    /** D-272 (decision 411): drawn IN PLACE of the large title (Balance's date and greeting): the content starts at the
-     *  bar's top ([BarDecisions.HEADLINE_TOP_PAD]), the headline in the bar's band at rest, and the inline title shows
-     *  once it has scrolled under the bar ([BarDecisions.headlineTitleShown]). No ornament and no iOS title gap with it
-     *  (iOS's headline is the first child of its own stack). Null: today's large title. */
+    /** D-272 (decision 411): drawn IN PLACE of the large title (Balance's date and greeting): the content starts where
+     *  iOS's inline bar starts its padded ScrollView ([BarDecisions.headlineTop]), just under the bar row, and the inline
+     *  title shows once the headline has scrolled fully under the bar ([BarDecisions.headlineTitleShown]). No ornament and
+     *  no iOS title gap with it (iOS's headline is the first child of its own stack). Null: today's large title. */
     headline: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -579,7 +580,7 @@ fun TabRootScaffold(
     // The large title's bottom in the scrolling content: positionInParent is inside the Column's padding (measured
     // on the emulator: it reads 0 for the first child), so the top padding, a bar's height and 8 dp, is added; less the
     // bar's height, that is its distance below the bar's lower edge at scroll 0.
-    val topPad = if (headline != null) BarDecisions.HEADLINE_TOP_PAD else BarDecisions.CONTENT_TOP_PAD
+    val topPad = if (headline != null) BarDecisions.headlineTop(iosPadding) else BarDecisions.CONTENT_TOP_PAD.toFloat()
     val topPadPx = with(LocalDensity.current) { topPad.dp.roundToPx() }
     var titleBottom by remember { mutableIntStateOf(Int.MAX_VALUE) }
     // D-272: a headline's height (an empty one never folds the bar's title in), read through one lambda for the page's
@@ -661,7 +662,7 @@ private fun TabRootBar(
             val bottom = titleBottom()
             when {
                 bottom == Int.MAX_VALUE -> false
-                headline != null -> BarDecisions.headlineTitleShown(bottom - scroll.value, headline())
+                headline != null -> BarDecisions.headlineTitleShown(bottom - barPx - scroll.value, headline())
                 else -> BarDecisions.inlineTitleShown(BarForm.TAB_ROOT, scroll.value, bottom - barPx)
             }
         }

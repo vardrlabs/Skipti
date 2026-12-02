@@ -337,7 +337,7 @@ struct OverviewScreen: View {
                   VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 14) {
                         // D-272 (decision 411): no large title (and so no Norse ornament under one): the date and the
-                        // greeting are the page's headline, in the bar's band beside the account glyph at rest.
+                        // greeting are the page's headline, just under the bar row (the account glyph alone on it).
                         headline
                         VStack(alignment: .leading, spacing: 14) {
                         // C2: an account signed in before usernames were asked.
@@ -405,12 +405,9 @@ struct OverviewScreen: View {
                             .padding(.bottom, -(16 + ShellBar.reserved))
                     }
                   }
-                    // The content fills the viewport (less the page padding, the headline's band added) when the scene ends it.
-                    .frame(minHeight: scene ? viewport.size.height - BalanceHeadline.topInset - 16 : nil, alignment: .top)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
-                    // D-272: the content starts at the bar's top, not under it (`BalanceHeadline.topInset`).
-                    .padding(.top, BalanceHeadline.topInset)
+                    // The content fills the viewport (less the page padding) when the scene ends it.
+                    .frame(minHeight: scene ? viewport.size.height - 2 * 16 : nil, alignment: .top)
+                    .padding(16)
                     .shellScrollTop() // D-205
                 }
                 // Decision 393: Balance's sky reads its words' zones (WordZonesKey) and shades its stars out of them.
@@ -605,16 +602,15 @@ struct OverviewScreen: View {
         .buttonStyle(.plain)
     }
 
-    /// D-272 (decision 411): the page's headline: the date and the greeting (D-206), stopping short of the bar's account
-    /// glyph (`BalanceHero.headlineEnd`), its lines star zones on the night sky; its bottom against the bar's top decides
-    /// when the bar's inline title shows. Android's TabRootScaffold `headline` with `HomeGreeting`.
+    /// D-272 (decision 411): the page's headline: the date and the greeting (D-206), just under the bar row, its lines
+    /// star zones on the night sky; its bottom against the bar's lower edge decides when the bar's inline title shows.
+    /// Android's TabRootScaffold `headline` with `HomeGreeting`.
     private var headline: some View {
         HomeGreeting(store: store, skyRuns: true)
-            .padding(.trailing, BalanceHero.headlineEnd)
             .background {
                 GeometryReader { g in
                     Color.clear.onChange(of: g.frame(in: .global).maxY, initial: true) { _, bottom in
-                        let shown = BalanceHeadline.titleShown(bottomBelowBarTop: bottom - BalanceHeadline.barTop,
+                        let shown = BalanceHeadline.titleShown(bottomBelowBar: bottom - BalanceHeadline.barBottom,
                                                                height: g.size.height)
                         if shown != titleShown { titleShown = shown }
                     }
@@ -823,9 +819,7 @@ struct OverviewScreen: View {
                 action()
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
-        .padding(.top, BalanceHeadline.topInset)
+        .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // D-268 (decision 375): Balance's root draws its own sky (Aurora: the 150 twinkling stars), the empty state too;
         // decision 393: shading its stars out of the words' zones.
@@ -1485,8 +1479,7 @@ enum BalanceHeroCopy {
 /// the extra above the kicker on top of the page stack's 14 (the artboard's 44 from the top row), the gap under the
 /// kicker, the amount to the context line (its 4 + 6), the facts' top, gap, padding, corner and line gap, the dot and its
 /// gap, the actions' top and gap, the room under the hero (with the stack's 14 and the label's 4, the artboard's 34 to
-/// "Your ledgers"), the mixed amounts' gap. `headlineEnd`: the date and greeting stop short of the bar's account glyph
-/// (its centre's 41 from the edge, half its 48 target and the bar's 8 title gap, less the page's 16 side).
+/// "Your ledgers"), the mixed amounts' gap.
 enum BalanceHero {
     static let heroAbove: CGFloat = 30
     static let gap: CGFloat = 4
@@ -1502,29 +1495,26 @@ enum BalanceHero {
     static let actionGap: CGFloat = 16
     static let heroBelow: CGFloat = 16
     static let twoGap: CGFloat = 18
-    static let headlineEnd: CGFloat = 57
     /// The big amount's tracking, em (the artboard's -1.8 px at 58, about -0.03 em).
     static let amountTracking: CGFloat = -0.03
 }
 
 /// D-272 (decision 411): Balance has no large title. Its headline (the date and greeting) is the scroll content's first
-/// child, starting at the bar's top (`topInset`: the content is laid out from under the 44 pt bar, so it moves up by the
-/// bar), in the bar's band beside the account glyph at rest. The bar's inline title shows once the whole headline has
-/// scrolled under the bar: its bottom at or above the bar's top edge (the window's top safe area). Android's
-/// `BarDecisions.headlineTitleShown` and `HEADLINE_TOP_PAD`.
+/// child, just under the inline bar row (the account glyph alone on it), where the padded ScrollView starts it. The
+/// founder moved it there from the bar's band: a swipe that started on it in the band did not scroll (the bar took the
+/// touch). The bar's inline title shows once the whole headline has scrolled under the bar: its bottom at or above the
+/// bar's lower edge. Android's `BarDecisions.headlineTitleShown` and `headlineTop`.
 enum BalanceHeadline {
     static let title = "Balance"
     /// The inline bar's height (UIKit's compact navigation bar; Android's `BarDecisions.BAR_HEIGHT`).
     static let barHeight: CGFloat = 44
-    /// Where the content starts, from under the bar: at the bar's top (Android's `HEADLINE_TOP_PAD` 0, less the bar).
-    static let topInset: CGFloat = -barHeight
 
-    static func titleShown(bottomBelowBarTop: CGFloat, height: CGFloat) -> Bool { height > 0 && bottomBelowBarTop <= 0 }
+    static func titleShown(bottomBelowBar: CGFloat, height: CGFloat) -> Bool { height > 0 && bottomBelowBar <= 0 }
 
-    /// The bar's top edge in the window, points: the window's top safe area (the status bar).
-    @MainActor static var barTop: CGFloat {
+    /// The bar's lower edge in the window, points: the window's top safe area (the status bar) plus the bar.
+    @MainActor static var barBottom: CGFloat {
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        return window?.safeAreaInsets.top ?? 0
+        return (window?.safeAreaInsets.top ?? 0) + barHeight
     }
 }
 

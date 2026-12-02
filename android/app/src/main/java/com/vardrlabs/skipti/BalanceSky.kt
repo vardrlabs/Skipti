@@ -324,8 +324,7 @@ object BalanceHero {
      *  stack's 14 (the artboard's 44 from the top row), the gap under the kicker, the amount to the context line (its 4 +
      *  6), the facts' top, gap, padding, corner and line gap, the dot and its gap, the actions' top and gap, the room
      *  under the hero (with the stack's 14 and the label's 4, the artboard's 34 to "Your ledgers"), the mixed amounts'
-     *  gap. [HEADLINE_END]: the date and greeting stop short of the bar's account glyph: its centre's 41 from the edge,
-     *  half its 48 target and the bar's 8 title gap, less the page's 16 side. */
+     *  gap. */
     const val HERO_ABOVE = 30
     const val GAP = 4
     const val CONTEXT_ABOVE = 10
@@ -340,7 +339,6 @@ object BalanceHero {
     const val ACTION_GAP = 16
     const val HERO_BELOW = 16
     const val TWO_GAP = 18
-    const val HEADLINE_END = 57
     /** The big amount's tracking, em (the artboard's -1.8 px at 58, about -0.03 em). */
     const val AMOUNT_TRACKING = -0.03f
 }

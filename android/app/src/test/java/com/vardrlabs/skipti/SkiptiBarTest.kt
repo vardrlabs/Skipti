@@ -112,9 +112,10 @@ class SkiptiBarTest {
         // D-217 look fix 1: the tab root's alone now (the scaffold's padding and its collapse arithmetic) and the proof
         // rows'; a pushed page and a sheet start where iOS's container does ([scrollTop], [formTop], [LARGE_SHEET_TOP]).
         // D-260 (G-13): the proof rows moved to src/debug's BarProof.kt.
-        // D-272 (amended on purpose): one read, the scaffold's `topPad` (a headline root starts at the bar's top instead).
+        // D-272 (amended on purpose): one read, the scaffold's `topPad` (a headline root starts where iOS's padded ScrollView
+        // under an inline bar does: BarDecisions.headlineTop).
         assertEquals(1, src.split("BarDecisions.CONTENT_TOP_PAD").size - 1)
-        assertTrue(src.contains("val topPad = if (headline != null) BarDecisions.HEADLINE_TOP_PAD else BarDecisions.CONTENT_TOP_PAD"))
+        assertTrue(src.contains("val topPad = if (headline != null) BarDecisions.headlineTop(iosPadding) else BarDecisions.CONTENT_TOP_PAD.toFloat()"))
         assertEquals(1, AppSources.read("BarProof.kt").split("BarDecisions.CONTENT_TOP_PAD").size - 1)
         assertEquals(1, src.split("= CONTENT_TOP_PAD + LARGE_SHEET_TITLE_EXTRA").size - 1)
     }
@@ -149,9 +150,9 @@ class SkiptiBarTest {
         val detail = swift("ExpenseDetailView.swift")
         assertTrue(detail.contains("ScrollView { content(expense) }"))
         assertTrue(detail.contains("        .padding(16)\n        .frame(maxWidth: .infinity, alignment: .leading)\n    }"))
-        // D-272 (amended on purpose): Balance's content starts at the bar's top (its headline in the bar's band).
-        assertTrue(swift("OverviewScreen.swift").contains("                    .padding(.horizontal, 16)\n                    .padding(.bottom, 16)\n"))
-        assertTrue(swift("OverviewScreen.swift").contains("                    .padding(.top, BalanceHeadline.topInset)\n                    .shellScrollTop() // D-205"))
+        // D-272 (amended on purpose, then back): the fix wave's headline left the bar's band for the bar row's foot, so
+        // Balance's ScrollView pads 16 again (Android's headline starts at headlineTop, scrollTop(16)).
+        assertTrue(swift("OverviewScreen.swift").contains("                    .padding(16)\n                    .shellScrollTop() // D-205"))
         assertTrue(swift("ExpenseListView.swift").contains("                    .padding(16)\n                    .shellScrollTop() // D-205"))
         assertTrue(swift("SettleAll.swift").contains("            .padding(16)\n            .shellScrollTop() // D-205"))
         assertTrue(swift("GroupsScreen.swift").contains("            .padding(.vertical, 8)\n            .shellScrollTop() // D-205"))

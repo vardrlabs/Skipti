@@ -394,17 +394,17 @@ fun OverviewScreen(
     TabRootScaffold(
         title = "Balance",
         // D-272 (decision 411): no large title and so no Norse ornament under one: the date and the greeting are the
-        // page's headline, in the bar's band beside the account glyph; the bar's inline "Balance" shows once they have
-        // scrolled under it. D-234 (L13): nothing in it until the first read, as before (an empty headline never
-        // shows the bar's title).
+        // page's headline, just under the bar row (the account glyph alone on it); the bar's inline "Balance" shows once
+        // they have scrolled under it. D-234 (L13): nothing in it until the first read, as before (an empty headline
+        // never shows the bar's title).
         ornament = false,
         trailing = accountGlyph(dark, onOpenAccount),
         headline = {
-            if (loaded || needsName) HomeGreeting(vaultPath, dark, run = Modifier.starZone(dark), endInset = BalanceHero.HEADLINE_END)
+            if (loaded || needsName) HomeGreeting(vaultPath, dark, run = Modifier.starZone(dark))
         },
         scroll = rememberShellScrollState(keep.scroll),
-        // D-272: with a headline the scaffold adds no iOS title gap or ornament hand-over (extraTop 0), so these two are
-        // inert for Balance; kept so the four roots still state iOS's padding in one place (SkiptiBarTest reads it).
+        // D-272: with a headline, iOS's padding places the headline under the bar (BarDecisions.headlineTop); the ornament
+        // spacing is inert (no ornament without a title).
         iosPadding = BarDecisions.TAB_ROOT_ROOMY_PADDING,
         iosOrnamentSpacing = if (emptyHome) HomeEmpty.SPACING else BarDecisions.CONTENT_SPACING,
     ) {

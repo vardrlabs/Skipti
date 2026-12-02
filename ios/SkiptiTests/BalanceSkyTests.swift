@@ -304,8 +304,8 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertTrue(o.contains("Spacer(minLength: 14)\n                        BalanceSceneView(width: viewport.size.width)"))
         XCTAssertTrue(o.contains(".padding(.horizontal, -BalanceSky.side)"))
         XCTAssertTrue(o.contains(".padding(.bottom, -(16 + ShellBar.reserved))"))
-        // D-272 (amended on purpose): the content starts at the bar's top, so the headline's band is added to what it fills.
-        XCTAssertTrue(o.contains(".frame(minHeight: scene ? viewport.size.height - BalanceHeadline.topInset - 16 : nil, alignment: .top)\n                    .padding(.horizontal, 16)\n                    .padding(.bottom, 16)"))
+        // D-272 (amended on purpose, then back with the founder's placement: the content starts under the bar again).
+        XCTAssertTrue(o.contains(".frame(minHeight: scene ? viewport.size.height - 2 * 16 : nil, alignment: .top)\n                    .padding(16)"))
         // The scene sizes its box by the shared rule and clips to it (SVG's viewport), its canvas reaching the margin.
         let view = try body(try appSource("BalanceSky.swift"), from: "struct BalanceSceneView: View {", indent: "")
         XCTAssertTrue(view.contains("let height = BalanceSky.sceneHeight(width: width)"))
@@ -629,23 +629,28 @@ final class BalanceSkyTests: XCTestCase {
     /// the bar's inline title shows once it has scrolled under the bar (its bottom at or above the bar's top edge), never
     /// for an empty headline. Android's `BarDecisions.headlineTitleShown` pins the same values and reads these lines.
     func testTheHeadlineReplacesTheLargeTitle() throws {
-        XCTAssertFalse(BalanceHeadline.titleShown(bottomBelowBarTop: 30, height: 48), "still in the band")
-        XCTAssertFalse(BalanceHeadline.titleShown(bottomBelowBarTop: 1, height: 48))
-        XCTAssertTrue(BalanceHeadline.titleShown(bottomBelowBarTop: 0, height: 48), "under the bar's top")
-        XCTAssertTrue(BalanceHeadline.titleShown(bottomBelowBarTop: -200, height: 48))
-        XCTAssertFalse(BalanceHeadline.titleShown(bottomBelowBarTop: -10, height: 0), "an empty headline")
-        XCTAssertEqual(BalanceHeadline.topInset, -44)
+        // D-272 (the founder's placement, amended on purpose): the headline sits under the bar row, so its fold is against
+        // the bar's lower edge (it was the bar's top while the headline lived in the band).
+        XCTAssertFalse(BalanceHeadline.titleShown(bottomBelowBar: 30, height: 48), "still below the bar")
+        XCTAssertFalse(BalanceHeadline.titleShown(bottomBelowBar: 1, height: 48))
+        XCTAssertTrue(BalanceHeadline.titleShown(bottomBelowBar: 0, height: 48), "under the bar's lower edge")
+        XCTAssertTrue(BalanceHeadline.titleShown(bottomBelowBar: -200, height: 48))
+        XCTAssertFalse(BalanceHeadline.titleShown(bottomBelowBar: -10, height: 0), "an empty headline")
+        XCTAssertEqual(BalanceHeadline.barHeight, 44)
         XCTAssertEqual(BalanceHeadline.title, "Balance")
         let o = try appSource("OverviewScreen.swift")
         XCTAssertTrue(o.contains(".navigationBarTitleDisplayMode(.inline)\n        .toolbar {\n            ToolbarItem(placement: .principal) {"))
         XCTAssertTrue(o.contains(".opacity(titleShown ? 1 : 0)"))
         let head = try body(o, from: "    private var headline: some View {")
-        XCTAssertTrue(head.contains(".padding(.trailing, BalanceHero.headlineEnd)"))
+        XCTAssertFalse(head.contains(".padding(.trailing"), "no room kept for the glyph: it is alone on the bar row")
         XCTAssertTrue(head.contains("Color.clear.onChange(of: g.frame(in: .global).maxY, initial: true) { _, bottom in"), "the bottom")
-        XCTAssertTrue(head.contains("let shown = BalanceHeadline.titleShown(bottomBelowBarTop: bottom - BalanceHeadline.barTop,"))
+        XCTAssertTrue(head.contains("let shown = BalanceHeadline.titleShown(bottomBelowBar: bottom - BalanceHeadline.barBottom,"))
         XCTAssertEqual(count(o, "\n                        headline\n"), 1, "the list's first child")
         XCTAssertEqual(count(o, "\n            headline\n"), 1, "the empty state's first child")
-        XCTAssertEqual(count(o, ".padding(.top, BalanceHeadline.topInset)"), 2)
+        // The band trick went: the content starts in the padded ScrollView under the bar, as every inline page's does.
+        XCTAssertFalse(o.contains("topInset"))
+        XCTAssertFalse(o.contains("headlineEnd"))
+        XCTAssertTrue(o.contains("                    .padding(16)\n                    .shellScrollTop() // D-205"))
         XCTAssertFalse(o.contains("TitleOrnament("), "no ornament without a title")
         // The inline title is UIKit's own, in TitleStyle's inline font.
         let title = try body(o, from: "private struct BalanceInlineTitle: View {", indent: "")

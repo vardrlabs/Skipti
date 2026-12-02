@@ -86,7 +86,7 @@ class BalanceSkyTest {
             "factsAbove" to BalanceHero.FACTS_ABOVE, "factGap" to BalanceHero.FACT_GAP, "factPad" to BalanceHero.FACT_PAD,
             "factRadius" to BalanceHero.FACT_RADIUS, "factLineGap" to BalanceHero.FACT_LINE_GAP, "dot" to BalanceHero.DOT,
             "dotGap" to BalanceHero.DOT_GAP, "actionsAbove" to BalanceHero.ACTIONS_ABOVE, "actionGap" to BalanceHero.ACTION_GAP,
-            "heroBelow" to BalanceHero.HERO_BELOW, "twoGap" to BalanceHero.TWO_GAP, "headlineEnd" to BalanceHero.HEADLINE_END,
+            "heroBelow" to BalanceHero.HERO_BELOW, "twoGap" to BalanceHero.TWO_GAP,
         ).mapValues { it.value.toDouble() } + ("amountTracking" to BalanceHero.AMOUNT_TRACKING.toDouble())
         assertEquals(ios.keys, android.keys)
         for ((k, v) in android) assertEquals(k, ios.getValue(k), v, 1e-6)
@@ -94,11 +94,6 @@ class BalanceSkyTest {
         // context line 4 + 6, the actions to "Your ledgers" 34 (16 + the stack's 14 + the label's 4).
         assertEquals(44, BarDecisions.CONTENT_SPACING + BalanceHero.HERO_ABOVE)
         assertEquals(34, BalanceHero.HERO_BELOW + BarDecisions.CONTENT_SPACING + 4)
-        // The headline stops short of the account glyph: its centre, half its target and the bar's title gap, less the side.
-        assertEquals(
-            BarDecisions.ACCOUNT_CENTRE_FROM_EDGE + BarDecisions.TOUCH_TARGET / 2 + BarDecisions.TITLE_GAP - 16,
-            BalanceHero.HEADLINE_END,
-        )
         val sky = swiftNumbers(swiftEnum("BalanceSky"))
         // Decision 388: the stars at the prototype's strength. D-272 (amended on purpose: decision 393's scrim values gave
         // way to the soft fade's): the fade's top, its dawn, its shape, and decision 393's zone, both shells.
@@ -676,7 +671,7 @@ class BalanceSkyTest {
             assertFalse("$f: no per-run scrim", "skyScrim" in kt(f))
         }
         val o = kt("OverviewTab.kt")
-        assertTrue("the greeting's lines", "HomeGreeting(vaultPath, dark, run = Modifier.starZone(dark), endInset = BalanceHero.HEADLINE_END)" in o)
+        assertTrue("the greeting's lines", "HomeGreeting(vaultPath, dark, run = Modifier.starZone(dark))" in o)
         assertTrue("Text(Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp), modifier = run)" in kt("Profile.kt"))
         assertTrue("Text(Greeting.line(now.hour, name), style = GreetingStyle.style(dark), modifier = run)" in kt("Profile.kt"))
         val hero = o.substringAfter("private fun GrowingHero(").substringBefore("\n}\n")
@@ -697,20 +692,26 @@ class BalanceSkyTest {
     }
 
     /** D-272 (decision 411; replaces decision 393's title-fold test, amended on purpose: the large title and its scrim are
-     *  gone): Balance's headline (the date and the greeting) starts at the bar's top, in the bar's band beside the account
-     *  glyph; the bar's inline title shows once the whole headline has scrolled under the bar (its bottom at or above the
-     *  bar's top edge), never for an empty or unmeasured headline. The twin of iOS's `BalanceHeadline`, read here. */
+     *  gone): Balance's headline (the date and the greeting) starts just under the bar row, where iOS's inline bar starts
+     *  its padded ScrollView (the founder moved it out of the bar's band: a swipe that started on it there did not scroll
+     *  on iOS); the bar's inline title shows once the whole headline has scrolled under the bar (its bottom at or above
+     *  the bar's lower edge), never for an empty or unmeasured headline. The twin of iOS's `BalanceHeadline`, read here. */
     @Test
     fun the_headline_replaces_the_large_title() {
-        assertFalse("still in the band", BarDecisions.headlineTitleShown(30, 48))
+        assertFalse("still below the bar", BarDecisions.headlineTitleShown(30, 48))
         assertFalse("one pixel left", BarDecisions.headlineTitleShown(1, 48))
-        assertTrue("under the bar's top", BarDecisions.headlineTitleShown(0, 48))
+        assertTrue("under the bar's lower edge", BarDecisions.headlineTitleShown(0, 48))
         assertTrue("past it", BarDecisions.headlineTitleShown(-200, 48))
         assertFalse("an empty headline never shows the bar's title", BarDecisions.headlineTitleShown(-10, 0))
-        assertEquals(0, BarDecisions.HEADLINE_TOP_PAD)
+        // D-272 (the founder's placement, amended on purpose): under the bar row, iOS's padded ScrollView start: the bar,
+        // its 9.5 clearance and the page's 16; no longer at the bar's top (the band, HEADLINE_TOP_PAD 0).
+        assertEquals(69.5f, BarDecisions.headlineTop(BarDecisions.TAB_ROOT_ROOMY_PADDING), 0f)
+        assertEquals(BarDecisions.scrollTop(16f), BarDecisions.headlineTop(16), 0f)
+        assertTrue("below the bar", BarDecisions.headlineTop(BarDecisions.TAB_ROOT_ROOMY_PADDING) > BarDecisions.BAR_HEIGHT)
         val bar = kt("SkiptiBar.kt")
-        assertTrue("val topPad = if (headline != null) BarDecisions.HEADLINE_TOP_PAD else BarDecisions.CONTENT_TOP_PAD" in bar)
-        assertTrue("headline != null -> BarDecisions.headlineTitleShown(bottom - scroll.value, headline())" in bar)
+        assertTrue("val topPad = if (headline != null) BarDecisions.headlineTop(iosPadding) else BarDecisions.CONTENT_TOP_PAD.toFloat()" in bar)
+        assertTrue("headline != null -> BarDecisions.headlineTitleShown(bottom - barPx - scroll.value, headline())" in bar)
+        assertFalse("HEADLINE_TOP_PAD" in bar)
         // The fix wave (review Minor 3): one height lambda for the page's life, so the bar's derived state is not rebuilt.
         assertTrue("val headlinePx = remember { { titleHeight } }" in bar)
         assertTrue("headline = if (headline != null) headlinePx else null)" in bar)
@@ -722,13 +723,14 @@ class BalanceSkyTest {
         assertTrue("ornament = false," in scaffold)
         assertTrue("headline = {" in scaffold)
         assertTrue("if (loaded || needsName) HomeGreeting(" in scaffold)
-        // The lines stop short of the account glyph.
-        assertTrue("Column(Modifier.fillMaxWidth().padding(end = endInset.dp).semantics(mergeDescendants = true) { heading() }) {" in kt("Profile.kt"))
-        // iOS's twin: inline, the principal title faded by the same decision.
-        assertTrue("static func titleShown(bottomBelowBarTop: CGFloat, height: CGFloat) -> Bool { height > 0 && bottomBelowBarTop <= 0 }" in swift)
+        // Below the bar row the lines need no room kept for the account glyph (alone on its row).
+        assertTrue("Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }) {" in kt("Profile.kt"))
+        // iOS's twin: inline, the principal title faded by the same decision, the content in its padded ScrollView.
+        assertTrue("static func titleShown(bottomBelowBar: CGFloat, height: CGFloat) -> Bool { height > 0 && bottomBelowBar <= 0 }" in swift)
         assertTrue("static let barHeight: CGFloat = 44" in swift)
         assertEquals(44, BarDecisions.BAR_HEIGHT)
-        assertTrue("static let topInset: CGFloat = -barHeight" in swift)
+        assertTrue("return (window?.safeAreaInsets.top ?? 0) + barHeight" in swift)
+        assertFalse("the band trick went", "topInset" in swift || "headlineEnd" in swift)
         assertTrue(".navigationTitle(\"Balance\")\n        // D-272" in swift)
         assertTrue(".navigationBarTitleDisplayMode(.inline)" in swift.substringAfter(".navigationTitle(\"Balance\")").take(400))
         assertTrue("ToolbarItem(placement: .principal) {\n                BalanceInlineTitle()\n                    .opacity(titleShown ? 1 : 0)" in swift)

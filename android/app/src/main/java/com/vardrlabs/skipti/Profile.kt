@@ -469,7 +469,7 @@ object GreetingStyle {
  *  clock and the name on this phone (Greeting). Nothing leaves the phone.
  *  The twin of iOS's HomeGreeting. */
 @Composable
-fun HomeGreeting(vaultPath: String, dark: Boolean, run: Modifier = Modifier, endInset: Int = 0) {
+fun HomeGreeting(vaultPath: String, dark: Boolean, run: Modifier = Modifier) {
     var name by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(java.time.LocalDateTime.now()) }
     LaunchedEffect(vaultPath, ProfileState.revision) {
@@ -482,8 +482,7 @@ fun HomeGreeting(vaultPath: String, dark: Boolean, run: Modifier = Modifier, end
         val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM")
         now.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
     }
-    // D-272: [endInset] keeps the lines clear of the bar's account glyph (Balance's headline sits in the bar's band).
-    Column(Modifier.fillMaxWidth().padding(end = endInset.dp).semantics(mergeDescendants = true) { heading() }) {
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }) {
         // D-268 (decision 393), D-272: [run] on each line (Balance's night sky: its own star zone).
         Text(Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp), modifier = run)
         Text(Greeting.line(now.hour, name), style = GreetingStyle.style(dark), modifier = run)
