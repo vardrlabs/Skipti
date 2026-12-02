@@ -959,6 +959,119 @@ class AccountTest {
         assertEquals("group-activity", Push.CHANNEL_ID)
     }
 
+    // ---- D-266 (decisions 336, 353): the one-time notifications step after sign-in ----
+
+    /** Shown on Android 13 and later only while the phone has not decided: it cannot post, the system prompt was never
+     *  shown, and the step was never answered (its own mark, fix wave decision 368). Below 13 the app posts without
+     *  asking: never shown. */
+    @Test
+    fun the_notifications_step_shows_once_and_only_while_undecided() {
+        assertEquals(33, NotifyStep.FIRST_SDK)
+        assertTrue(NotifyStep.shows(sdk = 33, canPost = false, asked = false, stepAsked = false))
+        assertTrue(NotifyStep.shows(sdk = 37, canPost = false, asked = false, stepAsked = false))
+        assertFalse("the system prompt was shown: never again", NotifyStep.shows(sdk = 33, canPost = false, asked = true, stepAsked = false))
+        assertFalse("answered (Not now): never again", NotifyStep.shows(sdk = 33, canPost = false, asked = false, stepAsked = true))
+        assertFalse("already allowed", NotifyStep.shows(sdk = 34, canPost = true, asked = false, stepAsked = false))
+        assertFalse("below Android 13 no permission is needed", NotifyStep.shows(sdk = 32, canPost = false, asked = false, stepAsked = false))
+        assertFalse(NotifyStep.shows(sdk = 26, canPost = true, asked = false, stepAsked = false))
+        // Not now and Back write the step's mark; Turn on writes both marks, shows the system prompt once however fast
+        // it is tapped, and moves on with whatever it answers.
+        val push = File("src/main/java/com/vardrlabs/skipti/Push.kt").readText()
+        val step = push.substringAfter("fun NotificationsStep(").substringBefore("\n}\n")
+        assertTrue("rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onDone() }" in step)
+        assertEquals("Not now and Back", 2, step.split("Push.mark(context, NotifyStep.marks(NotifyStep.Answer.NOT_NOW))").size - 1)
+        assertEquals("Turn on", 1, step.split("Push.mark(context, NotifyStep.marks(NotifyStep.Answer.TURN_ON))").size - 1)
+        assertFalse("never a bare D-196 mark", "Push.ASKED" in step)
+        val turnOn = step.substringAfter("PrimaryAction(NotifyStepCopy.TURN_ON, dark) {").substringBefore("SecondaryAction(")
+        val order = listOf("if (asking) return@PrimaryAction", "asking = true", "NotifyStep.Answer.TURN_ON",
+            "launcher.launch(Manifest.permission.POST_NOTIFICATIONS)").map { turnOn.indexOf(it) }
+        assertTrue("the double-tap guard comes before the prompt: $order", order.all { it >= 0 } && order == order.sorted())
+        // It scrolls at the largest text sizes and stays centred while it fits; the bar reads the same scroll.
+        assertTrue(".verticalScroll(scroll)\n                .heightIn(min = maxHeight)" in step)
+        assertTrue("PushedBar(\"Sign in\", onBack = null, scroll = scroll)" in step)
+        assertTrue("fun shows(context: Context): Boolean =\n        shows(Build.VERSION.SDK_INT, Push.canPost(context), Push.asked(context), Push.stepAsked(context))" in push)
+    }
+
+    /** Fix wave (decision 368): "Not now" writes only the step's own mark, so Settings' card still offers the system
+     *  prompt ("Turn on notifications"), as iOS's does after Not now; only an answer that showed the prompt moves the
+     *  card to "Open phone settings". The marks are kept apart: D-196's "asked" and the step's "step-asked". */
+    @Test
+    fun not_now_leaves_the_settings_card_offering_turn_on() {
+        assertEquals("asked", Push.ASKED)
+        assertEquals("step-asked", Push.STEP_ASKED)
+        val afterNotNow = NotifyStep.marks(NotifyStep.Answer.NOT_NOW)
+        assertEquals(setOf("step-asked"), afterNotNow)
+        assertTrue("Not now: the card offers the prompt", NotifyCard.offersTurnOn(sdk = 33, canPost = false, asked = Push.ASKED in afterNotNow))
+        assertFalse("Not now: the step is not shown again",
+            NotifyStep.shows(sdk = 33, canPost = false, asked = Push.ASKED in afterNotNow, stepAsked = Push.STEP_ASKED in afterNotNow))
+        val afterTurnOn = NotifyStep.marks(NotifyStep.Answer.TURN_ON)
+        assertEquals(setOf("asked", "step-asked"), afterTurnOn)
+        assertFalse("the prompt was shown (and refused): the card opens the phone's settings",
+            NotifyCard.offersTurnOn(sdk = 33, canPost = false, asked = Push.ASKED in afterTurnOn))
+        assertFalse("allowed: nothing to offer", NotifyCard.offersTurnOn(sdk = 34, canPost = true, asked = false))
+        assertFalse("below Android 13 the card opens the phone's settings", NotifyCard.offersTurnOn(sdk = 32, canPost = false, asked = false))
+        // The card decides through it, for its words and its button, and its own button writes only D-196's mark.
+        val card = File("src/main/java/com/vardrlabs/skipti/Push.kt").readText()
+            .substringAfter("fun NotificationsCard(").substringBefore("\n}\n")
+        assertEquals(2, card.split("NotifyCard.offersTurnOn(context)").size - 1)
+        assertTrue("Push.mark(context, setOf(Push.ASKED))" in card)
+        assertFalse("shouldAsk" in card)
+    }
+
+    /** Fix wave (decision 371): the step's sizes and padding are iOS's (`NotifyStepArt` in Push.swift): the mock-up's
+     *  64 tile, 30 glyph, 16 at the sides and 22 above and below. */
+    @Test
+    fun the_notifications_step_art_matches_ios() {
+        val swift = File("../../ios/Skipti/App/Push.swift").readText()
+            .substringAfter("enum NotifyStepArt {").substringBefore("\n}\n")
+        val ios = Regex("""static let (\w+): CGFloat = (\d+)""").findAll(swift).associate { it.groupValues[1].uppercase() to it.groupValues[2].toInt() }
+        assertEquals(mapOf("TILE" to 64, "GLYPH" to 30, "SIDE" to 16, "END" to 22), ios)
+        assertEquals(ios, mapOf("TILE" to NotifyStepArt.TILE, "GLYPH" to NotifyStepArt.GLYPH, "SIDE" to NotifyStepArt.SIDE, "END" to NotifyStepArt.END))
+    }
+
+    /** The step's words are iOS's (`NotifyStepCopy` in Push.swift, one literal a line), name for name. */
+    @Test
+    fun the_notifications_step_words_match_ios() {
+        assertEquals("Turn on notifications?", NotifyStepCopy.TITLE)
+        assertEquals("Hear when someone adds, changes or deletes an expense in your groups, and when your account is approved.", NotifyStepCopy.BODY)
+        assertEquals("Turn on notifications", NotifyStepCopy.TURN_ON)
+        assertEquals("Not now", NotifyStepCopy.NOT_NOW)
+        // Decisions 365 and 369: no place named (an iPhone has no Notifications switch in Settings before it asks).
+        assertEquals("You can change this later.", NotifyStepCopy.HINT)
+        val swift = File("../../ios/Skipti/App/Push.swift").readText()
+            .substringAfter("enum NotifyStepCopy {").substringBefore("\n}\n")
+        val line = Regex("""^    static let ([a-zA-Z]+) = "([^"\\]*)"$""")
+        val ios = swift.lines().filter { it.startsWith("    static let ") }.associate { l ->
+            val m = line.matchEntire(l) ?: error("not one literal on one line: $l")
+            m.groupValues[1].replace(Regex("([A-Z])"), "_$1").uppercase() to m.groupValues[2]
+        }
+        val mine = NotifyStepCopy::class.java.fields
+            .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == String::class.java }
+            .associate { it.name to it.get(null) as String }
+        assertEquals(5, ios.size)
+        assertEquals(ios, mine)
+    }
+
+    /** D-196's asks after creating an invite, inviting a person found on SKIPTI and joining a group are gone: the
+     *  step after sign-in asks (decision 336). The only other ask is the Settings card's own button. */
+    @Test
+    fun d196s_asks_after_invites_and_joins_are_gone() {
+        val sources = AppSources.listFiles { f -> f.name.endsWith(".kt") }!!.associate { it.name to it.readText() }
+        assertFalse(sources.values.any { "rememberPushAsk" in it })
+        assertFalse(sources.values.any { "askPush" in it })
+        val launches = sources.filter { "launch(Manifest.permission.POST_NOTIFICATIONS)" in it.value }.keys
+        assertEquals(setOf("Push.kt"), launches)
+        val push = sources.getValue("Push.kt")
+        assertEquals("the step and the Settings card", 2, push.split("launch(Manifest.permission.POST_NOTIFICATIONS)").size - 1)
+        for (name in listOf("Invites.kt", "People.kt")) {
+            assertFalse(name, "POST_NOTIFICATIONS" in sources.getValue(name))
+        }
+        // The step is reached only from the sign-in route (a signed-in account), never at launch.
+        val callers = sources.filter { "NotificationsStep(" in it.value }.keys
+        assertEquals(setOf("Push.kt", "AppRoot.kt"), callers)
+        assertTrue("SignInStep.NOTIFICATIONS -> NotificationsStep(dark) { notifyOwed = false }" in sources.getValue("AppRoot.kt"))
+    }
+
     /** The manifest keeps FCM from starting on its own and draws background
      *  pushes on the channel the Function names. */
     @Test

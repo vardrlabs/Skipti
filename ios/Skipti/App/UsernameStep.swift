@@ -114,15 +114,18 @@ enum UsernameSaveFailure: Equatable {
 
 /// C2: what the sign-in page shows. A signed-out account never sees the
 /// step (or the confirmation): it is back on the form.
-enum SignInStep: Equatable {
-    case form, waiting, step, confirmation
+enum SignInStep: Equatable, CaseIterable {
+    case form, waiting, step, notifications, confirmation
 
-    static func decide(signedIn: Bool, needed: Bool?) -> SignInStep {
+    /// D-266 (decision 336): `notify` is whether the one-time notifications step is still owed (`NotifyStep`); it comes
+    /// after the username step and before the confirmation; nil (not known yet) waits.
+    static func decide(signedIn: Bool, needed: Bool?, notify: Bool? = false) -> SignInStep {
         guard signedIn else { return .form }
-        switch needed {
-        case true?: return .step
-        case false?: return .confirmation
-        case nil: return .waiting
+        switch (needed, notify) {
+        case (true?, _): return .step
+        case (false?, true?): return .notifications
+        case (false?, false?): return .confirmation
+        default: return .waiting
         }
     }
 }

@@ -638,6 +638,8 @@ struct FindPersonScreen: View {
                 // D-254: one line instead of the search and Find friends in contacts while the account is not approved.
                 if let line = ApprovalCopy.invite(Approval.shared.state) {
                     Text(verbatim: line).font(TypeRole.body()).foregroundStyle(Tokens.textDim)
+                    // D-266: while the account waits, "Ask for approval" under the line.
+                    AskForApproval()
                 } else {
                     findControls
                 }
@@ -747,7 +749,6 @@ struct FindPersonScreen: View {
             try await People.invite(store: store, group: group, member: member, person: person)
             invitedUID = person.uid
             message = PeopleCopy.invited(person.title(contacts: contacts))
-            await Push.shared.askPermission()
         } catch {
             message = People.inviteFailure(error)
         }

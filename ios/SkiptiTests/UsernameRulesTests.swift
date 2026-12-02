@@ -150,6 +150,22 @@ final class UsernameRulesTests: XCTestCase {
         XCTAssertEqual(SignInStep.decide(signedIn: true, needed: false), .confirmation)
     }
 
+    /// D-266 (decision 336): the notifications step comes after the username step and before the confirmation, only when
+    /// owed; a signed-out account (no account at all) never sees it; not known yet waits.
+    func testTheNotificationsStepSitsBetweenTheUsernameAndTheConfirmation() {
+        for notify: Bool? in [true, false, nil] {
+            for needed: Bool? in [true, false, nil] {
+                XCTAssertEqual(SignInStep.decide(signedIn: false, needed: needed, notify: notify), .form, "no account")
+            }
+            XCTAssertEqual(SignInStep.decide(signedIn: true, needed: true, notify: notify), .step, "the username first")
+            XCTAssertEqual(SignInStep.decide(signedIn: true, needed: nil, notify: notify), .waiting)
+        }
+        XCTAssertEqual(SignInStep.decide(signedIn: true, needed: false, notify: true), .notifications)
+        XCTAssertEqual(SignInStep.decide(signedIn: true, needed: false, notify: false), .confirmation)
+        XCTAssertEqual(SignInStep.decide(signedIn: true, needed: false, notify: nil), .waiting, "not known yet: wait")
+        XCTAssertEqual(SignInStep.allCases, [.form, .waiting, .step, .notifications, .confirmation])
+    }
+
     func testOnlyAnAccountWithoutAUsernameGetsTheStep() {
         XCTAssertFalse(UsernameState.needsStep(nil))
         XCTAssertTrue(UsernameState.needsStep(UsernameState.none))

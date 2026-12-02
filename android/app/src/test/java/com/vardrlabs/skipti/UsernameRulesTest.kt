@@ -170,6 +170,26 @@ class UsernameRulesTest {
         assertEquals(SignInStep.CONFIRMATION, SignInStep.decide(signedIn = true, needed = false))
     }
 
+    /** D-266 (decision 336): the notifications step comes after the username step and before the confirmation, only
+     *  when owed; a signed-out account (no account at all) never sees it; not known yet waits. */
+    @Test
+    fun the_notifications_step_sits_between_the_username_and_the_confirmation() {
+        for (notify in listOf(true, false, null)) {
+            for (needed in listOf(true, false, null)) {
+                assertEquals("no account", SignInStep.FORM, SignInStep.decide(signedIn = false, needed = needed, notify = notify))
+            }
+            assertEquals("the username first", SignInStep.STEP, SignInStep.decide(signedIn = true, needed = true, notify = notify))
+            assertEquals(SignInStep.WAITING, SignInStep.decide(signedIn = true, needed = null, notify = notify))
+        }
+        assertEquals(SignInStep.NOTIFICATIONS, SignInStep.decide(signedIn = true, needed = false, notify = true))
+        assertEquals(SignInStep.CONFIRMATION, SignInStep.decide(signedIn = true, needed = false, notify = false))
+        assertEquals("not known yet: wait", SignInStep.WAITING, SignInStep.decide(signedIn = true, needed = false, notify = null))
+        assertEquals(
+            listOf(SignInStep.FORM, SignInStep.WAITING, SignInStep.STEP, SignInStep.NOTIFICATIONS, SignInStep.CONFIRMATION),
+            SignInStep.entries.toList(),
+        )
+    }
+
     @Test
     fun the_username_routes_go_back_where_they_were_opened() {
         assertNull(HomeRoutes.parent("username"))
