@@ -132,8 +132,9 @@ enum AddFlowLook {
     static let bigAmount: CGFloat = 68
     /// The amount on the card of pages 2 and 3, 600 (the prototype's 30).
     static let cardAmount: CGFloat = 30
-    /// At the largest text sizes the card's amount shrinks to fit, down to this share of its size (never cut).
-    static let cardAmountMinScale: CGFloat = 0.5
+    /// At the largest text sizes the card's amount shrinks to fit, down to this share of its size (never cut). D-267 fix
+    /// wave phase B: 0.3, not 0.5: the re-look found "$1,234,567.89" cut to "$1,234,56..." at AX5 with 0.5 (it fits at 0.3).
+    static let cardAmountMinScale: CGFloat = 0.3
     /// The note field's text (17) and its corner.
     static let noteSize: CGFloat = 17
     static let noteRadius: CGFloat = 16

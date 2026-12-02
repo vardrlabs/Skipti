@@ -721,11 +721,11 @@ class AddFlowTest {
         assertTrue("spoken.accessibilitySpeechAnnouncementPriority = .low" in swift)
     }
 
-    /** At the largest text sizes the card's amount (to 0.5) and a two-line button's label (to 0.6) shrink to fit, as iOS's
+    /** At the largest text sizes the card's amount (to 0.3) and a two-line button's label (to 0.6) shrink to fit, as iOS's
      *  do, never cut; the step words stop at the bar's 20, as iOS's. */
     @Test
     fun large_text_shrinks_amounts_and_labels_and_caps_the_step_words() {
-        assertEquals(0.5f, AddFlowLook.CARD_AMOUNT_MIN_SCALE, 0f)
+        assertEquals(0.3f, AddFlowLook.CARD_AMOUNT_MIN_SCALE, 0f)
         val card = src("AddExpenseScreen.kt").substringAfter("private fun AmountCard(").substringBefore("\n}\n")
         assertTrue("minFontSize = (AddFlowLook.CARD_AMOUNT * AddFlowLook.CARD_AMOUNT_MIN_SCALE).sp," in card)
         assertTrue("maxFontSize = AddFlowLook.CARD_AMOUNT.sp," in card)

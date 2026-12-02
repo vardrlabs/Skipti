@@ -662,10 +662,10 @@ final class AddFlowTests: XCTestCase {
         XCTAssertTrue(t.contains("spoken.accessibilitySpeechAnnouncementPriority = .low"))
     }
 
-    /// At the largest text sizes the card's amount (to 0.5) and a two-line button's label (to 0.6) shrink to fit, never
+    /// At the largest text sizes the card's amount (to 0.3) and a two-line button's label (to 0.6) shrink to fit, never
     /// cut, on both phones; the back chevron is the label colour, as Android's and D-217's bar chevron.
     func testLargeTextShrinksAmountsAndLabelsAndTheChevronIsTheLabelColour() throws {
-        XCTAssertEqual(AddFlowLook.cardAmountMinScale, 0.5)
+        XCTAssertEqual(AddFlowLook.cardAmountMinScale, 0.3)
         XCTAssertEqual(AddFlowLook.segmentMinScale, 0.6)
         let t = try appSource("AddExpenseScreen.swift")
         XCTAssertTrue(t.contains(".minimumScaleFactor(AddFlowLook.cardAmountMinScale)"))

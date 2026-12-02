@@ -1593,7 +1593,7 @@ private fun AmountCard(
                     amount,
                     style = AddFlowMotion.cardAmountStyle(dark),
                     maxLines = 1,
-                    // D-267 fix wave: at the largest text sizes the amount shrinks to its room (iOS's 0.5), never cut.
+                    // D-267 fix wave: at the largest text sizes the amount shrinks to its room (iOS's floor, 0.3), never cut.
                     autoSize = TextAutoSize.StepBased(
                         minFontSize = (AddFlowLook.CARD_AMOUNT * AddFlowLook.CARD_AMOUNT_MIN_SCALE).sp,
                         maxFontSize = AddFlowLook.CARD_AMOUNT.sp,

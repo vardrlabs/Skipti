@@ -142,8 +142,9 @@ object AddFlowLook {
     const val BIG_AMOUNT = 68f
     /** The amount on the card of pages 2 and 3, 600 (the prototype's 30). */
     const val CARD_AMOUNT = 30f
-    /** At the largest text sizes the card's amount shrinks to fit, down to this share of its size (never cut). */
-    const val CARD_AMOUNT_MIN_SCALE = 0.5f
+    /** At the largest text sizes the card's amount shrinks to fit, down to this share of its size (never cut). D-267 fix
+     *  wave phase B: 0.3, not 0.5: iOS's re-look found "$1,234,567.89" cut at AX5 with 0.5 (Android's 2.0 never needs it). */
+    const val CARD_AMOUNT_MIN_SCALE = 0.3f
     /** The note field's text (17) and its corner. */
     const val NOTE_SIZE = 17f
     const val NOTE_RADIUS = 16
