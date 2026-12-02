@@ -1008,6 +1008,14 @@ class KeyBoundLockTest {
             "if (runCatching { authenticated.doFinal(block) }.isSuccess) Confirm.PASSED else Confirm.UNAVAILABLE",
             "} finally {\n            ConfirmKey.forget()",
         )) assertTrue("confirm: $needle", needle in confirmFn)
+        // I4: the launch's "lost" (no prompt): the record here, its Keystore key gone or invalidated, no lock-off record;
+        // a lock-off read that fails is no proof.
+        val lost = keys.substringAfter("    fun lost(): Boolean {").substringBefore("\n    }\n")
+        for (needle in listOf(
+            "boundCipher(record) == null",
+            "} catch (_: KeyPermanentlyInvalidatedException) {\n            true",
+            "plain() == null\n        } catch (_: Exception) {\n            false",
+        )) assertTrue("lost: $needle", needle in lost)
         // No prompt anywhere in the app authenticates without a CryptoObject (CodeQL #16).
         val all = File("src/main/java/com/vardrlabs/skipti").listFiles { f -> f.name.endsWith(".kt") }!!.associate { it.name to it.readText() }
         val prompts = all.mapValues { it.value.split(".authenticate(").size - 1 }.filterValues { it > 0 }
