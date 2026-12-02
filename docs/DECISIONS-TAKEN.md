@@ -2307,7 +2307,8 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   0.025 on the phones; it expects about 0.85 to 0.9); every other screen keeps today's page strength. (2) The scrim
   stops reading as a plate: the stars are shaded down inside each word's zone only (a soft mask in the sky's own
   drawing), and each text run gets its own small scrim only as strong as the curtains need there (none behind the glass
-  rows or chips, which already blur their own ground), values from `sky_floors.py`; the fallback is a per-run scrim
+  rows; Corrected in the wave: the chips do NOT blur their own ground on either phone, so each chip got its own lighter
+  scrim, 0.14, measured), values from `sky_floors.py`; the fallback is a per-run scrim
   with pad 4, feather 16, 8 rings, corner 8. (3) One shared curtain-blur conversion per shell so the existing Aurora
   page art and hero match across phones: Android radius = (sigma px - 0.5) / 0.57735, iOS radius = sigma / 0.94, from
   twin constants (the Look Book's 9 and 14), parity-tested; every Aurora page and the Aurora hero change together, the
