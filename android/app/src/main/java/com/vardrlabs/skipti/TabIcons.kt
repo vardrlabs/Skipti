@@ -30,7 +30,7 @@ object LucideStroke {
  * the nav bar tints them with Tok.accent.
  *
  * No icon dependency is added: these are built with ui-graphics'
- * PathParser over the path strings in [PATHS]: twenty-two drawings since D-265
+ * PathParser over the path strings in [PATHS]: twenty-three drawings since D-266
  * (the tab bar's six first, D-179; the rest added since, each named in NOTICE).
  */
 object TabIcons {
@@ -170,6 +170,13 @@ object TabIcons {
             "M12 17v5",
             "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z",
         ),
+        // D-266: read 2026-12-01 from upstream (lucide-static v1.59.0 icons/bell.svg), its two paths verbatim, in
+        // upstream's order. Not on Lucide's Feather-derived list: ISC only (NOTICE). iOS's LucideGlyph.bell carries the
+        // same bytes (ThemeArtTest compares).
+        "bell" to listOf(
+            "M10.268 21a2 2 0 0 0 3.464 0",
+            "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326",
+        ),
     )
 
     /** Balance: lucide `wallet`, verbatim. */
@@ -232,8 +239,11 @@ object TabIcons {
     /** D-265: a pinned group's card on the Groups tab: lucide `pin`, verbatim. */
     val Pin: ImageVector by lazy { lucide("pin", *PATHS.getValue("pin").toTypedArray()) }
 
-    /** Account: lucide `user-round`, verbatim (its circle, cx 12 cy 8 r 5, as the arc path). NOTICE names twenty-two
-     *  drawings since D-265 (D-216's set, `sparkles`, `chart-pie` and `pin`). */
+    /** D-266 (decision 353): the notifications step after sign-in: lucide `bell`, verbatim. */
+    val Bell: ImageVector by lazy { lucide("bell", *PATHS.getValue("bell").toTypedArray()) }
+
+    /** Account: lucide `user-round`, verbatim (its circle, cx 12 cy 8 r 5, as the arc path). NOTICE names twenty-three
+     *  drawings since D-266 (D-216's set, `sparkles`, `chart-pie`, `pin` and `bell`). */
     val UserRound: ImageVector by lazy { lucide("user-round", *PATHS.getValue("user-round").toTypedArray()) }
 
     /** Expenses: lucide `receipt`, verbatim. */

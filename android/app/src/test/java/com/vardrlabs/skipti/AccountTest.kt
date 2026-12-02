@@ -959,6 +959,76 @@ class AccountTest {
         assertEquals("group-activity", Push.CHANNEL_ID)
     }
 
+    // ---- D-266 (decisions 336, 353): the one-time notifications step after sign-in ----
+
+    /** Shown on Android 13 and later only while the phone has not decided: it cannot post and nothing has asked (the
+     *  step, "Not now", the Settings card). Below 13 the app posts without asking: never shown. */
+    @Test
+    fun the_notifications_step_shows_once_and_only_while_undecided() {
+        assertEquals(33, NotifyStep.FIRST_SDK)
+        assertTrue(NotifyStep.shows(sdk = 33, canPost = false, asked = false))
+        assertTrue(NotifyStep.shows(sdk = 37, canPost = false, asked = false))
+        assertFalse("asked once (or Not now): never again", NotifyStep.shows(sdk = 33, canPost = false, asked = true))
+        assertFalse("already allowed", NotifyStep.shows(sdk = 34, canPost = true, asked = false))
+        assertFalse("below Android 13 no permission is needed", NotifyStep.shows(sdk = 32, canPost = false, asked = false))
+        assertFalse(NotifyStep.shows(sdk = 26, canPost = true, asked = false))
+        // The step marks itself asked on both buttons and on Back; Turn on shows the system prompt and moves on with
+        // whatever it answers.
+        val push = File("src/main/java/com/vardrlabs/skipti/Push.kt").readText()
+        val step = push.substringAfter("fun NotificationsStep(").substringBefore("\n}\n")
+        assertTrue("rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onDone() }" in step)
+        assertEquals("both buttons and Back mark it asked", 3, step.split("Push.markAsked(context)").size - 1)
+        assertTrue("launcher.launch(Manifest.permission.POST_NOTIFICATIONS)" in step)
+        assertTrue("fun shouldAsk(context: Context): Boolean = !canPost(context) && !asked(context)" in push)
+    }
+
+    /** The step's words are iOS's (`NotifyStepCopy` in Push.swift, one literal a line), name for name. */
+    @Test
+    fun the_notifications_step_words_match_ios() {
+        assertEquals("Turn on notifications?", NotifyStepCopy.TITLE)
+        assertEquals("Hear when someone adds, changes or deletes an expense in your groups, and when your account is approved.", NotifyStepCopy.BODY)
+        assertEquals("Turn on notifications", NotifyStepCopy.TURN_ON)
+        assertEquals("Not now", NotifyStepCopy.NOT_NOW)
+        assertEquals("You can change this later in You, Profile and account, Notifications.", NotifyStepCopy.HINT)
+        // The hint names the real place: the You tab, its Profile and account page, the Notifications card.
+        assertEquals("You", YouCopy.TITLE)
+        assertEquals("Profile and account", SettingsSection.PROFILE_ACCOUNT.title)
+        assertTrue(SettingItem.NOTIFICATIONS in SettingsMap.items(SettingsSection.PROFILE_ACCOUNT, signedIn = true))
+        assertEquals("Notifications", PushCopy.TITLE)
+        val swift = File("../../ios/Skipti/App/Push.swift").readText()
+            .substringAfter("enum NotifyStepCopy {").substringBefore("\n}\n")
+        val line = Regex("""^    static let ([a-zA-Z]+) = "([^"\\]*)"$""")
+        val ios = swift.lines().filter { it.startsWith("    static let ") }.associate { l ->
+            val m = line.matchEntire(l) ?: error("not one literal on one line: $l")
+            m.groupValues[1].replace(Regex("([A-Z])"), "_$1").uppercase() to m.groupValues[2]
+        }
+        val mine = NotifyStepCopy::class.java.fields
+            .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == String::class.java }
+            .associate { it.name to it.get(null) as String }
+        assertEquals(5, ios.size)
+        assertEquals(ios, mine)
+    }
+
+    /** D-196's asks after creating an invite, inviting a person found on SKIPTI and joining a group are gone: the
+     *  step after sign-in asks (decision 336). The only other ask is the Settings card's own button. */
+    @Test
+    fun d196s_asks_after_invites_and_joins_are_gone() {
+        val sources = AppSources.listFiles { f -> f.name.endsWith(".kt") }!!.associate { it.name to it.readText() }
+        assertFalse(sources.values.any { "rememberPushAsk" in it })
+        assertFalse(sources.values.any { "askPush" in it })
+        val launches = sources.filter { "launch(Manifest.permission.POST_NOTIFICATIONS)" in it.value }.keys
+        assertEquals(setOf("Push.kt"), launches)
+        val push = sources.getValue("Push.kt")
+        assertEquals("the step and the Settings card", 2, push.split("launch(Manifest.permission.POST_NOTIFICATIONS)").size - 1)
+        for (name in listOf("Invites.kt", "People.kt")) {
+            assertFalse(name, "POST_NOTIFICATIONS" in sources.getValue(name))
+        }
+        // The step is reached only from the sign-in route (a signed-in account), never at launch.
+        val callers = sources.filter { "NotificationsStep(" in it.value }.keys
+        assertEquals(setOf("Push.kt", "AppRoot.kt"), callers)
+        assertTrue("SignInStep.NOTIFICATIONS -> NotificationsStep(dark) { notifyOwed = false }" in sources.getValue("AppRoot.kt"))
+    }
+
     /** The manifest keeps FCM from starting on its own and draws background
      *  pushes on the channel the Function names. */
     @Test

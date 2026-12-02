@@ -640,7 +640,6 @@ fun FindPersonScreen(vaultPath: String, group: NamedGroupWire, member: MemberWir
     var message by remember { mutableStateOf<String?>(null) }
     var invitedUid by remember { mutableStateOf<String?>(null) }
     var invitingUid by remember { mutableStateOf<String?>(null) }
-    val askPush = rememberPushAsk()
 
     fun search() {
         val parsed = PeopleQuery.parse(query) ?: run {
@@ -688,6 +687,8 @@ fun FindPersonScreen(vaultPath: String, group: NamedGroupWire, member: MemberWir
         // D-254: one line instead of the search and Find friends in contacts while the account is not approved.
         ApprovalCopy.invite(Approval.state)?.let {
             Text(it, style = Type.bodyDim(dark))
+            // D-266: while the account waits, "Ask for approval" under the line.
+            AskForApproval(dark)
             return@PushedPage
         }
         OutlinedTextField(
@@ -732,7 +733,6 @@ fun FindPersonScreen(vaultPath: String, group: NamedGroupWire, member: MemberWir
                                             .onSuccess {
                                                 invitedUid = person.uid
                                                 message = PeopleCopy.invited(person.title(contacts))
-                                                askPush()
                                             }
                                             .onFailure { message = People.inviteFailure(it) }
                                         invitingUid = null

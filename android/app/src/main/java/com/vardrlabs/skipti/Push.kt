@@ -17,6 +17,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.google.firebase.firestore.DocumentReference
@@ -368,10 +376,13 @@ object Push {
         Build.VERSION.SDK_INT < 33 ||
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    /** Asked once at a moment that explains itself (inviting, joining); the
-     *  Settings row may ask again. Never at launch. */
-    fun shouldAsk(context: Context): Boolean =
-        !canPost(context) && !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ASKED, false)
+    /** Asked once, by the notifications step right after sign-in (D-266, decision 336; it replaced D-196's moments
+     *  after inviting and joining); the Settings card may ask again. Never at launch. */
+    fun shouldAsk(context: Context): Boolean = !canPost(context) && !asked(context)
+
+    /** D-266: the step (or the Settings card) has asked, or "Not now" was tapped. */
+    fun asked(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ASKED, false)
 
     fun markAsked(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ASKED, true).apply()
@@ -422,20 +433,112 @@ object Push {
     }
 }
 
-/** D-196: asks for the notification permission once, at a moment that
- *  explains itself; a no-op once asked or allowed, and below Android 13. */
+/** D-266 (decisions 336, 353): the words of the one-time step after sign-in. The twin of iOS's `NotifyStepCopy`
+ *  (Push.swift), which PushTest reads line by line. */
+object NotifyStepCopy {
+    const val TITLE = "Turn on notifications?"
+    const val BODY = "Hear when someone adds, changes or deletes an expense in your groups, and when your account is approved."
+    const val TURN_ON = "Turn on notifications"
+    const val NOT_NOW = "Not now"
+    /** Where the Notifications card lives: the You tab, Profile and account (SettingsMap). */
+    const val HINT = "You can change this later in You, Profile and account, Notifications."
+}
+
+/** D-266 (decision 336): whether the sign-in flow shows the notifications step. Android 13 (API 33) and later only
+ *  (below it the app may post without asking), and only while the phone has not decided: the app cannot post and has
+ *  never asked ([Push.asked]: the step, "Not now", or the Settings card). iOS's twin reads the system's
+ *  `notDetermined` and its own "Not now" mark. */
+object NotifyStep {
+    const val FIRST_SDK = 33
+
+    fun shows(sdk: Int, canPost: Boolean, asked: Boolean): Boolean = sdk >= FIRST_SDK && !canPost && !asked
+
+    fun shows(context: Context): Boolean = shows(Build.VERSION.SDK_INT, Push.canPost(context), Push.asked(context))
+}
+
+/** D-266 (decisions 336, 353): the one-time step between the username step and "You're signed in": the bell, the
+ *  title, why, "Turn on notifications" (the system's prompt, then on whatever the answer) and "Not now" (on, and it
+ *  counts as asked), and where to change it later. Back is "Not now". iOS's twin is `NotificationsStep` in Push.swift. */
 @Composable
-fun rememberPushAsk(): () -> Unit {
+fun NotificationsStep(dark: Boolean, onDone: () -> Unit) {
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    return remember(launcher) {
-        {
-            if (Build.VERSION.SDK_INT >= 33 && Push.shouldAsk(context)) {
-                Push.markAsked(context)
-                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onDone() }
+    androidx.activity.compose.BackHandler {
+        Push.markAsked(context)
+        onDone()
+    }
+    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().auroraBackground(dark)) {
+        androidx.compose.foundation.layout.Column(
+            androidx.compose.ui.Modifier.fillMaxSize()
+                .padding(start = 24.dp, end = 24.dp, top = BarDecisions.scrollTop(20f).dp, bottom = 24.dp),
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp, androidx.compose.ui.Alignment.CenterVertically),
+        ) {
+            BellTile(dark)
+            androidx.compose.material3.Text(
+                NotifyStepCopy.TITLE,
+                style = Type.display(dark).copy(fontSize = TypeScale.displayName.sp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            androidx.compose.material3.Text(
+                NotifyStepCopy.BODY,
+                style = Type.bodyDim(dark),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            androidx.compose.foundation.layout.Column(
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+            ) {
+                PrimaryAction(NotifyStepCopy.TURN_ON, dark) {
+                    Push.markAsked(context)
+                    launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                SecondaryAction(NotifyStepCopy.NOT_NOW, dark) {
+                    Push.markAsked(context)
+                    onDone()
+                }
             }
+            androidx.compose.material3.Text(
+                NotifyStepCopy.HINT,
+                style = Type.bodyDim(dark).copy(fontSize = TypeScale.detail.sp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+        PushedBar("Sign in", onBack = null)
+    }
+}
+
+/** D-266: the step's bell, Lucide `bell` in the accent on the theme's tile (as You's row tiles, at 64 with a 30 glyph:
+ *  the mock-up's). Decorative. iOS's twin is `BellTile` in Push.swift. */
+@Composable
+private fun BellTile(dark: Boolean) {
+    val size = NotifyStepArt.TILE
+    val kind = TileShape.of(Appearance.theme, person = false)
+    val shape = tileShape(kind, size)
+    // The whole drawn side is the footprint: Norse's diamond (64 x sqrt 2) keeps its distance from the title.
+    androidx.compose.foundation.layout.Box(
+        androidx.compose.ui.Modifier.size(tileDrawnSide(kind, size).dp).clearAndSetSemantics {},
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) {
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier
+                .requiredSize(tileDrawnSide(kind, size).dp)
+                .tileEdge(kind, size)
+                .clip(shape)
+                .background(Tok.accentSoft(dark), shape),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            androidx.compose.material3.Icon(
+                TabIcons.Bell, contentDescription = null, tint = Tok.accent(dark),
+                modifier = androidx.compose.ui.Modifier.size(NotifyStepArt.GLYPH.dp),
+            )
         }
     }
+}
+
+/** D-266: the step's tile and glyph sizes (the mock-up's 64 and 30; iOS's `NotifyStepArt`). */
+object NotifyStepArt {
+    const val TILE = 64
+    const val GLYPH = 30
 }
 
 /** D-196: FCM's entry point: a new token, and pushes that arrive while SKIPTI

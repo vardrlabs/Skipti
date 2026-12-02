@@ -583,6 +583,8 @@ fun PeopleScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel(InviteCopy.SECTION, dark)
                 CardCaption(inviteLine, dark)
+                // D-266: while the account waits, "Ask for approval" under the line.
+                AskForApproval(dark, Modifier.padding(top = 4.dp))
             }
         } else if (invitable.isNotEmpty() && !isCopy) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

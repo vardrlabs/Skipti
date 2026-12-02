@@ -440,8 +440,6 @@ fun InviteScreen(vaultPath: String, group: NamedGroupWire, member: MemberWire, o
     var retry by remember { mutableStateOf(true) }
     var copied by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    // D-196: the moment pushes start to matter: someone may join.
-    val askPush = rememberPushAsk()
     // D-197: or find them on SKIPTI and invite them in the app.
     var finding by remember { mutableStateOf(false) }
     if (finding) {
@@ -456,10 +454,7 @@ fun InviteScreen(vaultPath: String, group: NamedGroupWire, member: MemberWire, o
         failure = null
         copied = false
         io { Invites.create(LedgerStore(vaultPath), group, member) }.fold(
-            onSuccess = {
-                link = it
-                askPush()
-            },
+            onSuccess = { link = it },
             onFailure = {
                 failure = InviteCopy.failure(it)
                 retry = InviteCopy.canRetry(it)
@@ -570,12 +565,56 @@ internal object JoinFailure {
 }
 
 /** D-254: the invite page while the account is not approved: the title, the words, one Done. iOS's twin is
- *  `ApprovalJoinBlock` in Invites.swift. */
+ *  `ApprovalJoinBlock` in Invites.swift. D-266: while it waits, "Ask for approval" under the words. */
 @Composable
 fun ApprovalJoinBlock(title: String, words: String, dark: Boolean, onDone: () -> Unit) {
     Text(title, style = Type.display(dark).copy(fontSize = 28.sp))
     Text(words, style = Type.bodyDim(dark))
+    AskForApproval(dark)
     PrimaryAction(ApprovalCopy.DONE, dark, onClick = onDone)
+}
+
+/** D-266 (decisions 341, 353): "Ask for approval" (secondary), its hint, and, when no mail app takes the email, the
+ *  line that says where to write. Draws nothing unless the signed-in account waits ([ApprovalAsk.shows]), so it is
+ *  absent without an account and gone once approved. The email opens in the phone's own mail app (ACTION_SENDTO, as
+ *  About's security email does); SKIPTI sends nothing. iOS's twin is `AskForApproval` in Invites.swift. */
+@Composable
+fun AskForApproval(dark: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var noMail by remember { mutableStateOf<String?>(null) }
+    if (!ApprovalAsk.shows(Account.isSignedIn(), Approval.state)) return
+    androidx.compose.foundation.layout.Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SecondaryAction(ApprovalCopy.ASK, dark) {
+            val uid = Account.uid() ?: return@SecondaryAction
+            scope.launch {
+                // The name the admin page shows (requestApproval sends the same one).
+                val name = withContext(Dispatchers.IO) {
+                    runCatching { CloudProfile.cloudName(LedgerStore(CloudSync.vaultPathOf(context)).loadSelf()?.name) }.getOrNull()
+                }
+                noMail = if (ApprovalMailIntent.open(context, name, uid)) null else ApprovalCopy.noMail(uid)
+            }
+        }
+        CardCaption(ApprovalCopy.ASK_HINT, dark)
+        noMail?.let { Text(it, style = Type.bodyDim(dark).copy(color = Tok.owed(dark), fontSize = TypeScale.detail.sp)) }
+    }
+}
+
+/** D-266: the email as an ACTION_SENDTO intent: the whole `mailto:` URL (RFC 6068) as its data, and the same address,
+ *  subject and body as the standard extras, which some mail apps read instead of the URL. False when no app takes it. */
+internal object ApprovalMailIntent {
+    fun intent(name: String?, uid: String): Intent =
+        Intent(Intent.ACTION_SENDTO, android.net.Uri.parse(ApprovalMail.url(ApprovalMail.PHONE, name, uid)))
+            .putExtra(Intent.EXTRA_EMAIL, arrayOf(ApprovalMail.TO))
+            .putExtra(Intent.EXTRA_SUBJECT, ApprovalMail.SUBJECT)
+            .putExtra(Intent.EXTRA_TEXT, ApprovalMail.body(ApprovalMail.PHONE, name, uid))
+
+    fun open(context: android.content.Context, name: String?, uid: String): Boolean = try {
+        context.startActivity(intent(name, uid))
+        true
+    } catch (e: android.content.ActivityNotFoundException) {
+        false
+    }
 }
 
 /** D-217 final fix: once a join has started (and once it is done) Join has no Cancel and no back, as on iOS: Done
@@ -596,8 +635,6 @@ fun JoinScreen(vaultPath: String, link: String, onJoined: (String) -> Unit, onBa
     var failure by remember { mutableStateOf<String?>(null) }
     /** D-254: the account cannot join yet (waiting) or at all (not approved): the title and the words, one Done. */
     var waiting by remember { mutableStateOf<Pair<String, String>?>(null) }
-    // D-196: once joined, this group's news can reach you.
-    val askPush = rememberPushAsk()
 
     LaunchedEffect(link) {
         if (!Account.isSignedIn()) {
@@ -645,10 +682,7 @@ fun JoinScreen(vaultPath: String, link: String, onJoined: (String) -> Unit, onBa
                             store.selectGroup(group)
                             group
                         }.fold(
-                            onSuccess = {
-                                joined = it
-                                askPush()
-                            },
+                            onSuccess = { joined = it },
                             // D-254: a refusal for approval shows the waiting page, with the group's name.
                             onFailure = { failure = InviteCopy.failure(it); waiting = JoinFailure.waiting(it, group = p.groupName) },
                         )
