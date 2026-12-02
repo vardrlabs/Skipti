@@ -4,13 +4,15 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
-import android.os.Build
 import android.os.CancellationSignal
+import android.app.KeyguardManager
+import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.KeyProtection
 import android.security.keystore.StrongBoxUnavailableException
 import androidx.annotation.RequiresApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import uniffi.skipti_core.SkiptiKeystore
 import java.security.KeyStore
@@ -18,6 +20,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -75,6 +78,29 @@ interface LockKeys {
 
     /** One authentication that unwraps the bound key. */
     suspend fun release(purpose: Purpose): Release
+
+    /** D-269 fix wave (I3): whether this phone can use the lock now (a screen lock is set). Without one the bound key
+     *  cannot be made or released, and the lock is not available (as at launch): the key stays in today's storage. */
+    fun canLock(): Boolean
+
+    /** D-269 fix wave (C1, I1): one authentication that releases NO key, for the two moments the vault key must stay in
+     *  today's storage while the lock is closed: a bind that could not be stored (the unlock still opens, never a
+     *  lockout while the old record reads), and a vault whose key is missing (the screen that says so, with its erase,
+     *  is reached only through the person). Never on the normal path: an unlock of a bound key, or a bind that stored,
+     *  is the bound key's own authentication. */
+    suspend fun confirm(purpose: Purpose): Confirm
+}
+
+/** What [LockKeys.confirm] gave. */
+enum class Confirm {
+    /** The person authenticated. */
+    PASSED,
+
+    /** The person cancelled, or the prompt ended without an authentication. */
+    REFUSED,
+
+    /** No authentication could be asked for (no screen lock, or the Keystore made no key to ask with). */
+    UNAVAILABLE,
 }
 
 /** How a lock operation ended. */
@@ -106,49 +132,85 @@ sealed interface LockOutcome {
  * unwrap that reads the new record back. A Keystore-generated key needs the person for the wrap as well, which would
  * leave either a second prompt or no read-back before the old record goes.
  */
-class KeyLock(private val keys: LockKeys, private val holder: KeyHolder = KeyHolder.shared) {
+class KeyLock(
+    private val keys: LockKeys,
+    private val holder: KeyHolder = KeyHolder.shared,
+    /** D-269 fix wave (decisions 397, 398): writes "the notice was answered". Called only once a bound key read back
+     *  equal through an authentication (a bind's read-back, or an unlock of a key already bound), never on a refusal,
+     *  a failure or the fallback that keeps today's storage. */
+    private val answered: () -> Unit = {},
+) {
     /**
-     * The lock screen's Unlock. [lockOn] is the stored setting. A bound key is released into the holder (and a
-     * lock-off record a step cut short left is settled: deleted when the lock is on, the bound one deleted when it is
-     * off). An install whose lock is on but whose key is not yet bound migrates here (decision 386): the key is bound,
-     * the one authentication reads it back, and only then is the old record deleted.
+     * The lock screen's Unlock. [lockOn] is the stored setting; [vaultExists] says whether the ledger's file is there.
+     * A bound key is released into the holder (and a lock-off record a step cut short left is settled: deleted when the
+     * lock is on, the bound one deleted when it is off). An install whose lock is on but whose key is not yet bound
+     * migrates here (decision 386): the key is bound, the one authentication reads it back, and only then is the old
+     * record deleted. Decision 398: until the notice is answered the lock screen says so first, so this one
+     * authentication both opens and binds.
+     *
+     * D-269 fix wave: a bind that cannot be made (stored, read back) never keeps the lock closed while the old record
+     * reads (C1): the key stays in today's storage and one authentication ([LockKeys.confirm]) opens. A lock-off read
+     * that throws is "unreadable", never "no key" (I1). A bound record whose key is gone or broken, with the old record
+     * still readable, is deleted and bound again (I3, iOS's A1); without a screen lock the old record simply opens.
      */
-    suspend fun unlock(lockOn: Boolean): LockOutcome {
+    suspend fun unlock(lockOn: Boolean, vaultExists: Boolean = true): LockOutcome {
         if (keys.isBound()) {
             return when (val r = keys.release(Purpose.UNLOCK)) {
                 is Release.Key -> try { openWith(r.bytes, lockOn) } finally { KeyHolder.wipe(r.bytes) }
                 Release.Refused -> LockOutcome.Refused
-                Release.Invalidated -> LockOutcome.Failed(LockOutcome.Why.KEY_INVALIDATED)
-                Release.Broken -> {
-                    // The bound record cannot be read. A lock-off record left by a step cut short still holds the key:
-                    // bind again from it (one more authentication). Without one, fail closed and delete nothing.
-                    val plain = plainOrNull() ?: return LockOutcome.Failed(LockOutcome.Why.KEY_UNREADABLE)
-                    try {
-                        if (lockOn) {
-                            keys.deleteBound()
-                            bind(plain, Purpose.UNLOCK) { keys.deletePlain() }
-                        } else {
-                            // The lock is off and the old record reads: the bound one is a leftover.
-                            keys.deleteBound()
-                            LockOutcome.Opened
-                        }
-                    } finally {
-                        KeyHolder.wipe(plain)
-                    }
-                }
+                Release.Invalidated -> settleDeadBound(lockOn, LockOutcome.Why.KEY_INVALIDATED)
+                Release.Broken -> settleDeadBound(lockOn, LockOutcome.Why.KEY_UNREADABLE)
             }
         }
-        // Nothing bound. With nothing stored either there is no key to release (no vault yet).
-        val plain = plainOrNull() ?: return LockOutcome.Opened
+        // Nothing bound. I1: a read that throws is not "no key" (it may read the next time): fail closed, say so.
+        val plain = try {
+            keys.plain()
+        } catch (_: Exception) {
+            return LockOutcome.Failed(LockOutcome.Why.KEY_UNREADABLE)
+        }
+        if (plain == null) {
+            // Nothing stored at all. No ledger: nothing to protect. A ledger with no key cannot open, and the screen
+            // that says so (with its erase) is reached only after an authentication (I1).
+            return if (vaultExists) gate(Purpose.UNLOCK) else LockOutcome.Opened
+        }
         return try {
-            if (lockOn) bind(plain, Purpose.UNLOCK) { keys.deletePlain() } else LockOutcome.Opened
+            when {
+                !lockOn -> LockOutcome.Opened
+                // No screen lock: no bound key can be made, and the lock is not available (as at launch).
+                !keys.canLock() -> LockOutcome.Opened
+                else -> bind(plain, Purpose.UNLOCK, opensAnyway = true) { keys.deletePlain() }
+            }
+        } finally {
+            KeyHolder.wipe(plain)
+        }
+    }
+
+    /** The bound record cannot be released ([why]). A lock-off record (a step cut short, or the screen-lock rescue)
+     *  still holds the key: with the lock on and usable, the dead record goes and the key is bound again (one more
+     *  authentication); with the lock off or no screen lock, the dead record goes and the old record opens. Without a
+     *  readable old record, fail closed and delete nothing (a read that throws is "unreadable": it is no proof). */
+    private suspend fun settleDeadBound(lockOn: Boolean, why: LockOutcome.Why): LockOutcome {
+        val plain = try {
+            keys.plain()
+        } catch (_: Exception) {
+            return LockOutcome.Failed(LockOutcome.Why.KEY_UNREADABLE)
+        } ?: return LockOutcome.Failed(why)
+        return try {
+            runCatching { keys.deleteBound() }
+            if (lockOn && keys.canLock()) {
+                bind(plain, Purpose.UNLOCK, opensAnyway = true) { keys.deletePlain() }
+            } else {
+                LockOutcome.Opened
+            }
         } finally {
             KeyHolder.wipe(plain)
         }
     }
 
     /** The App lock page turned the lock on: the key is bound, the one authentication reads it back, [commitOn] stores
-     *  the setting, and only then is the lock-off record deleted. Refused or failed: the lock stays off, unchanged. */
+     *  the setting, and only then is the lock-off record deleted. Refused or failed: the lock stays off, unchanged.
+     *  D-269 fix wave (M2): SKIPTI is unlocked while the prompt is up, so the holder carries the key through it (an open
+     *  then reads the record just stored as bound); it is zeroed again when the turn-on does not finish. */
     suspend fun turnOn(commitOn: () -> Unit): LockOutcome {
         if (keys.isBound()) {
             commitOn()
@@ -159,12 +221,16 @@ class KeyLock(private val keys: LockKeys, private val holder: KeyHolder = KeyHol
         } catch (_: Exception) {
             null
         } ?: return LockOutcome.Failed(LockOutcome.Why.NO_KEY)
-        return try {
-            bind(plain, Purpose.TURN_ON) {
+        val carried = !holder.isHeld && runCatching { holder.put(plain) }.isSuccess
+        var outcome: LockOutcome = LockOutcome.Refused
+        try {
+            outcome = bind(plain, Purpose.TURN_ON, opensAnyway = false) {
                 commitOn()
                 keys.deletePlain()
             }
+            return outcome
         } finally {
+            if (carried && outcome != LockOutcome.Opened) holder.zero()
             KeyHolder.wipe(plain)
         }
     }
@@ -192,7 +258,7 @@ class KeyLock(private val keys: LockKeys, private val holder: KeyHolder = KeyHol
                 if (!same) return LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
             }
             try {
-                val existing = plainOrNull()
+                val existing = keys.plain()
                 if (existing == null) {
                     keys.storePlain(released)
                 } else {
@@ -200,13 +266,15 @@ class KeyLock(private val keys: LockKeys, private val holder: KeyHolder = KeyHol
                     KeyHolder.wipe(existing)
                     if (!same) return LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
                 }
-                val back = plainOrNull() ?: return LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
-                if (!sameAs(back, released)) return LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
+                val back = keys.plain() ?: return LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
+                val same = sameAs(back, released)
+                KeyHolder.wipe(back)
+                if (!same) return LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
             } catch (_: Exception) {
                 return LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
             }
             commitOff()
-            keys.deleteBound()
+            runCatching { keys.deleteBound() }
             holder.zero()
             return LockOutcome.Opened
         } finally {
@@ -223,9 +291,9 @@ class KeyLock(private val keys: LockKeys, private val holder: KeyHolder = KeyHol
         if (!keys.isBound() || !holder.isHeld) return false
         val key = holder.read()
         try {
-            val existing = plainOrNull()
+            val existing = keys.plain()
             if (existing == null) keys.storePlain(key) else KeyHolder.wipe(existing)
-            val back = plainOrNull() ?: return false
+            val back = keys.plain() ?: return false
             val same = sameAs(back, key)
             KeyHolder.wipe(back)
             if (!same) return false
@@ -242,7 +310,14 @@ class KeyLock(private val keys: LockKeys, private val holder: KeyHolder = KeyHol
     private fun openWith(key: ByteArray, lockOn: Boolean): LockOutcome {
         val plain = plainOrNull()
         try {
-            holder.put(key)
+            // M1: a key the holder refuses (not 32 bytes) is an unreadable record, never a crash at every launch.
+            try {
+                holder.put(key)
+            } catch (_: Exception) {
+                return LockOutcome.Failed(LockOutcome.Why.KEY_UNREADABLE)
+            }
+            // Decision 398: a key already bound read back through the person: the notice counts as answered.
+            runCatching { answered() }
             if (plain != null && !sameAs(plain, key)) {
                 // Two different keys: never possible by construction. Delete neither; the vault decides (a wrong key
                 // fails the open, and the recovery screen says so honestly).
@@ -257,7 +332,7 @@ class KeyLock(private val keys: LockKeys, private val holder: KeyHolder = KeyHol
                 if (plain == null) {
                     val same = try {
                         keys.storePlain(key)
-                        val back = plainOrNull()
+                        val back = keys.plain()
                         (back != null && sameAs(back, key)).also { back?.let { b -> KeyHolder.wipe(b) } }
                     } catch (_: Exception) {
                         false
@@ -273,25 +348,43 @@ class KeyLock(private val keys: LockKeys, private val holder: KeyHolder = KeyHol
         }
     }
 
-    /** Binds [plain]: wrap, then the one authentication reads the new record back; only an equal read-back holds the
-     *  key and runs [after] (which deletes the lock-off record). Anything else deletes the new bound record and leaves
-     *  the old one exactly as it was. */
-    private suspend fun bind(plain: ByteArray, purpose: Purpose, after: () -> Unit): LockOutcome {
+    /**
+     * Binds [plain]: wrap, then the one authentication reads the new record back; only an equal read-back holds the
+     * key, marks the notice answered and runs [after] (which deletes the lock-off record). Anything else deletes the new
+     * bound record and leaves the old one exactly as it was.
+     *
+     * [opensAnyway] (the unlock, C1): a bind that could not be made never keeps the lock closed while the old record
+     * reads. A read-back of another key followed an authentication, so it opens at once; a store or a read-back that
+     * failed opens after one authentication of its own ([gate]). The key then stays in today's storage, the notice
+     * unanswered, and the next unlock tries the bind again. The turn-on ([opensAnyway] false) fails instead: SKIPTI is
+     * open, and the lock simply stays off.
+     *
+     * M2: a cancelled coroutine (the page left, the activity made again) deletes the record it stored, unverified.
+     */
+    private suspend fun bind(plain: ByteArray, purpose: Purpose, opensAnyway: Boolean, after: () -> Unit): LockOutcome {
         try {
             keys.storeBound(plain)
         } catch (_: Exception) {
             runCatching { keys.deleteBound() }
-            return LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
+            return if (opensAnyway) gate(purpose) else LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
         }
-        return when (val r = keys.release(purpose)) {
+        val r = try {
+            keys.release(purpose)
+        } catch (e: CancellationException) {
+            runCatching { keys.deleteBound() }
+            throw e
+        }
+        return when (r) {
             is Release.Key -> try {
-                if (!sameAs(r.bytes, plain)) {
-                    keys.deleteBound()
-                    LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
+                val held = sameAs(r.bytes, plain) && runCatching { holder.put(r.bytes) }.isSuccess
+                if (!held) {
+                    runCatching { keys.deleteBound() }
+                    // The person authenticated (the record released a key); the old record still holds the right one.
+                    if (opensAnyway) LockOutcome.Opened else LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
                 } else {
-                    holder.put(r.bytes)
-                    // The key is bound and read back: what follows (the setting, the old record's delete) failing
-                    // leaves an older state the next unlock settles, never a lost key.
+                    // The key is bound and read back: the notice is answered, and what follows (the setting, the old
+                    // record's delete) failing leaves an older state the next unlock settles, never a lost key.
+                    runCatching { answered() }
                     runCatching { after() }
                     LockOutcome.Opened
                 }
@@ -299,14 +392,23 @@ class KeyLock(private val keys: LockKeys, private val holder: KeyHolder = KeyHol
                 KeyHolder.wipe(r.bytes)
             }
             Release.Refused -> {
-                keys.deleteBound()
+                runCatching { keys.deleteBound() }
                 LockOutcome.Refused
             }
             Release.Invalidated, Release.Broken -> {
-                keys.deleteBound()
-                LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
+                runCatching { keys.deleteBound() }
+                if (opensAnyway) gate(purpose) else LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
             }
         }
+    }
+
+    /** C1 and I1: the key stays in today's storage, and the lock opens only after one authentication that releases no
+     *  key. A phone with no screen lock has no lock to ask with (as at launch): it opens. A phone with a screen lock
+     *  whose Keystore made nothing to ask with stays closed and says nothing was changed (the next tap tries again). */
+    private suspend fun gate(purpose: Purpose): LockOutcome = when (keys.confirm(purpose)) {
+        Confirm.PASSED -> LockOutcome.Opened
+        Confirm.REFUSED -> LockOutcome.Refused
+        Confirm.UNAVAILABLE -> if (keys.canLock()) LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED) else LockOutcome.Opened
     }
 
     private fun plainOrNull(): ByteArray? = try {
@@ -396,6 +498,42 @@ object BoundRecord {
 }
 
 /**
+ * D-269 fix wave (C1, I1): the key [AndroidLockKeys.confirm] asks with. A fresh AES-256-GCM key GENERATED in the
+ * Keystore under the bound key's authentication rules (every use needs the person: `setUserAuthenticationRequired`,
+ * `setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`), used for ONE encryption that the
+ * Keystore performs only after the system prompt authenticated it, then deleted. So the fallback's authentication is
+ * enforced by the Keystore (a callback faked by a hook cannot make the operation succeed), and the one system prompt in
+ * the app keeps its `CryptoObject` (CodeQL #16). It protects nothing by itself: the vault key stays in today's storage on
+ * exactly these paths (a bind that could not be stored, a ledger with no key), which is what C1 asks for. Fable reviews
+ * it (the review called this shape a presence key; here it is never on the normal path).
+ */
+@RequiresApi(30)
+internal object ConfirmKey {
+    const val ALIAS = "com.vardrlabs.skipti.vaultkey.confirm"
+
+    /** A new key and its cipher, ready for the prompt. Throws when the Keystore cannot make one (no screen lock). */
+    fun make(): Cipher {
+        forget()
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setUserAuthenticationRequired(true)
+                .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
+                .setInvalidatedByBiometricEnrollment(false)
+                .build(),
+        )
+        return Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, gen.generateKey()) }
+    }
+
+    fun forget() {
+        runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
+    }
+}
+
+/**
  * The phone's half: the bound record under an AES-256-GCM Keystore key that needs the person for every use
  * (`setUserAuthenticationRequired(true)`, `setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`,
  * `setInvalidatedByBiometricEnrollment(false)`: a new fingerprint never locks anyone out, the screen lock still
@@ -426,7 +564,11 @@ class AndroidLockKeys(private val context: Context, private val plainKeys: Skipt
 
     override fun isBound(): Boolean = BoundRecord.present(context)
 
+    override fun canLock(): Boolean = (context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
+
     override fun storeBound(key: ByteArray) {
+        // M1: only a vault key's length is ever wrapped (iOS's twin refuses the same).
+        require(key.size == KeyHolder.KEY_LENGTH) { KeyHolder.WRONG_LENGTH }
         deleteBound()
         val wrapping = ByteArray(32).also { SecureRandom().nextBytes(it) }
         try {
@@ -445,45 +587,90 @@ class AndroidLockKeys(private val context: Context, private val plainKeys: Skipt
     override suspend fun release(purpose: Purpose): Release {
         val record = BoundRecord.read(context) ?: return Release.Broken
         val cipher = try {
-            val key = keyStore().getKey(BoundRecord.ALIAS, null) as? SecretKey ?: return Release.Broken
-            Cipher.getInstance(TRANSFORMATION).apply {
-                init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, record.iv))
-            }
+            boundCipher(record)
         } catch (_: KeyPermanentlyInvalidatedException) {
             return Release.Invalidated
         } catch (_: Exception) {
             return Release.Broken
-        }
+        } ?: return Release.Invalidated // I3: the record is here and its Keystore key is gone (deleted with the screen lock)
         val authenticated = authenticate(cipher, purpose) ?: return Release.Refused
         return try {
-            Release.Key(authenticated.doFinal(record.sealed))
+            val key = authenticated.doFinal(record.sealed)
+            if (key.size == KeyHolder.KEY_LENGTH) Release.Key(key) else Release.Broken.also { KeyHolder.wipe(key) }
         } catch (_: Exception) {
             Release.Broken
         }
     }
 
+    /** The cipher that unwraps [record] once authenticated, or null when the Keystore no longer has its key. Throws
+     *  [KeyPermanentlyInvalidatedException] when the key is there but invalidated (no prompt is needed to find out). */
+    private fun boundCipher(record: BoundRecord.Sealed): Cipher? {
+        val key = keyStore().getKey(BoundRecord.ALIAS, null) as? SecretKey ?: return null
+        return Cipher.getInstance(TRANSFORMATION).apply {
+            init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, record.iv))
+        }
+    }
+
+    /** C1 and I1 ([ConfirmKey]): one authentication with a key made for it, enforced by the Keystore, then forgotten. */
+    override suspend fun confirm(purpose: Purpose): Confirm {
+        if (!canLock()) return Confirm.UNAVAILABLE
+        val cipher = try {
+            ConfirmKey.make()
+        } catch (_: Exception) {
+            ConfirmKey.forget()
+            return Confirm.UNAVAILABLE
+        }
+        try {
+            val authenticated = authenticate(cipher, purpose) ?: return Confirm.REFUSED
+            val block = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            // The Keystore performs this only for an authentication made just now: a failure is no authentication.
+            return if (runCatching { authenticated.doFinal(block) }.isSuccess) Confirm.PASSED else Confirm.UNAVAILABLE
+        } finally {
+            ConfirmKey.forget()
+        }
+    }
+
+    /** I4 (decision 395, the twin of iOS's `lost()`): at a launch, before any prompt: the key was bound, its Keystore
+     *  key is gone or invalidated (the screen lock was removed while SKIPTI did not hold it), and no lock-off record is
+     *  left. A lock-off read that fails is no proof the key is gone. */
+    fun lost(): Boolean {
+        val record = BoundRecord.read(context) ?: return false
+        val dead = try {
+            boundCipher(record) == null
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (!dead) return false
+        return try {
+            plain() == null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun keyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
-    /** Imports [wrapping] as the bound key: StrongBox first where the phone has it, the TEE when StrongBox refuses. */
+    /** Imports [wrapping] as the bound key: StrongBox first where the phone has it, the TEE when StrongBox refuses.
+     *  D-269 fix wave (M4): StrongBox is tried wherever the phone says it has one (the lock runs from Android 11; the
+     *  feature and the builder flag exist since 9), and ANY StrongBox failure falls back to the TEE, not only a
+     *  [StrongBoxUnavailableException]: a StrongBox quirk must never keep the lock from binding. */
     private fun importKey(wrapping: ByteArray) {
         val ks = keyStore()
         val entry = KeyStore.SecretKeyEntry(SecretKeySpec(wrapping, "AES"))
-        val strongBox = Build.VERSION.SDK_INT >= 31 &&
-            context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
+        val strongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
         if (strongBox) {
             try {
                 ks.setEntry(BoundRecord.ALIAS, entry, protection(strongBox = true))
                 return
-            } catch (e: Exception) {
-                if (!refusedByStrongBox(e)) throw e
+            } catch (_: Exception) {
+                // Refused by StrongBox ([StrongBoxUnavailableException] or any other failure): the TEE below.
                 runCatching { ks.deleteEntry(BoundRecord.ALIAS) }
             }
         }
         ks.setEntry(BoundRecord.ALIAS, entry, protection(strongBox = false))
     }
-
-    private fun refusedByStrongBox(e: Throwable): Boolean =
-        generateSequence(e) { it.cause }.take(8).any { it is StrongBoxUnavailableException }
 
     private fun protection(strongBox: Boolean): KeyProtection = KeyProtection.Builder(KeyProperties.PURPOSE_DECRYPT)
         .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -491,7 +678,7 @@ class AndroidLockKeys(private val context: Context, private val plainKeys: Skipt
         .setUserAuthenticationRequired(true)
         .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
         .setInvalidatedByBiometricEnrollment(false)
-        .apply { if (strongBox && Build.VERSION.SDK_INT >= 31) setIsStrongBoxBacked(true) }
+        .apply { if (strongBox) setIsStrongBoxBacked(true) }
         .build()
 
     /** The system prompt with the cipher as its `CryptoObject`: the authenticated cipher, or null when it ended

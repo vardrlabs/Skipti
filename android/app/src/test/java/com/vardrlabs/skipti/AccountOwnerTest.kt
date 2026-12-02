@@ -297,7 +297,8 @@ class AccountOwnerTest {
         assertTrue("a failed erase in owed, the retry line dim",
             "if (shown == VaultRecovery.Note.ERASE_FAILED) Tok.owed(dark) else Tok.textDim(dark)" in screen)
         // iOS's order: kicker, hairline, title, reason, explanation, warning, note, buttons.
-        val order = listOf("VaultRecoveryCopy.KICKER", "Tok.hairline(dark)", "VaultRecoveryCopy.TITLE", "Text(reason", "VaultRecoveryCopy.EXPLAIN",
+        // D-269 fix wave (I4): the paragraph is chosen by the reason (the key-gone cause has its own).
+        val order = listOf("VaultRecoveryCopy.KICKER", "Tok.hairline(dark)", "VaultRecoveryCopy.TITLE", "Text(reason", "VaultRecoveryCopy.explain(reason)",
             "VaultRecoveryCopy.WARNING", "VaultRecovery.noteShown(step, note)", "VaultRecoveryCopy.ERASE")
         assertEquals(order, order.sortedBy { screen.indexOf(it) })
         assertEquals("Ledger unavailable", VaultRecoveryCopy.KICKER)
@@ -329,6 +330,7 @@ class AccountOwnerTest {
         assertEquals(ios("kicker"), VaultRecoveryCopy.KICKER)
         assertEquals(ios("title"), VaultRecoveryCopy.TITLE)
         assertEquals(ios("explain"), VaultRecoveryCopy.EXPLAIN)
+        assertEquals(ios("explainKeyGone"), VaultRecoveryCopy.EXPLAIN_KEY_GONE)
         assertEquals(ios("tryAgain"), VaultRecoveryCopy.TRY_AGAIN)
         assertEquals(ios("retryFailed"), VaultRecoveryCopy.RETRY_FAILED)
         assertEquals(ios("startFresh"), VaultRecoveryCopy.START_FRESH)

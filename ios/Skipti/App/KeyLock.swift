@@ -48,6 +48,22 @@ protocol LockKeys: AnyObject {
     func deleteBound() throws
     /// One authentication that reads the bound key. On the main actor, as every lock step is (`KeyLock`).
     @MainActor func release(_ purpose: LockPurpose) async -> LockRelease
+    /// D-269 fix wave (I3): whether this phone can use the lock now (a passcode is set). Without one the bound item
+    /// cannot be made or read, and the lock is not available (as at launch): the key stays in today's storage.
+    func canLock() -> Bool
+    /// D-269 fix wave (C1, I1): one authentication that releases NO key, for the two moments the vault key must stay in
+    /// today's storage while the lock is closed: a bind that could not be stored (the unlock still opens, never a lockout
+    /// while the old item reads), and a vault whose key is missing (the screen that says so, with its erase, is reached
+    /// only through the person). Never on the normal path. Android's twin is `LockKeys.confirm`.
+    @MainActor func confirm(_ purpose: LockPurpose) async -> LockConfirm
+}
+
+/// What `LockKeys.confirm` gave.
+enum LockConfirm: Equatable {
+    case passed
+    case refused
+    /// No authentication could be asked for (no passcode).
+    case unavailable
 }
 
 /// How a lock operation ended.
@@ -76,24 +92,35 @@ enum LockOutcome: Equatable {
 /// The read-back on iOS: adding the bound item needs no authentication (only reading it does), so the ONE
 /// authentication a step allows is the read that brings the new item back before the old one is deleted.
 ///
-/// One asymmetry with Android, on purpose: an unlock whose bound item is gone (`invalidated`) while a lock-off item
-/// still reads binds again from that item, as a broken one does. On iOS a missing item with the bound marker set is
-/// also what a step cut short leaves (the marker is written before the item), and refusing there would strand a key
-/// that still reads.
+/// An unlock whose bound item is gone (`invalidated`) while a lock-off item still reads binds again from that item, as
+/// a broken one does (a missing item with the bound marker set is also what a step cut short leaves, since the marker
+/// is written before the item). Since D-269's fix wave Android does the same (I3), so this is no longer an asymmetry.
 @MainActor
 final class KeyLock {
     private let keys: LockKeys
     private let holder: KeyHolder
+    /// D-269 fix wave (decisions 397, 398): writes "the notice was answered". Called only once a bound key read back
+    /// equal through an authentication (a bind's read-back, or an unlock of a key already bound), never on a refusal, a
+    /// failure or the fallback that keeps today's storage.
+    private let answered: () -> Void
 
-    init(keys: LockKeys, holder: KeyHolder = .shared) {
+    init(keys: LockKeys, holder: KeyHolder = .shared, answered: @escaping () -> Void = {}) {
         self.keys = keys
         self.holder = holder
+        self.answered = answered
     }
 
-    /// The lock screen's Unlock. `lockOn` is the stored setting. A bound key is released into the holder (and a
-    /// lock-off item a step cut short left is settled). An install whose lock is on but whose key is not yet bound
-    /// migrates here (decision 386): bound, read back by the one authentication, and only then the old item deleted.
-    func unlock(lockOn: Bool) async -> LockOutcome {
+    /// The lock screen's Unlock. `lockOn` is the stored setting; `vaultExists` says whether the ledger's file is there. A
+    /// bound key is released into the holder (and a lock-off item a step cut short left is settled). An install whose
+    /// lock is on but whose key is not yet bound migrates here (decision 386): bound, read back by the one
+    /// authentication, and only then the old item deleted. Decision 398: until the notice is answered the lock screen
+    /// says so first, so this one authentication both opens and binds.
+    ///
+    /// D-269 fix wave: a bind that cannot be made (stored, read back) never keeps the lock closed while the old item
+    /// reads (C1): the key stays in today's storage and one authentication (`LockKeys.confirm`) opens. A lock-off read
+    /// that throws is "unreadable", never "no key" (I1). A bound item that is gone or broken, with the old item still
+    /// readable, is deleted and bound again (I3); without a passcode the old item simply opens.
+    func unlock(lockOn: Bool, vaultExists: Bool = true) async -> LockOutcome {
         if keys.isBound() {
             switch await keys.release(.unlock) {
             case .key(var key):
@@ -102,36 +129,47 @@ final class KeyLock {
             case .refused:
                 return .refused
             case .invalidated:
-                // A lock-off item still reads (a step cut short): bind again from it. Otherwise the key is gone.
-                guard plainOrNil() != nil else { return .failed(.keyInvalidated) }
-                return await rebindFromPlain(lockOn: lockOn, otherwise: .keyInvalidated)
+                return await settleDeadBound(lockOn: lockOn, otherwise: .keyInvalidated)
             case .broken:
-                return await rebindFromPlain(lockOn: lockOn, otherwise: .keyUnreadable)
+                return await settleDeadBound(lockOn: lockOn, otherwise: .keyUnreadable)
             }
         }
-        // Nothing bound. With nothing stored either there is no key to release (no vault yet).
-        guard var plain = plainOrNil() else { return .opened }
+        // Nothing bound. I1: a read that throws is not "no key" (it may read the next time): fail closed, say so.
+        let read: Data?
+        do { read = try keys.plain() } catch { return .failed(.keyUnreadable) }
+        guard var plain = read else {
+            // Nothing stored at all. No ledger: nothing to protect. A ledger with no key cannot open, and the screen
+            // that says so (with its erase) is reached only after an authentication (I1).
+            return vaultExists ? await gate(.unlock) : .opened
+        }
         defer { Self.wipe(&plain) }
-        return lockOn ? await bind(plain, purpose: .unlock) { try? self.keys.deletePlain() } : .opened
+        if !lockOn { return .opened }
+        // No passcode: no bound item can be made, and the lock is not available (as at launch).
+        if !keys.canLock() { return .opened }
+        return await bind(plain, purpose: .unlock, opensAnyway: true) { try? self.keys.deletePlain() }
     }
 
-    /// The bound item cannot be read. A lock-off item left by a step cut short still holds the key: bind again from it
-    /// (one more authentication). Without one, fail closed and delete nothing.
-    private func rebindFromPlain(lockOn: Bool, otherwise why: LockOutcome.Why) async -> LockOutcome {
-        guard var plain = plainOrNil() else { return .failed(why) }
+    /// The bound item cannot be released (`why`). A lock-off item (a step cut short, or the passcode rescue) still holds
+    /// the key: with the lock on and usable, the dead item goes and the key is bound again (one more authentication);
+    /// with the lock off or no passcode, the dead item goes and the old item opens. Without a readable old item, fail
+    /// closed and delete nothing (a read that throws is "unreadable": it is no proof).
+    private func settleDeadBound(lockOn: Bool, otherwise why: LockOutcome.Why) async -> LockOutcome {
+        let read: Data?
+        do { read = try keys.plain() } catch { return .failed(.keyUnreadable) }
+        guard var plain = read else { return .failed(why) }
         defer { Self.wipe(&plain) }
-        if lockOn {
-            try? keys.deleteBound()
-            return await bind(plain, purpose: .unlock) { try? self.keys.deletePlain() }
-        }
-        // The lock is off and the old item reads: the bound one is a leftover.
         try? keys.deleteBound()
+        if lockOn, keys.canLock() {
+            return await bind(plain, purpose: .unlock, opensAnyway: true) { try? self.keys.deletePlain() }
+        }
         return .opened
     }
 
     /// The App lock page turned the lock on (after its confirmation): the key is bound, the one authentication reads it
     /// back, `commitOn` stores the setting, and only then is the lock-off item deleted. Refused or failed: the lock
-    /// stays off, unchanged.
+    /// stays off, unchanged. D-269 fix wave (M2): SKIPTI is unlocked while the prompt is up, so the holder carries the
+    /// key through it (an open then reads the item just stored as bound); it is zeroed again when the turn-on does not
+    /// finish.
     func turnOn(commitOn: @escaping () -> Void) async -> LockOutcome {
         if keys.isBound() {
             commitOn()
@@ -139,10 +177,13 @@ final class KeyLock {
         }
         guard var plain = plainOrNil() else { return .failed(.noKey) }
         defer { Self.wipe(&plain) }
-        return await bind(plain, purpose: .turnOn) {
+        let carried = !holder.isHeld && (try? holder.put(plain)) != nil
+        let outcome = await bind(plain, purpose: .turnOn, opensAnyway: false) {
             commitOn()
             try? self.keys.deletePlain()
         }
+        if carried, outcome != .opened { holder.zero() }
+        return outcome
     }
 
     /// The App lock page turned the lock off (after its confirmation): one authentication releases the key, it is
@@ -221,6 +262,8 @@ final class KeyLock {
         } catch {
             return .failed(.keyUnreadable)
         }
+        // Decision 398: a key already bound read back through the person: the notice counts as answered.
+        answered()
         if let old = plain, !Self.same(old, key) {
             // Two different keys: never possible by construction. Delete neither; the vault decides (a wrong key fails
             // the open, and the recovery screen says so honestly).
@@ -254,24 +297,33 @@ final class KeyLock {
     }
 
     /// Binds `plain`: store, then the one authentication reads the new item back; only an equal read-back holds the
-    /// key and runs `after` (which deletes the lock-off item). Anything else deletes the new bound item and leaves the
-    /// old one exactly as it was.
-    private func bind(_ plain: Data, purpose: LockPurpose, after: @escaping () -> Void) async -> LockOutcome {
+    /// key, marks the notice answered and runs `after` (which deletes the lock-off item). Anything else deletes the new
+    /// bound item and leaves the old one exactly as it was.
+    ///
+    /// `opensAnyway` (the unlock, C1): a bind that could not be made never keeps the lock closed while the old item
+    /// reads. A read-back of another key followed an authentication, so it opens at once; a store or a read-back that
+    /// failed opens after one authentication of its own (`gate`). The key then stays in today's storage, the notice
+    /// unanswered, and the next unlock tries the bind again. The turn-on (`opensAnyway` false) fails instead: SKIPTI is
+    /// open, and the lock simply stays off.
+    private func bind(_ plain: Data, purpose: LockPurpose, opensAnyway: Bool,
+                      after: @escaping () -> Void) async -> LockOutcome {
         do {
             try keys.storeBound(plain)
         } catch {
             try? keys.deleteBound()
-            return .failed(.notProtected)
+            return opensAnyway ? await gate(purpose) : .failed(.notProtected)
         }
         switch await keys.release(purpose) {
         case .key(var read):
             defer { Self.wipe(&read) }
             guard Self.same(read, plain), (try? holder.put(read)) != nil else {
                 try? keys.deleteBound()
-                return .failed(.notProtected)
+                // The person authenticated (the item released a key); the old item still holds the right one.
+                return opensAnyway ? .opened : .failed(.notProtected)
             }
-            // The key is bound and read back: what follows (the setting, the old item's delete) failing leaves an older
-            // state the next unlock settles, never a lost key.
+            // The key is bound and read back: the notice is answered, and what follows (the setting, the old item's
+            // delete) failing leaves an older state the next unlock settles, never a lost key.
+            answered()
             after()
             return .opened
         case .refused:
@@ -279,7 +331,17 @@ final class KeyLock {
             return .refused
         case .invalidated, .broken:
             try? keys.deleteBound()
-            return .failed(.notProtected)
+            return opensAnyway ? await gate(purpose) : .failed(.notProtected)
+        }
+    }
+
+    /// C1 and I1: the key stays in today's storage, and the lock opens only after one authentication that releases no
+    /// key. A phone with no passcode has no lock to ask with (as at launch): it opens.
+    private func gate(_ purpose: LockPurpose) async -> LockOutcome {
+        switch await keys.confirm(purpose) {
+        case .passed: return .opened
+        case .refused: return .refused
+        case .unavailable: return keys.canLock() ? .failed(.notProtected) : .opened
         }
     }
 
@@ -293,7 +355,10 @@ final class KeyLock {
         return diff == 0
     }
 
-    /// Overwrites a key copy in place (only this copy: Data may share its storage with a copy made before).
+    /// Overwrites a key copy in place, best effort (D-269 fix wave, M6): only this copy. A `Data` taken out of an enum
+    /// payload (`case .key(var key)`) shares storage with it, so `resetBytes` copies on write and zeroes the copy; the
+    /// Keychain's own buffer cannot be zeroed at all. Within decision 384's threat model (a running, unlocked app's
+    /// memory is outside it).
     static func wipe(_ data: inout Data) {
         data.resetBytes(in: 0..<data.count)
     }
@@ -335,10 +400,11 @@ enum PendingToken {
     }
 
     /// At the unlock: the waiting token is delivered, then forgotten; a delivery that throws keeps it for the next.
-    static func flush(_ store: PendingTokenStore, deliver: (String) throws -> Void) rethrows {
+    /// D-269 fix wave (M7): so does one that did not take it (`deliver` answers false: Push is not running yet at a
+    /// cold launch's unlock), so the token waits for the next unlock instead of being dropped.
+    static func flush(_ store: PendingTokenStore, deliver: (String) throws -> Bool) rethrows {
         guard let token = store.get() else { return }
-        try deliver(token)
-        store.clear()
+        if try deliver(token) { store.clear() }
     }
 }
 
@@ -366,6 +432,8 @@ enum LockAuthentication {
 /// The one prompt, a seam for the tests.
 protocol LockAuthenticator: AnyObject {
     func authenticate(reason: String) async -> LockAuthentication
+    /// D-269 fix wave: whether this iPhone has a passcode now (no prompt).
+    func canAuthenticate() -> Bool
 }
 
 /// The real prompt: a fresh `LAContext` every time, evaluated once.
@@ -381,6 +449,8 @@ final class DeviceOwnerAuthenticator: LockAuthenticator {
             return .refused
         }
     }
+
+    func canAuthenticate() -> Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }
 }
 
 /// The real bound item: a generic password beside the lock-off one (same service, its own account), under
@@ -389,6 +459,16 @@ final class DeviceOwnerAuthenticator: LockAuthenticator {
 /// is removed.
 final class KeychainBoundItem: BoundItem {
     static let account = "database-key-bound"
+
+    /// D-269 fix wave (M9): with the lock off every vault open (46 sites) asked the Keychain whether a bound item
+    /// exists. An answer of "absent" is now kept for the process: only "absent" (an item that exists, or any odd answer,
+    /// is asked again every time, so this can never turn a bound key into "no key"), and `add` forgets it before it adds
+    /// (nothing else in this process can make the item; the passcode's removal only ever deletes it).
+    private static let absence = NSLock()
+    private static var knownAbsent = false
+
+    static func forgetAbsence() { absence.withLock { knownAbsent = false } }
+    static var absenceKnown: Bool { absence.withLock { knownAbsent } }
 
     private func query() -> [String: Any] {
         [
@@ -399,6 +479,7 @@ final class KeychainBoundItem: BoundItem {
     }
 
     func add(_ key: Data) -> OSStatus {
+        Self.forgetAbsence()
         SecItemDelete(query() as CFDictionary)
         var error: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(
@@ -424,6 +505,7 @@ final class KeychainBoundItem: BoundItem {
     }
 
     func presence() -> OSStatus {
+        if Self.absenceKnown { return errSecItemNotFound }
         // Attributes only, and a context that may not show any interface: a passcode-only item answers without a prompt.
         let quiet = LAContext()
         quiet.interactionNotAllowed = true
@@ -432,7 +514,9 @@ final class KeychainBoundItem: BoundItem {
         request[kSecMatchLimit as String] = kSecMatchLimitOne
         request[kSecUseAuthenticationContext as String] = quiet
         var item: CFTypeRef?
-        return SecItemCopyMatching(request as CFDictionary, &item)
+        let status = SecItemCopyMatching(request as CFDictionary, &item)
+        if status == errSecItemNotFound { Self.absence.withLock { Self.knownAbsent = true } }
+        return status
     }
 
     func delete() -> OSStatus { SecItemDelete(query() as CFDictionary) }
@@ -478,6 +562,19 @@ final class KeychainLockKeys: LockKeys {
 
     /// The marker, or an item that exists (or that the Keychain will not say is absent: fail closed).
     func isBound() -> Bool { marker.isSet || item.presence() != errSecItemNotFound }
+
+    func canLock() -> Bool { authenticator.canAuthenticate() }
+
+    /// C1 and I1: one evaluation, its context invalidated at once (it releases nothing; no Keychain read follows).
+    @MainActor func confirm(_ purpose: LockPurpose) async -> LockConfirm {
+        switch await authenticator.authenticate(reason: AppLockCopy.promptReason(purpose)) {
+        case .passed(let context):
+            context.invalidate()
+            return .passed
+        case .refused: return .refused
+        case .noPasscode: return .unavailable
+        }
+    }
 
     func storeBound(_ key: Data) throws {
         guard key.count == KeyHolder.keyLength else { throw StoreError.Keystore(KeyHolder.wrongLength) }

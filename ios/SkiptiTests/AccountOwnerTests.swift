@@ -289,6 +289,7 @@ final class AccountOwnerTests: XCTestCase {
             return decl.components(separatedBy: "\"").enumerated().filter { $0.offset % 2 == 1 }.map(\.element).joined()
         }
         XCTAssertEqual(kotlinString("EXPLAIN"), VaultRecoveryCopy.explain)
+        XCTAssertEqual(kotlinString("EXPLAIN_KEY_GONE"), VaultRecoveryCopy.explainKeyGone)
         XCTAssertEqual(kotlinString("TRY_AGAIN"), VaultRecoveryCopy.tryAgain)
         XCTAssertEqual(kotlinString("RETRY_FAILED"), VaultRecoveryCopy.retryFailed)
         for line in [VaultRecoveryCopy.explain, VaultRecoveryCopy.eraseWarning, VaultRecoveryCopy.retryFailed, VaultRecoveryCopy.tryAgain] {

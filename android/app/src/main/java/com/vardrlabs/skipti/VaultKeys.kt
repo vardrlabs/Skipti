@@ -26,12 +26,16 @@ object VaultKeys {
     internal var bound: (String) -> Boolean = { path -> appContextFor(path)?.let { BoundRecord.present(it) } ?: false }
 
     /** D-269 Task 2: what an erase removes beside the platform keystore's entry: the bound record and its Keystore key,
-     *  and the pending FCM token (nothing of the erased ledger stays). Neither needs authentication. */
+     *  and the pending FCM token (nothing of the erased ledger stays); since the fix wave also the notice flag. None
+     *  needs authentication. */
     @Volatile
     internal var eraseBound: (String) -> Unit = { path ->
         appContextFor(path)?.let {
             BoundRecord.erase(it)
             PendingToken.Prefs(it).clear()
+            // D-269 fix wave (decision 398 with 394's rule): the notice answered for this ledger goes with it.
+            it.getSharedPreferences(AppLock.PREFS, android.content.Context.MODE_PRIVATE).edit()
+                .remove(AppLock.NOTICE_KEY).commit()
         }
     }
 

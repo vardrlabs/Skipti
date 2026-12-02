@@ -1123,11 +1123,12 @@ final class ApprovalTests: XCTestCase {
         }
         // D-269 (decision 385), amended on purpose: FCM's callback hands the token to `tokenArrived` (now, or at the
         // unlock from the pending slot); the waiting branch lives there, unchanged.
-        let received = try slice(push, from: "    func tokenArrived(_ fcmToken: String?) {", to: "\n    }\n")
+        // D-269 fix wave (M7): it answers whether it took the token.
+        let received = try slice(push, from: "    func tokenArrived(_ fcmToken: String?) -> Bool {", to: "\n    }\n")
         let branch = try slice(received, from: "if !self.running, self.waiting {", to: "\n        }\n")
         inOrder(branch, ["self.waitingToken = fcmToken", "Push.tokenWhileWaiting(fcmToken)", "return"])
         XCTAssertFalse(branch.contains("saveToken"), "never saved while waiting")
-        inOrder(received, ["if !self.running, self.waiting {", "guard self.running else { return }", "self.saveToken()"])
+        inOrder(received, ["if !self.running, self.waiting {", "guard self.running else { return false }", "self.saveToken()"])
         XCTAssertTrue(push.contains("static var tokenWhileWaiting: @MainActor (String) -> Void = { Approval.shared.tokenArrived($0) }"))
         XCTAssertTrue(try slice(push, from: "    func apnsToken(_ token: Data) {", to: "\n    }\n").contains("guard running || waiting else { return }"))
         inOrder(try slice(push, from: "    func start() {", to: "\n    }\n"),

@@ -451,12 +451,20 @@ fun AppRoot(
     // erase, and after the recovery screen's confirmed erase.
     LaunchedEffect(vaultPath, erased, vaultRetry) {
         kitLoaded = null
+        // D-269 fix wave (I4, decision 395): a bound key that went with the screen lock gets the recovery screen with
+        // the cause at once, never a lock that can never open (read with no prompt, before the vault opens).
+        if (withContext(Dispatchers.IO) { AppLock.lostAtLaunch(context) }) AppLock.markLost(true)
         // D-269 (decision 384): a locked launch opens nothing until the unlock has put the key in the holder.
         snapshotFlow { AppLock.locked }.first { !it }
         when (val launch = readVault()) {
             is VaultRecovery.Launch.Unavailable -> vaultScreen = VaultRecovery.Screen(launch.reason)
             is VaultRecovery.Launch.Opened -> goOn(launch, readWelcome(launch))
         }
+    }
+
+    // D-269 fix wave (I4): the lock found the key gone (at the launch or an unlock): the recovery screen with the cause.
+    LaunchedEffect(AppLock.keyLost) {
+        if (AppLock.keyLost && vaultScreen == null) vaultScreen = VaultRecovery.Screen(AppLockCopy.KEY_GONE)
     }
 
     // D-225 T7 (A7; D-127): a vault that exists and will not open gets the honest screen. Try again reads it again and
@@ -471,10 +479,21 @@ fun AppRoot(
             onRetry = {
                 if (!vaultBusy.start()) return@VaultRecoveryScreen
                 scope.launch {
-                    val launch = readVault()
-                    when (val after = VaultRecovery.retried(launch)) {
-                        null -> (launch as? VaultRecovery.Launch.Opened)?.let { goOn(it, readWelcome(it)) }
-                        else -> vaultScreen = after
+                    if (AppLock.keyLost) {
+                        // I4: the cause is the lock's, so Try again asks the lock again (no prompt); a key that turns
+                        // out not lost goes back to the lock screen, whose unlock opens the vault.
+                        if (withContext(Dispatchers.IO) { AppLock.lostAtLaunch(context) }) {
+                            vaultScreen = VaultRecovery.Screen(AppLockCopy.KEY_GONE, VaultRecovery.Note.RETRY_FAILED)
+                        } else {
+                            AppLock.markLost(false)
+                            vaultScreen = null
+                        }
+                    } else {
+                        val launch = readVault()
+                        when (val after = VaultRecovery.retried(launch)) {
+                            null -> (launch as? VaultRecovery.Launch.Opened)?.let { goOn(it, readWelcome(it)) }
+                            else -> vaultScreen = after
+                        }
                     }
                     vaultBusy.finish()
                 }
@@ -486,6 +505,9 @@ fun AppRoot(
                         VaultRecovery.erase(screen.reason) { LedgerErase.signOutAndErase(vaultPath, VaultKeys.forErase(vaultPath)) }
                     }
                     if (after == null) {
+                        // I4: an erase made while locked (the key-gone screen) lets the launch decide again: nothing
+                        // bound and no vault, so the new ledger starts unlocked.
+                        AppLock.afterErase(context, vaultPath)
                         vaultScreen = null
                         vaultRetry++
                     } else {

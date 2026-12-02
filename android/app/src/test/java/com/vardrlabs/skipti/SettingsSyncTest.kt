@@ -874,7 +874,7 @@ class SettingsSyncTest {
         assertTrue("never a proof; the return read before the lock decides, the moment after: $proof $away $came $front", proof in 0 until away && away < came && came < front)
         val unlock = files.getValue("AppLock.kt").substringAfter("suspend fun unlock(context: Context) {").substringBefore("\n    }\n")
         // D-269: the unlock's key steps live in unlockWith, which opens the lock; the front moment follows its success.
-        val unlockWith = files.getValue("AppLock.kt").substringAfter("internal suspend fun unlockWith(keys: LockKeys): Boolean {").substringBefore("\n    }\n")
+        val unlockWith = files.getValue("AppLock.kt").substringAfter("internal suspend fun unlockWith(keys: LockKeys, vaultExists: Boolean = vaultExistsNow()): Boolean {").substringBefore("\n    }\n")
         assertTrue("the unlock opens the lock", "moved(life.copy(locked = false))" in unlockWith)
         assertTrue("the unlock is a front moment", unlock.indexOf("if (unlockWith(") in 0 until unlock.indexOf("SettingsSync.frontMoment(context)"))
         assertTrue("away is the lock's own time away", "val away: Boolean get() = life.backgroundedAtMs != null" in files.getValue("AppLock.kt"))

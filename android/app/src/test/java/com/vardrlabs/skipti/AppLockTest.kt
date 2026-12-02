@@ -255,7 +255,8 @@ class AppLockTest {
             "AppLockCopy.UNAVAILABLE",
             // D-269 (decision 386): turning it on from Off binds the key after one authentication; the page stays while
             // it is asked.
-            "AppLock.timeout == LockTimeout.OFF -> scope.launch {", "val outcome = AppLock.turnOn(context, choice)",
+            // D-269 fix wave (I4, decision 395): from Off it asks the turn-on question first, whose Turn on binds.
+            "AppLockRules.asksToTurnOn(choice, AppLock.timeout) -> askingOn = choice", "val outcome = AppLock.turnOn(context, choice)",
             "stays = { it == LockTimeout.OFF || AppLock.timeout == LockTimeout.OFF }",
         )) assertTrue("AppLockPage: $s", s in page)
         // D-269: Off is written by turnOff alone (after its one authentication), which only the alert's Turn off calls.

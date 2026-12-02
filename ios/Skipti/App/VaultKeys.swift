@@ -26,6 +26,8 @@ enum VaultKeys {
         try? KeychainLockKeys.app().deleteBound()
         BoundMarker().clear()
         PendingToken.Defaults().clear()
+        // D-269 fix wave (decision 398 with 394's rule): the notice answered for this ledger goes with it.
+        UserDefaults.standard.removeObject(forKey: AppLock.noticeKey)
     }
 
     /// D-269 Task 3 (decision 384): whether the vault key at a path is stored BOUND (the lock is on and the key needs

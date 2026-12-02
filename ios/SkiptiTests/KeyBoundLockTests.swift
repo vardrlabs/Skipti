@@ -68,13 +68,29 @@ final class KeyBoundLockTests: XCTestCase {
         /// The lock-off write returns but does not persist (only a read-back can tell).
         var lossyPlain = false
         var onRelease: () -> Void = {}
+        /// D-269 fix wave: the phone has a passcode (I3); the key-less authentication's answers (C1, I1).
+        var screenLock = true
+        var confirms: [LockConfirm] = []
+        /// I1: the lock-off read throws this many times before it reads.
+        var plainThrows = 0
 
         init(plain: Data? = nil, bound: Data? = nil) {
             plainKey = plain
             boundKey = bound
         }
 
-        func plain() throws -> Data? { plainKey }
+        func plain() throws -> Data? {
+            if plainThrows > 0 {
+                plainThrows -= 1
+                throw StoreError.Keystore("keychain busy")
+            }
+            return plainKey
+        }
+        func canLock() -> Bool { screenLock }
+        @MainActor func confirm(_ purpose: LockPurpose) async -> LockConfirm {
+            log.append("confirm:\(purpose)")
+            return confirms.isEmpty ? .passed : confirms.removeFirst()
+        }
         func storePlain(_ key: Data) throws {
             log.append("storePlain")
             if failStorePlain { throw StoreError.Keystore("disk full") }
@@ -141,21 +157,26 @@ final class KeyBoundLockTests: XCTestCase {
         XCTAssertEqual(try holder.read(), key)
     }
 
+    /// D-269 fix wave (C1): a migration that does not read back keeps the old item, AND never keeps the lock closed while
+    /// that item reads: a cancel stays locked (the person said no), anything else opens from today's storage (after the
+    /// read-back's own authentication, or one key-less authentication when there was none).
     @MainActor
     func testAMigrationThatDoesNotReadBackKeepsTheOldItem() async {
-        let cases: [(String, (FakeKeys) -> Void)] = [
-            ("cancelled", { $0.script = [.refused] }),
-            ("a different key read back", { [other] in $0.script = [.key(other)] }),
-            ("the new item broken", { $0.script = [.broken] }),
-            ("the new item gone", { $0.script = [.invalidated] }),
-            ("the key could not be stored", { $0.failStoreBound = true }),
+        let cases: [(String, (FakeKeys) -> Void, LockOutcome)] = [
+            ("cancelled", { $0.script = [.refused] }, .refused),
+            ("a different key read back", { [other] in $0.script = [.key(other)] }, .opened),
+            ("the new item broken", { $0.script = [.broken] }, .opened),
+            ("the new item gone", { $0.script = [.invalidated] }, .opened),
+            ("the key could not be stored", { $0.failStoreBound = true }, .opened),
         ]
-        for (name, setUp) in cases {
+        for (name, setUp, expected) in cases {
             let keys = FakeKeys(plain: key)
             setUp(keys)
             let holder = KeyHolder()
-            let outcome = await KeyLock(keys: keys, holder: holder).unlock(lockOn: true)
-            XCTAssertNotEqual(outcome, .opened, name)
+            var answered = 0
+            let outcome = await KeyLock(keys: keys, holder: holder) { answered += 1 }.unlock(lockOn: true)
+            XCTAssertEqual(outcome, expected, name)
+            XCTAssertEqual(answered, 0, "\(name): the notice stays unanswered")
             XCTAssertEqual(keys.plainKey, key, "\(name): the old item is untouched")
             XCTAssertNil(keys.boundKey, "\(name): the new item is gone")
             XCTAssertFalse(holder.isHeld, "\(name): nothing held")
@@ -250,8 +271,9 @@ final class KeyBoundLockTests: XCTestCase {
 
     @MainActor
     func testWithNoKeyStoredThereIsNothingToRelease() async {
+        // D-269 fix wave (I1): with no ledger file; a ledger with no key asks first (testALedgerWithNoKey...).
         let keys = FakeKeys()
-        let outcome = await KeyLock(keys: keys, holder: KeyHolder()).unlock(lockOn: true)
+        let outcome = await KeyLock(keys: keys, holder: KeyHolder()).unlock(lockOn: true, vaultExists: false)
         XCTAssertEqual(outcome, .opened)
         XCTAssertEqual(keys.log, [])
         // The lock off and a lock-off item: nothing to bind.
@@ -259,6 +281,231 @@ final class KeyBoundLockTests: XCTestCase {
         let opened = await KeyLock(keys: off, holder: KeyHolder()).unlock(lockOn: false)
         XCTAssertEqual(opened, .opened)
         XCTAssertEqual(off.log, [])
+    }
+
+    // MARK: - D-269 fix wave: the review's Critical and Importants, on the fake
+
+    /// C1: a bind whose store fails never locks the person out while the old item reads: one key-less authentication
+    /// opens from today's storage; a refusal stays locked (never an erase); with no passcode it opens (no lock to ask with).
+    @MainActor
+    func testABindThatCannotBeStoredFallsBackToTodaysStorageAndOpens() async {
+        let cases: [(LockConfirm, LockOutcome)] = [(.passed, .opened), (.refused, .refused), (.unavailable, .opened)]
+        for (answer, expected) in cases {
+            let keys = FakeKeys(plain: key)
+            keys.failStoreBound = true
+            keys.confirms = [answer]
+            if answer == .unavailable { keys.onRelease = {} }
+            let holder = KeyHolder()
+            var answered = 0
+            // .unavailable means no passcode: canLock answers true for the bind (it was there), false at the fallback.
+            let phone = answer == .unavailable ? FlippingKeys(keys) : nil
+            let outcome = await KeyLock(keys: phone ?? keys, holder: holder) { answered += 1 }.unlock(lockOn: true)
+            XCTAssertEqual(outcome, expected, "\(answer)")
+            XCTAssertEqual(keys.log, ["storeBound", "deleteBound", "confirm:unlock"], "\(answer)")
+            XCTAssertFalse(holder.isHeld, "\(answer): nothing held (the key is not bound)")
+            XCTAssertEqual(answered, 0, "\(answer): never answered")
+            XCTAssertEqual(keys.plainKey, key, "\(answer): the old item is untouched")
+            XCTAssertNil(keys.boundKey, "\(answer): no bound leftover")
+        }
+    }
+
+    /// `FakeKeys` whose passcode is there for the first question and gone after it.
+    final class FlippingKeys: LockKeys {
+        let inner: FakeKeys
+        var asked = 0
+        init(_ inner: FakeKeys) { self.inner = inner }
+        func plain() throws -> Data? { try inner.plain() }
+        func storePlain(_ key: Data) throws { try inner.storePlain(key) }
+        func deletePlain() throws { try inner.deletePlain() }
+        func isBound() -> Bool { inner.isBound() }
+        func storeBound(_ key: Data) throws { try inner.storeBound(key) }
+        func deleteBound() throws { try inner.deleteBound() }
+        @MainActor func release(_ purpose: LockPurpose) async -> LockRelease { await inner.release(purpose) }
+        func canLock() -> Bool {
+            asked += 1
+            return asked == 1
+        }
+        @MainActor func confirm(_ purpose: LockPurpose) async -> LockConfirm { await inner.confirm(purpose) }
+    }
+
+    /// I1: a lock-off read that throws is "unreadable", never "no key": nothing opens, nothing is bound or asked; the next
+    /// unlock (the read works again) binds as usual.
+    @MainActor
+    func testALockOffReadThatThrowsNeverOpens() async throws {
+        let keys = FakeKeys(plain: key)
+        keys.plainThrows = 1
+        let holder = KeyHolder()
+        let first = await KeyLock(keys: keys, holder: holder).unlock(lockOn: true)
+        XCTAssertEqual(first, .failed(.keyUnreadable))
+        XCTAssertEqual(keys.log, [], "nothing asked, stored or deleted")
+        XCTAssertFalse(holder.isHeld)
+        let second = await KeyLock(keys: keys, holder: holder).unlock(lockOn: true)
+        XCTAssertEqual(second, .opened)
+        XCTAssertEqual(keys.log, ["storeBound", "release:unlock", "deletePlain"])
+        // A dead bound item beside a lock-off read that throws: unreadable (no proof the key is gone), nothing deleted.
+        let dead = FakeKeys(plain: key, bound: other)
+        dead.script = [.invalidated]
+        dead.plainThrows = 1
+        let failed = await KeyLock(keys: dead, holder: KeyHolder()).unlock(lockOn: true)
+        XCTAssertEqual(failed, .failed(.keyUnreadable))
+        XCTAssertEqual(dead.boundKey, other)
+        XCTAssertEqual(dead.plainKey, key)
+    }
+
+    /// I1: a ledger with no key at all cannot open; the screen that says so (with its erase) is reached only through an
+    /// authentication. With no ledger file there is nothing to protect.
+    @MainActor
+    func testALedgerWithNoKeyOpensOnlyThroughAnAuthentication() async {
+        for (answer, expected) in [(LockConfirm.passed, LockOutcome.opened), (.refused, .refused)] {
+            let keys = FakeKeys()
+            keys.confirms = [answer]
+            let outcome = await KeyLock(keys: keys, holder: KeyHolder()).unlock(lockOn: true, vaultExists: true)
+            XCTAssertEqual(outcome, expected, "\(answer)")
+            XCTAssertEqual(keys.log, ["confirm:unlock"])
+        }
+        let none = FakeKeys()
+        let opened = await KeyLock(keys: none, holder: KeyHolder()).unlock(lockOn: true, vaultExists: false)
+        XCTAssertEqual(opened, .opened)
+        XCTAssertEqual(none.log, [])
+    }
+
+    /// I3: without a passcode, a bound item that is gone or broken beside a readable old item is deleted and the old
+    /// item opens (no bind that must fail); an unbound key is never bound.
+    @MainActor
+    func testWithoutAPasscodeTheOldItemOpensAndNothingIsBound() async {
+        for answer in [LockRelease.invalidated, .broken] {
+            let keys = FakeKeys(plain: key, bound: other)
+            keys.script = [answer]
+            keys.screenLock = false
+            let outcome = await KeyLock(keys: keys, holder: KeyHolder()).unlock(lockOn: true)
+            XCTAssertEqual(outcome, .opened, "\(answer)")
+            XCTAssertEqual(keys.log, ["release:unlock", "deleteBound"], "\(answer)")
+            XCTAssertEqual(keys.plainKey, key)
+        }
+        let plain = FakeKeys(plain: key)
+        plain.screenLock = false
+        let opened = await KeyLock(keys: plain, holder: KeyHolder()).unlock(lockOn: true)
+        XCTAssertEqual(opened, .opened)
+        XCTAssertEqual(plain.log, [])
+    }
+
+    /// Decisions 397 and 398: the notice counts as answered only once a bound key read back through the person: a bind's
+    /// equal read-back (the unlock's or the turn-on's), or an unlock of a key already bound. Never on a refusal.
+    @MainActor
+    func testTheNoticeIsAnsweredOnlyAfterABoundKeyReadsBack() async {
+        var answered = 0
+        let migrated = FakeKeys(plain: key)
+        migrated.onRelease = { XCTAssertEqual(answered, 0, "not before the read-back") }
+        _ = await KeyLock(keys: migrated, holder: KeyHolder()) { answered += 1 }.unlock(lockOn: true)
+        XCTAssertEqual(answered, 1)
+        answered = 0
+        _ = await KeyLock(keys: FakeKeys(bound: key), holder: KeyHolder()) { answered += 1 }.unlock(lockOn: true)
+        XCTAssertEqual(answered, 1, "a key already bound reads as answered")
+        answered = 0
+        _ = await KeyLock(keys: FakeKeys(plain: key), holder: KeyHolder()) { answered += 1 }.turnOn {}
+        XCTAssertEqual(answered, 1, "turning on from Off (395's question says the same) answers it")
+        answered = 0
+        for keys in [FakeKeys(plain: key), FakeKeys(bound: key)] {
+            keys.script = [.refused]
+            _ = await KeyLock(keys: keys, holder: KeyHolder()) { answered += 1 }.unlock(lockOn: true)
+        }
+        let refusedOn = FakeKeys(plain: key)
+        refusedOn.script = [.refused]
+        _ = await KeyLock(keys: refusedOn, holder: KeyHolder()) { answered += 1 }.turnOn {}
+        XCTAssertEqual(answered, 0, "a refusal answers nothing")
+    }
+
+    /// M2: during the turn-on prompt SKIPTI is open, so the holder carries the key (an open reads the item just stored
+    /// as bound); it is zeroed when the turn-on does not finish.
+    @MainActor
+    func testTheTurnOnPromptCarriesTheKey() async {
+        let holder = KeyHolder()
+        let keys = FakeKeys(plain: key)
+        keys.onRelease = { XCTAssertTrue(holder.isHeld, "held during the prompt") }
+        let on = await KeyLock(keys: keys, holder: holder).turnOn {}
+        XCTAssertEqual(on, .opened)
+        XCTAssertTrue(holder.isHeld)
+        let holder2 = KeyHolder()
+        let refused = FakeKeys(plain: key)
+        refused.script = [.refused]
+        let outcome = await KeyLock(keys: refused, holder: holder2).turnOn {}
+        XCTAssertEqual(outcome, .refused)
+        XCTAssertFalse(holder2.isHeld, "zeroed when it did not finish")
+    }
+
+    /// Decision 398 on an AppLock: the lock screen shows the notice while the next unlock would bind and it is
+    /// unanswered; a refusal leaves it; the binding unlock answers it; the flag counts only with its vault file.
+    @MainActor
+    func testTheLockScreenShowsTheNoticeUntilItIsAnswered() async {
+        XCTAssertTrue(AppLockRules.noticeShows(answered: false, keyBound: false, lockOn: true))
+        XCTAssertFalse(AppLockRules.noticeShows(answered: true, keyBound: false, lockOn: true), "answered")
+        XCTAssertFalse(AppLockRules.noticeShows(answered: false, keyBound: true, lockOn: true), "a key already bound")
+        XCTAssertFalse(AppLockRules.noticeShows(answered: false, keyBound: false, lockOn: false), "the lock off")
+        XCTAssertTrue(AppLockRules.answered(flag: true, vaultExists: true))
+        XCTAssertFalse(AppLockRules.answered(flag: true, vaultExists: false), "394's rule: never without its vault file")
+
+        let keys = FakeKeys(plain: key)
+        keys.script = [.refused]
+        let lock = rigged(keys)
+        lock.launch(keyBound: false, vaultExists: true, available: true)
+        XCTAssertTrue(lock.locked)
+        XCTAssertTrue(lock.noticeShows, "an unanswered install sees the notice on its lock screen")
+        lock.setActive(true)
+        await lock.unlock()
+        XCTAssertFalse(lock.defaults.bool(forKey: AppLock.noticeKey), "a refusal leaves it unset")
+        XCTAssertTrue(lock.noticeShows)
+        await lock.unlock()
+        XCTAssertFalse(lock.locked)
+        XCTAssertTrue(lock.defaults.bool(forKey: AppLock.noticeKey), "written after the read-back")
+        XCTAssertFalse(lock.noticeShows)
+        // The next close: answered and bound, the ordinary lock.
+        lock.wentToBackground()
+        scheduled.last?.1()
+        XCTAssertTrue(lock.locked)
+        XCTAssertFalse(lock.noticeShows)
+        // A launch with no vault file forgets the flag (394's rule; the next ledger asks again).
+        lock.launch(keyBound: false, vaultExists: false, available: true)
+        XCTAssertFalse(lock.defaults.bool(forKey: AppLock.noticeKey))
+        let screen = try? slice(try source("AppLock.swift"), from: "struct AppLockScreen: View {", to: "\n}\n")
+        XCTAssertTrue(screen?.contains("Text(verbatim: lock.noticeShows ? AppLockCopy.notice : AppLockCopy.detail)") == true)
+        XCTAssertTrue(screen?.contains("Text(verbatim: lock.noticeShows ? AppLockCopy.unlockBind : AppLockCopy.unlock)") == true)
+        let keysSource = try? source("VaultKeys.swift")
+        XCTAssertTrue(keysSource?.contains("UserDefaults.standard.removeObject(forKey: AppLock.noticeKey)") == true,
+                      "the erase forgets the notice with the ledger")
+    }
+
+    /// M5: leaving while the unlock prompt is up (the person went Home; iOS's own prompt never backgrounds the app) is
+    /// not time away, but the return is a front, so the lock screen asks again instead of leaving "Not unlocked".
+    @MainActor
+    func testLeavingDuringTheUnlockPromptAsksAgainOnTheReturn() async {
+        let keys = FakeKeys(bound: key)
+        let lock = rigged(keys)
+        lock.launch(keyBound: true, vaultExists: true, available: true)
+        lock.setActive(true)
+        lock.cameToFront(available: true)
+        let before = lock.fronts
+        keys.script = [.refused]
+        keys.onRelease = { [unowned lock] in MainActor.assumeIsolated { lock.setActive(false); lock.wentToBackground() } }
+        await lock.unlock()
+        XCTAssertTrue(lock.locked)
+        XCTAssertTrue(scheduled.isEmpty, "not time away")
+        lock.setActive(true)
+        lock.cameToFront(available: true)
+        XCTAssertEqual(lock.fronts, before + 1, "the return asks again")
+        lock.setActive(false)
+        lock.setActive(true)
+        lock.cameToFront(available: true)
+        XCTAssertEqual(lock.fronts, before + 1, "and only once")
+    }
+
+    /// M10: a second launch decision that closes brings the listeners down (only the process's first skips them).
+    @MainActor
+    func testALaterLaunchThatClosesBringsTheListenersDown() async {
+        let lock = await unlocked(FakeKeys(bound: key))
+        XCTAssertEqual(downs, 0)
+        lock.launch(keyBound: true, vaultExists: true, available: true)
+        XCTAssertTrue(lock.locked)
+        XCTAssertEqual(downs, 1)
     }
 
     // MARK: - KeyLock: on and off
@@ -410,7 +657,9 @@ final class KeyBoundLockTests: XCTestCase {
         var answer: LockAuthentication
         var reasons: [String] = []
         var given: LAContext?
+        var passcode = true
         init(_ answer: LockAuthentication) { self.answer = answer }
+        func canAuthenticate() -> Bool { passcode }
         func authenticate(reason: String) async -> LockAuthentication {
             reasons.append(reason)
             if case .passed(let context) = answer { given = context }
@@ -664,6 +913,8 @@ final class KeyBoundLockTests: XCTestCase {
         lock.listenersUp = { [unowned self] in self.ups += 1 }
         lock.flushToken = { [unowned self] in self.flushes += 1 }
         lock.canLockNow = { canLock }
+        lock.keyBoundNow = { keys.isBound() }
+        lock.vaultExistsNow = { true }
         lock.schedule = { [unowned self] seconds, run in
             self.scheduled.append((seconds, run))
             return { [unowned self] in self.cancelled += 1 }
@@ -773,10 +1024,10 @@ final class KeyBoundLockTests: XCTestCase {
         XCTAssertEqual(keys.boundKey, key)
         XCTAssertFalse(lock.keyLost)
         XCTAssertEqual(flushes, 0, "nothing written while locked")
-        // The key gone for good: the line, and the recovery screen (never an erase by itself).
+        // The key gone for good: the recovery screen with its cause (never an erase by itself), no line under Unlock.
         keys.script = [.invalidated]
         await lock.unlock()
-        XCTAssertEqual(lock.failure, AppLockCopy.keyInvalidated)
+        XCTAssertNil(lock.failure)
         XCTAssertTrue(lock.keyLost)
         XCTAssertEqual(keys.boundKey, key, "never erased")
         // Broken: its own line, not lost.
@@ -865,7 +1116,8 @@ final class KeyBoundLockTests: XCTestCase {
         lock.cameToFront(available: true)
         XCTAssertEqual(lock.fronts, 2, "a return from the background is")
         let screen = try slice(try source("AppLock.swift"), from: "struct AppLockScreen: View {", to: "\n}\n")
-        XCTAssertTrue(screen.contains(".task(id: lock.fronts) { if lock.active { await lock.unlock() } }"))
+        // Decision 398: never by itself while the notice shows (the person reads it and taps the binding Unlock).
+        XCTAssertTrue(screen.contains(".task(id: lock.fronts) { if lock.active, !lock.noticeShows { await lock.unlock() } }"))
         XCTAssertFalse(screen.contains(".task { await lock.unlock() }"))
     }
 
@@ -925,6 +1177,8 @@ final class KeyBoundLockTests: XCTestCase {
         func storeBound(_ key: Data) throws { bound = key }
         func deleteBound() throws { bound = nil }
         @MainActor func release(_ purpose: LockPurpose) async -> LockRelease { bound.map { .key($0) } ?? .broken }
+        func canLock() -> Bool { true }
+        @MainActor func confirm(_ purpose: LockPurpose) async -> LockConfirm { .passed }
     }
 
     private func assertNotHeld(_ block: () throws -> Void, file: StaticString = #filePath, line: UInt = #line) {
@@ -1035,7 +1289,10 @@ final class KeyBoundLockTests: XCTestCase {
         // At the unlock it is written, then forgotten; a delivery that throws keeps it.
         XCTAssertThrowsError(try PendingToken.flush(pending) { _ in throw StoreError.Keystore("offline") })
         XCTAssertEqual(pending.token, "tok-2")
-        PendingToken.flush(pending) { delivered.append($0) }
+        // D-269 fix wave (M7): a delivery that did not take it (Push not running yet) keeps it too.
+        PendingToken.flush(pending) { _ in false }
+        XCTAssertEqual(pending.token, "tok-2")
+        PendingToken.flush(pending) { delivered.append($0); return true }
         XCTAssertEqual(delivered, ["tok-3", "tok-2"])
         XCTAssertNil(pending.token)
         var read = 0
@@ -1061,6 +1318,8 @@ final class KeyBoundLockTests: XCTestCase {
         let lock = try source("AppLock.swift")
         XCTAssertTrue(lock.contains("PendingToken.flush(PendingToken.Defaults()) { Push.shared.tokenArrived($0) }"),
                       "the unlock writes the waiting token")
+        let arrived = try slice(push, from: "    func tokenArrived(_ fcmToken: String?) -> Bool {", to: "\n    }\n")
+        XCTAssertTrue(arrived.contains("guard self.running else { return false }"), "M7: a token Push did not take is said so")
     }
 
     @MainActor
@@ -1141,6 +1400,16 @@ final class KeyBoundLockTests: XCTestCase {
         }
         XCTAssertEqual(prompts, ["KeyLock.swift": 1], "the only authentication releases the key")
         XCTAssertTrue(lock.contains("func isBound() -> Bool { marker.isSet || item.presence() != errSecItemNotFound }"))
+        // M9: only "absent" is kept for the process, and adding the item forgets it first.
+        inOrder(item, ["    func add(_ key: Data) -> OSStatus {\n        Self.forgetAbsence()", "SecItemAdd("])
+        inOrder(item, ["    func presence() -> OSStatus {\n        if Self.absenceKnown { return errSecItemNotFound }",
+                       "if status == errSecItemNotFound { Self.absence.withLock { Self.knownAbsent = true } }"])
+        XCTAssertEqual(count("Self.knownAbsent = true", in: item), 1, "nothing else marks it absent")
+        // C1/I1: the key-less authentication is the same one prompt, its context invalidated at once, nothing read.
+        let confirm = try slice(lock, from: "    @MainActor func confirm(_ purpose: LockPurpose) async -> LockConfirm {", to: "\n    }\n")
+        inOrder(confirm, ["await authenticator.authenticate(reason: AppLockCopy.promptReason(purpose))",
+                          "case .passed(let context):", "context.invalidate()", "return .passed"])
+        XCTAssertFalse(confirm.contains("item.copy"), "it releases nothing")
         let store = try slice(lock, from: "    func storeBound(_ key: Data) throws {", to: "\n    }\n")
         inOrder(store, ["marker.set()", "let status = item.add(key)"])
         let delete = try slice(lock, from: "    func deleteBound() throws {", to: "\n    }\n")
@@ -1197,6 +1466,19 @@ final class KeyBoundLockTests: XCTestCase {
         XCTAssertEqual(try android("NOT_PROTECTED"), AppLockCopy.notProtected)
         XCTAssertEqual(try android("NOT_TURNED_ON"), AppLockCopy.notTurnedOn)
         XCTAssertEqual(try android("NOT_TURNED_OFF"), AppLockCopy.notTurnedOff)
+        // D-269 fix wave (decision 398): the notice's own words, the platform word swapped.
+        XCTAssertEqual(try android("NOTICE_LEAD"), platform(AppLockCopy.noticeLead))
+        XCTAssertEqual(try android("UNLOCK_BIND"), platform(AppLockCopy.unlockBind))
+        XCTAssertEqual(AppLockCopy.notice, AppLockCopy.noticeLead + " " + AppLockCopy.confirmOnBody)
+        for line in [AppLockCopy.noticeLead, AppLockCopy.notice, AppLockCopy.unlockBind, VaultRecoveryCopy.explainKeyGone] {
+            XCTAssertFalse(line.contains("\u{2014}") || line.contains("\u{2013}"), "no dash: \(line)")
+            XCTAssertFalse(line.lowercased().contains(" we ") || line.hasPrefix("We "), "no we: \(line)")
+        }
+        XCTAssertEqual(VaultRecoveryCopy.explainText(for: AppLockCopy.keyGone), VaultRecoveryCopy.explainKeyGone)
+        XCTAssertEqual(VaultRecoveryCopy.explainText(for: "anything else"), VaultRecoveryCopy.explain)
+        XCTAssertFalse(VaultRecoveryCopy.explainKeyGone.contains("try again first"))
+        let recovery = try source("VaultRecoveryView.swift")
+        XCTAssertTrue(recovery.contains("GreedyText(VaultRecoveryCopy.explainText(for: reason), font: paragraph"))
         // The failure lines as Android maps them.
         XCTAssertEqual(AppLockCopy.failed(.keyInvalidated), AppLockCopy.keyInvalidated)
         XCTAssertEqual(AppLockCopy.failed(.keyUnreadable), AppLockCopy.keyUnreadable)

@@ -492,14 +492,17 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
         Task { @MainActor in
             // D-269 (decision 385): while the vault key waits for the person, both paths below would open the vault
             // with nobody present; the token waits outside the vault instead, and the unlock delivers it here.
-            guard let fcmToken else { return self.tokenArrived(nil) }
+            guard let fcmToken else { self.tokenArrived(nil); return }
             LockedPaths.newToken(fcmToken, waits: VaultKeys.needsUser(path: AppearanceDefault.defaultVaultPath()),
                                  pending: PendingToken.Defaults()) { self.tokenArrived($0) }
         }
     }
 
     /// FCM's token for this phone, now (or at the unlock, from `PendingToken`).
-    func tokenArrived(_ fcmToken: String?) {
+    /// D-269 fix wave (M7): answers whether the token was taken (kept for the approval ask, or saved); false while Push
+    /// is not running, so a token that waited for the unlock is kept for the next one rather than dropped.
+    @discardableResult
+    func tokenArrived(_ fcmToken: String?) -> Bool {
         // D-264 (task 3b): waiting for approval, the token is kept here and goes to the approval ask, never to a
         // device document.
         if !self.running, self.waiting {
@@ -507,12 +510,13 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
                 self.waitingToken = fcmToken
                 Push.tokenWhileWaiting(fcmToken)
             }
-            return
+            return true
         }
-        guard self.running else { return }
+        guard self.running else { return false }
         self.token = fcmToken
         self.savedFor = nil
         self.saveToken()
+        return true
     }
 
     // MARK: - UNUserNotificationCenterDelegate

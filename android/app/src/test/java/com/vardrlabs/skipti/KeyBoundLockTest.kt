@@ -45,6 +45,7 @@ class KeyBoundLockTest {
         AppLock.listenersUp = { ups++ }
         AppLock.canLockNow = { true }
         AppLock.schedule = { ms, run -> scheduled += ms to run; { cancelled++ } }
+        AppLock.rescue = {}
     }
 
     @After
@@ -72,8 +73,25 @@ class KeyBoundLockTest {
         /** The lock-off write returns but does not persist (only a read-back can tell). */
         var lossyPlain = false
         var onRelease: () -> Unit = {}
+        /** D-269 fix wave: the phone has a screen lock (I3); the key-less authentication's answers (C1, I1). */
+        var screenLock = true
+        val confirms = ArrayDeque<Confirm>()
+        /** I1: the lock-off read throws this many times before it reads. */
+        var plainThrows = 0
+        var releaseThrows: Throwable? = null
 
-        override fun plain(): ByteArray? = plainKey?.copyOf()
+        override fun plain(): ByteArray? {
+            if (plainThrows > 0) {
+                plainThrows--
+                throw IllegalStateException("keystore busy")
+            }
+            return plainKey?.copyOf()
+        }
+        override fun canLock(): Boolean = screenLock
+        override suspend fun confirm(purpose: Purpose): Confirm {
+            log += "confirm:$purpose"
+            return confirms.removeFirstOrNull() ?: Confirm.PASSED
+        }
         override fun storePlain(key: ByteArray) {
             log += "storePlain"
             if (failStorePlain) throw IllegalStateException("disk full")
@@ -90,6 +108,7 @@ class KeyBoundLockTest {
         override suspend fun release(purpose: Purpose): Release {
             log += "release:$purpose"
             onRelease()
+            releaseThrows?.let { throw it }
             return script.removeFirstOrNull() ?: boundKey?.let { Release.Key(it.copyOf()) } ?: Release.Broken
         }
     }
@@ -138,19 +157,25 @@ class KeyBoundLockTest {
         assertArrayEquals(key, h.read())
     }
 
+    /** D-269 fix wave (C1): a migration that does not read back keeps the old record, AND never keeps the lock closed
+     *  while that record reads: a cancel stays locked (the person said no), anything else opens from today's storage
+     *  (after the read-back's own authentication, or one key-less authentication when there was none). */
     @Test
     fun a_migration_that_does_not_read_back_keeps_the_old_record() = runBlocking {
-        val cases = listOf<Pair<String, (FakeKeys) -> Unit>>(
-            "cancelled" to { it.script += Release.Refused },
-            "a different key read back" to { it.script += Release.Key(other.copyOf()) },
-            "the new record broken" to { it.script += Release.Broken },
-            "the key could not be wrapped" to { it.failStoreBound = true },
+        val cases = listOf<Triple<String, (FakeKeys) -> Unit, LockOutcome>>(
+            Triple("cancelled", { it.script += Release.Refused }, LockOutcome.Refused),
+            Triple("a different key read back", { it.script += Release.Key(other.copyOf()) }, LockOutcome.Opened),
+            Triple("the new record broken", { it.script += Release.Broken }, LockOutcome.Opened),
+            Triple("the new record gone", { it.script += Release.Invalidated }, LockOutcome.Opened),
+            Triple("the key could not be wrapped", { it.failStoreBound = true }, LockOutcome.Opened),
         )
-        for ((name, setUp) in cases) {
+        for ((name, setUp, expected) in cases) {
             val keys = FakeKeys(plainKey = key).also(setUp)
             val h = holder()
-            val outcome = KeyLock(keys, h).unlock(lockOn = true)
-            assertTrue("$name: $outcome", outcome != LockOutcome.Opened)
+            var answered = 0
+            val outcome = KeyLock(keys, h) { answered++ }.unlock(lockOn = true)
+            assertEquals(name, expected, outcome)
+            assertEquals("$name: the notice stays unanswered", 0, answered)
             assertArrayEquals("$name: the old record is untouched", key, keys.plainKey)
             assertNull("$name: the new record is gone", keys.boundKey)
             assertFalse("$name: nothing held", h.isHeld)
@@ -207,8 +232,9 @@ class KeyBoundLockTest {
 
     @Test
     fun with_no_key_stored_there_is_nothing_to_release() = runBlocking {
+        // D-269 fix wave (I1): with no ledger file; a ledger with no key asks first (a_ledger_with_no_key_...).
         val keys = FakeKeys()
-        assertEquals(LockOutcome.Opened, KeyLock(keys, holder()).unlock(lockOn = true))
+        assertEquals(LockOutcome.Opened, KeyLock(keys, holder()).unlock(lockOn = true, vaultExists = false))
         assertEquals(emptyList<String>(), keys.log)
     }
 
@@ -294,6 +320,303 @@ class KeyBoundLockTest {
         assertFalse(KeyLock(unlike, holder().apply { put(key) }).keepWithoutScreenLock())
         assertArrayEquals(key, unlike.boundKey)
         assertArrayEquals(other, unlike.plainKey)
+    }
+
+    // ---- D-269 fix wave: the review's Critical and Importants, on the fake ----
+
+    /** C1: a bind whose store fails never locks the person out while the old record reads: one key-less authentication
+     *  opens from today's storage; a refusal stays locked (never an erase); with no way to ask on a phone with a screen
+     *  lock, it stays closed and says nothing was changed; with no screen lock, the lock is not available and it opens. */
+    @Test
+    fun a_bind_that_cannot_be_stored_falls_back_to_todays_storage_and_opens() = runBlocking {
+        val cases = listOf(
+            Triple(Confirm.PASSED, true, LockOutcome.Opened),
+            Triple(Confirm.REFUSED, true, LockOutcome.Refused),
+            Triple(Confirm.UNAVAILABLE, true, LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)),
+            // The screen lock went between the bind and the fallback: the lock is not available, so it opens.
+            Triple(Confirm.UNAVAILABLE, false, LockOutcome.Opened),
+        )
+        for ((answer, lockAtFallback, expected) in cases) {
+            val keys = FakeKeys(plainKey = key).apply {
+                failStoreBound = true
+                confirms += answer
+            }
+            var asked = 0
+            val phone = object : LockKeys by keys {
+                override fun canLock(): Boolean = asked++ == 0 || lockAtFallback
+            }
+            val h = holder()
+            var answered = 0
+            val outcome = KeyLock(phone, h) { answered++ }.unlock(lockOn = true)
+            assertEquals("$answer lock=$lockAtFallback", expected, outcome)
+            assertEquals("$answer", listOf("storeBound", "deleteBound", "confirm:UNLOCK"), keys.log)
+            assertFalse("$answer: nothing held (the key is not bound)", h.isHeld)
+            assertEquals("$answer: never answered", 0, answered)
+            assertArrayEquals("$answer: the old record is untouched", key, keys.plainKey)
+            assertNull("$answer: no bound leftover", keys.boundKey)
+        }
+    }
+
+    /** I1: a lock-off read that throws is "unreadable", never "no key": nothing opens, nothing is bound or asked; the
+     *  next unlock (the read works again) binds as usual. */
+    @Test
+    fun a_lock_off_read_that_throws_never_opens() = runBlocking {
+        val keys = FakeKeys(plainKey = key).apply { plainThrows = 1 }
+        val h = holder()
+        assertEquals(LockOutcome.Failed(LockOutcome.Why.KEY_UNREADABLE), KeyLock(keys, h).unlock(lockOn = true))
+        assertEquals("nothing asked, stored or deleted", emptyList<String>(), keys.log)
+        assertFalse(h.isHeld)
+        assertEquals(LockOutcome.Opened, KeyLock(keys, h).unlock(lockOn = true))
+        assertEquals(listOf("storeBound", "release:UNLOCK", "deletePlain"), keys.log)
+        // A dead bound record beside a lock-off read that throws: unreadable (no proof the key is gone), nothing deleted.
+        val dead = FakeKeys(plainKey = key, boundKey = other).apply { script += Release.Invalidated; plainThrows = 1 }
+        assertEquals(LockOutcome.Failed(LockOutcome.Why.KEY_UNREADABLE), KeyLock(dead, holder()).unlock(lockOn = true))
+        assertArrayEquals(other, dead.boundKey)
+        assertArrayEquals(key, dead.plainKey)
+    }
+
+    /** I1: a ledger with no key at all cannot open; the screen that says so (with its erase) is reached only through an
+     *  authentication. With no ledger file there is nothing to protect. */
+    @Test
+    fun a_ledger_with_no_key_opens_only_through_an_authentication() = runBlocking {
+        for ((answer, expected) in listOf(Confirm.PASSED to LockOutcome.Opened, Confirm.REFUSED to LockOutcome.Refused)) {
+            val keys = FakeKeys().apply { confirms += answer }
+            assertEquals("$answer", expected, KeyLock(keys, holder()).unlock(lockOn = true, vaultExists = true))
+            assertEquals(listOf("confirm:UNLOCK"), keys.log)
+        }
+        val none = FakeKeys()
+        assertEquals(LockOutcome.Opened, KeyLock(none, holder()).unlock(lockOn = true, vaultExists = false))
+        assertEquals(emptyList<String>(), none.log)
+    }
+
+    /** I3 (iOS's A1 carried over): a bound record whose key is gone, with the lock-off record still readable, is deleted
+     *  and bound again; without a screen lock the old record simply opens (no bind that must fail). Without a readable
+     *  old record the cause stands and nothing is deleted. */
+    @Test
+    fun a_gone_bound_key_with_a_readable_old_record_binds_again() = runBlocking {
+        val keys = FakeKeys(plainKey = key, boundKey = other).apply { script += Release.Invalidated }
+        val h = holder()
+        var answered = 0
+        assertEquals(LockOutcome.Opened, KeyLock(keys, h) { answered++ }.unlock(lockOn = true))
+        assertEquals(listOf("release:UNLOCK", "deleteBound", "storeBound", "release:UNLOCK", "deletePlain"), keys.log)
+        assertArrayEquals(key, keys.boundKey)
+        assertArrayEquals(key, h.read())
+        assertEquals("answered once the new record read back", 1, answered)
+        // No screen lock: the dead record goes, the old record opens, nothing is bound.
+        val bare = FakeKeys(plainKey = key, boundKey = other).apply { script += Release.Invalidated; screenLock = false }
+        assertEquals(LockOutcome.Opened, KeyLock(bare, holder()).unlock(lockOn = true))
+        assertEquals(listOf("release:UNLOCK", "deleteBound"), bare.log)
+        assertArrayEquals(key, bare.plainKey)
+        // A broken record with no screen lock: the same.
+        val broken = FakeKeys(plainKey = key, boundKey = other).apply { script += Release.Broken; screenLock = false }
+        assertEquals(LockOutcome.Opened, KeyLock(broken, holder()).unlock(lockOn = true))
+        assertEquals(listOf("release:UNLOCK", "deleteBound"), broken.log)
+        // Negative: nothing readable left, the cause stands, nothing deleted.
+        val alone = FakeKeys(boundKey = other).apply { script += Release.Invalidated }
+        assertEquals(LockOutcome.Failed(LockOutcome.Why.KEY_INVALIDATED), KeyLock(alone, holder()).unlock(lockOn = true))
+        assertArrayEquals(other, alone.boundKey)
+    }
+
+    /** Without a screen lock the lock cannot be used: an unbound key is never bound (the bind could only fail). */
+    @Test
+    fun without_a_screen_lock_nothing_is_bound() = runBlocking {
+        val keys = FakeKeys(plainKey = key).apply { screenLock = false }
+        assertEquals(LockOutcome.Opened, KeyLock(keys, holder()).unlock(lockOn = true))
+        assertEquals(emptyList<String>(), keys.log)
+        assertArrayEquals(key, keys.plainKey)
+    }
+
+    /** Decisions 397 and 398: the notice counts as answered only once a bound key read back through the person: a
+     *  bind's equal read-back (the unlock's or the turn-on's), or an unlock of a key already bound. Never on a refusal. */
+    @Test
+    fun the_notice_is_answered_only_after_a_bound_key_reads_back() = runBlocking {
+        var answered = 0
+        val migrated = FakeKeys(plainKey = key).apply { onRelease = { assertEquals("not before the read-back", 0, answered) } }
+        KeyLock(migrated, holder()) { answered++ }.unlock(lockOn = true)
+        assertEquals(1, answered)
+        answered = 0
+        KeyLock(FakeKeys(boundKey = key), holder()) { answered++ }.unlock(lockOn = true)
+        assertEquals("a key already bound reads as answered", 1, answered)
+        answered = 0
+        KeyLock(FakeKeys(plainKey = key), holder()) { answered++ }.turnOn {}
+        assertEquals("turning on from Off (395's question says the same) answers it", 1, answered)
+        answered = 0
+        KeyLock(FakeKeys(plainKey = key).apply { script += Release.Refused }, holder()) { answered++ }.unlock(lockOn = true)
+        KeyLock(FakeKeys(boundKey = key).apply { script += Release.Refused }, holder()) { answered++ }.unlock(lockOn = true)
+        KeyLock(FakeKeys(plainKey = key).apply { script += Release.Refused }, holder()) { answered++ }.turnOn {}
+        assertEquals("a refusal answers nothing", 0, answered)
+    }
+
+    /** M1: a released key of the wrong length is an unreadable record, never a crash. */
+    @Test
+    fun a_wrong_length_key_is_unreadable_never_a_crash() = runBlocking {
+        val keys = FakeKeys(boundKey = key).apply { script += Release.Key(ByteArray(16)) }
+        val h = holder()
+        assertEquals(LockOutcome.Failed(LockOutcome.Why.KEY_UNREADABLE), KeyLock(keys, h).unlock(lockOn = true))
+        assertFalse(h.isHeld)
+        assertArrayEquals(key, keys.boundKey)
+    }
+
+    /** M2: during the turn-on prompt SKIPTI is open, so the holder carries the key (an open reads the record just
+     *  stored as bound); it is zeroed when the turn-on does not finish, and a cancelled coroutine deletes the record it
+     *  stored, unverified. */
+    @Test
+    fun the_turn_on_prompt_carries_the_key_and_a_cancel_cleans_up() = runBlocking {
+        val h = holder()
+        val keys = FakeKeys(plainKey = key).apply { onRelease = { assertTrue("held during the prompt", h.isHeld) } }
+        assertEquals(LockOutcome.Opened, KeyLock(keys, h).turnOn {})
+        assertTrue(h.isHeld)
+        val h2 = holder()
+        val refused = FakeKeys(plainKey = key).apply { script += Release.Refused }
+        assertEquals(LockOutcome.Refused, KeyLock(refused, h2).turnOn {})
+        assertFalse("zeroed when it did not finish", h2.isHeld)
+        val h3 = holder()
+        val cancelled = FakeKeys(plainKey = key).apply { releaseThrows = kotlinx.coroutines.CancellationException("left") }
+        try {
+            KeyLock(cancelled, h3).turnOn {}
+            fail("the cancel was swallowed")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+        }
+        assertNull("the unverified record is gone", cancelled.boundKey)
+        assertArrayEquals("the old record stays", key, cancelled.plainKey)
+        assertFalse(h3.isHeld)
+    }
+
+    /** I2 (iOS's order): the background timer runs the screen-lock rescue before it closes, and a phone that can no
+     *  longer lock is not closed (it would zero the only copy left). */
+    @Test
+    fun the_background_timer_runs_the_rescue_before_it_closes() {
+        val keys = FakeKeys(boundKey = key)
+        unlockedAppLock(keys)
+        val order = mutableListOf<String>()
+        AppLock.rescue = { order += "rescue:${AppLock.holder.isHeld}"; AppLock.keepIfScreenLockGoneWith(available = false, keys = keys) }
+        AppLock.listenersDown = { order += "down" }
+        AppLock.wentToBackground(changingConfigurations = false, nowMs = 0, elapsedMs = 0)
+        AppLock.canLockNow = { false }
+        scheduled.single().second()
+        assertEquals("the rescue ran first, with the key still held", listOf("rescue:true"), order)
+        assertFalse("no screen lock: not closed", AppLock.locked)
+        assertArrayEquals("the key went back to today's storage", key, keys.plainKey)
+        assertNull(keys.boundKey)
+        // Negative: with the screen lock still there, the rescue changes nothing and the lock closes.
+        AppLock.resetForTest()
+        KeyHolder.shared.zero()
+        scheduled.clear()
+        AppLock.canLockNow = { true }
+        val kept = FakeKeys(boundKey = key)
+        unlockedAppLock(kept)
+        order.clear()
+        AppLock.rescue = { order += "rescue"; AppLock.keepIfScreenLockGoneWith(available = true, keys = kept) }
+        AppLock.wentToBackground(changingConfigurations = false, nowMs = 0, elapsedMs = 0)
+        scheduled.single().second()
+        assertEquals(listOf("rescue", "down"), order)
+        assertTrue(AppLock.locked)
+        assertArrayEquals(key, kept.boundKey)
+        assertNull(kept.plainKey)
+    }
+
+    /** M5: the resume that ends a pause made while the unlock prompt was up (the screen lock's own page) is not a new
+     *  front, so a cancel there does not re-ask in a loop; any other resume is one. */
+    @Test
+    fun a_pause_during_the_unlock_prompt_is_not_a_new_front() = runBlocking {
+        AppLock.launchWith(available = true, keyBound = true, vaultExists = true)
+        AppLock.resumed = true
+        val before = AppLock.fronts
+        val keys = FakeKeys(boundKey = key).apply {
+            script += Release.Refused
+            onRelease = { AppLock.resumed = false }
+        }
+        assertFalse(AppLock.unlockWith(keys))
+        AppLock.resumed = true
+        assertEquals("the credential page going is not a front", before, AppLock.fronts)
+        AppLock.resumed = false
+        AppLock.resumed = true
+        assertEquals("a later return is", before + 1, AppLock.fronts)
+    }
+
+    /** Decision 398: the lock screen shows the notice (and its Unlock binds) while the next unlock would bind and the
+     *  notice is unanswered; the flag counts only with its vault file; a launch with no vault forgets it. */
+    @Test
+    fun the_lock_screen_shows_the_notice_until_it_is_answered() = runBlocking {
+        assertTrue(AppLockRules.noticeShows(answered = false, keyBound = false, lockOn = true))
+        assertFalse("answered", AppLockRules.noticeShows(answered = true, keyBound = false, lockOn = true))
+        assertFalse("a key already bound", AppLockRules.noticeShows(answered = false, keyBound = true, lockOn = true))
+        assertFalse("the lock off binds nothing", AppLockRules.noticeShows(answered = false, keyBound = false, lockOn = false))
+        assertTrue(AppLockRules.answered(flag = true, vaultExists = true))
+        assertFalse("394's rule: never without its vault file", AppLockRules.answered(flag = true, vaultExists = false))
+        assertFalse(AppLockRules.answered(flag = false, vaultExists = true))
+
+        var flag = false
+        var cleared = 0
+        AppLock.noticeFlag = { flag }
+        AppLock.writeNotice = { flag = true }
+        AppLock.clearNotice = { cleared++; flag = false }
+        AppLock.keyBoundNow = { false }
+        AppLock.vaultExistsNow = { true }
+        try {
+            AppLock.launchWith(available = true, keyBound = false, vaultExists = true)
+            assertTrue(AppLock.locked)
+            assertTrue("an unanswered install sees the notice on its lock screen", AppLock.noticeShows)
+            val refused = FakeKeys(plainKey = key).apply { script += Release.Refused }
+            assertFalse(AppLock.unlockWith(refused, vaultExists = true))
+            assertFalse("a refusal leaves it unset", flag)
+            assertTrue(AppLock.noticeShows)
+            val keys = FakeKeys(plainKey = key)
+            AppLock.resumed = true
+            assertTrue(AppLock.unlockWith(keys, vaultExists = true))
+            assertTrue("written after the read-back", flag)
+            assertFalse(AppLock.noticeShows)
+            // The next close: answered and bound, the ordinary lock.
+            AppLock.keyBoundNow = { true }
+            AppLock.wentToBackground(changingConfigurations = false, nowMs = 0, elapsedMs = 0)
+            scheduled.single().second()
+            assertTrue(AppLock.locked)
+            assertFalse(AppLock.noticeShows)
+            // A launch with no vault file forgets the flag (394's rule; the next ledger asks again).
+            AppLock.resetForTest()
+            AppLock.launchWith(available = true, keyBound = false, vaultExists = false)
+            assertEquals(1, cleared)
+            assertFalse(flag)
+        } finally {
+            AppLock.noticeFlag = { false }
+            AppLock.writeNotice = {}
+            AppLock.clearNotice = {}
+            AppLock.keyBoundNow = { false }
+            AppLock.vaultExistsNow = { true }
+        }
+    }
+
+    /** I4 (decision 395): the turn-on question from Off, the recovery screen's cause and its own paragraph, the lock's
+     *  launch-time check and the erase that lets the launch decide again. */
+    @Test
+    fun the_turn_on_question_and_the_cause_screen_are_drawn() {
+        for (current in LockTimeout.entries) for (choice in LockTimeout.entries) {
+            assertEquals("$choice over $current", choice != LockTimeout.OFF && current == LockTimeout.OFF, AppLockRules.asksToTurnOn(choice, current))
+        }
+        val page = src("AppLock.kt").substringAfter("fun AppLockPage(").substringBefore("\n}\n")
+        for (needle in listOf(
+            "AppLockRules.asksToTurnOn(choice, AppLock.timeout) -> askingOn = choice",
+            "title = { Text(AppLockCopy.CONFIRM_ON_TITLE) }", "text = { Text(AppLockCopy.CONFIRM_ON_BODY) }",
+            "Text(AppLockCopy.CONFIRM_ON)", "Text(AppLockCopy.KEEP_OFF)",
+        )) assertTrue("AppLockPage: $needle", needle in page)
+        assertTrue("turnOn only from the question's Turn on",
+            page.indexOf("askingOn?.let { choice ->") in 0 until page.indexOf("AppLock.turnOn(context, choice)"))
+        assertEquals(VaultRecoveryCopy.EXPLAIN_KEY_GONE, VaultRecoveryCopy.explain(AppLockCopy.KEY_GONE))
+        assertEquals(VaultRecoveryCopy.EXPLAIN, VaultRecoveryCopy.explain("anything else"))
+        assertFalse("no try again first for this cause", "try again first" in VaultRecoveryCopy.EXPLAIN_KEY_GONE)
+        val root = src("AppRoot.kt")
+        assertTrue("if (AppLock.keyLost && vaultScreen == null) vaultScreen = VaultRecovery.Screen(AppLockCopy.KEY_GONE)" in root)
+        val effect = root.substringAfter("LaunchedEffect(vaultPath, erased, vaultRetry) {").substringBefore("\n    }\n")
+        assertTrue("checked before the wait for the unlock",
+            effect.indexOf("AppLock.lostAtLaunch(context)") in 0 until effect.indexOf("snapshotFlow { AppLock.locked }.first { !it }"))
+        assertTrue("an erase lets the launch decide again", "AppLock.afterErase(context, vaultPath)" in root)
+        val screen = src("AppLock.kt").substringAfter("fun AppLockScreen() {").substringBefore("\n}\n")
+        assertTrue("if (AppLock.noticeShows) AppLockCopy.NOTICE else AppLockCopy.DETAIL" in screen)
+        assertTrue("if (AppLock.noticeShows) AppLockCopy.UNLOCK_BIND else AppLockCopy.UNLOCK" in screen)
+        // M3: the setting's write must reach the disk before a step deletes the old record.
+        assertTrue("check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, choice.stored).commit())" in src("AppLock.kt"))
+        // The erase forgets the notice with the ledger.
+        assertTrue(".remove(AppLock.NOTICE_KEY).commit()" in src("VaultKeys.kt"))
     }
 
     // ---- The launch, before the vault opens ----
@@ -415,8 +738,12 @@ class KeyBoundLockTest {
         assertEquals(AppLockCopy.FAILED, AppLock.failure)
         assertArrayEquals(key, keys.boundKey)
         val gone = FakeKeys(boundKey = key).apply { script += Release.Invalidated }
+        assertFalse(AppLock.keyLost)
         assertFalse(AppLock.unlockWith(gone))
-        assertEquals(AppLockCopy.KEY_INVALIDATED, AppLock.failure)
+        // D-269 fix wave (I4): the gone key goes to the recovery screen with its cause, not a line under Unlock.
+        assertTrue(AppLock.keyLost)
+        assertNull(AppLock.failure)
+        assertTrue(AppLock.locked)
         assertArrayEquals("never erased", key, gone.boundKey)
     }
 
@@ -463,7 +790,8 @@ class KeyBoundLockTest {
         AppLock.resumed = false
         assertEquals("a pause is not", before + 1, AppLock.fronts)
         val screen = src("AppLock.kt").substringAfter("fun AppLockScreen() {").substringBefore("\n}\n")
-        assertTrue("LaunchedEffect(AppLock.fronts) { if (AppLock.resumed) AppLock.unlock(context) }" in screen)
+        // Decision 398: never by itself while the notice shows (the person reads it and taps the binding Unlock).
+        assertTrue("LaunchedEffect(AppLock.fronts) { if (AppLock.resumed && !AppLock.noticeShows) AppLock.unlock(context) }" in screen)
         assertFalse("LaunchedEffect(Unit) { AppLock.unlock(context) }" in screen)
     }
 
@@ -499,6 +827,8 @@ class KeyBoundLockTest {
         override fun storeBound(key: ByteArray) { bound = key.copyOf() }
         override fun deleteBound() { bound = null }
         override suspend fun release(purpose: Purpose): Release = bound?.let { Release.Key(it.copyOf()) } ?: Release.Broken
+        override fun canLock(): Boolean = true
+        override suspend fun confirm(purpose: Purpose): Confirm = Confirm.PASSED
     }
 
     private fun assertNotHeld(block: () -> Unit) {
@@ -646,16 +976,38 @@ class KeyBoundLockTest {
             ".setUserAuthenticationRequired(true)",
             ".setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)",
             ".setInvalidatedByBiometricEnrollment(false)",
-            "if (strongBox && Build.VERSION.SDK_INT >= 31) setIsStrongBoxBacked(true)",
+            // D-269 fix wave (M4): StrongBox wherever the phone has one; ANY StrongBox failure falls back to the TEE.
+            "if (strongBox) setIsStrongBoxBacked(true)",
             "PackageManager.FEATURE_STRONGBOX_KEYSTORE",
-            "it is StrongBoxUnavailableException",
+            "            } catch (_: Exception) {\n                // Refused by StrongBox",
+            // I3: a record whose Keystore key is gone is Invalidated (the cause), never Broken ("Try again").
+            "} ?: return Release.Invalidated",
+            // M1: only a vault key's length is wrapped, and only a vault key's length is released.
+            "require(key.size == KeyHolder.KEY_LENGTH) { KeyHolder.WRONG_LENGTH }",
+            "if (key.size == KeyHolder.KEY_LENGTH) Release.Key(key) else Release.Broken",
             "BiometricPrompt.CryptoObject(cipher)",
             "cont.resume(result.cryptoObject?.cipher)",
-            "Release.Key(authenticated.doFinal(record.sealed))",
+            "val key = authenticated.doFinal(record.sealed)",
             "catch (_: KeyPermanentlyInvalidatedException) {",
             "KeyHolder.wipe(wrapping)",
         )) assertTrue("AndroidLockKeys: $needle", needle in keys)
         assertFalse("decrypt is the bound key's only purpose", "PURPOSE_ENCRYPT" in keys)
+        assertFalse("no StrongBox gate on a later API", "SDK_INT >= 31" in keys)
+        // C1/I1 (the fix wave's call, for Fable): the key-less fallback's authentication is enforced by the Keystore: a
+        // key made for it under the bound key's authentication rules, one authenticated operation, then deleted.
+        val confirm = src("KeyLock.kt").substringAfter("internal object ConfirmKey {").substringBefore("\n}\n")
+        for (needle in listOf(
+            "KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT)",
+            ".setUserAuthenticationRequired(true)",
+            ".setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)",
+            ".setInvalidatedByBiometricEnrollment(false)",
+        )) assertTrue("ConfirmKey: $needle", needle in confirm)
+        val confirmFn = keys.substringAfter("override suspend fun confirm(purpose: Purpose): Confirm {").substringBefore("\n    }\n")
+        for (needle in listOf(
+            "val authenticated = authenticate(cipher, purpose) ?: return Confirm.REFUSED",
+            "if (runCatching { authenticated.doFinal(block) }.isSuccess) Confirm.PASSED else Confirm.UNAVAILABLE",
+            "} finally {\n            ConfirmKey.forget()",
+        )) assertTrue("confirm: $needle", needle in confirmFn)
         // No prompt anywhere in the app authenticates without a CryptoObject (CodeQL #16).
         val all = File("src/main/java/com/vardrlabs/skipti").listFiles { f -> f.name.endsWith(".kt") }!!.associate { it.name to it.readText() }
         val prompts = all.mapValues { it.value.split(".authenticate(").size - 1 }.filterValues { it > 0 }

@@ -9,6 +9,13 @@ enum VaultRecoveryCopy {
         + "not anyone with the file. That is the guarantee working. Sometimes the key is only out of reach for a "
         + "moment, after a restart or a restore, so try again first. Starting fresh erases this ledger for good: keep "
         + "it for last."
+    // D-269 fix wave (I4, decision 395): when the key went with the passcode, trying again cannot bring it back, so the
+    // paragraph says so in place of its try-again-first sentence. The same words on both phones; Task 4 owns them.
+    static let explainKeyGone =
+        "Your entries are encrypted with a key held by this device. Without that key nobody can read them: not us, "
+        + "not anyone with the file. That is the guarantee working. This key cannot come back on this phone, so trying "
+        + "again will not open it. Starting fresh erases this ledger for good, and an export or a synced copy can fill "
+        + "the new one."
     static let tryAgain = "Try again"
     static let retryFailed = "Tried again just now. It still will not open."
     static let startFresh = "Start fresh"
@@ -17,6 +24,10 @@ enum VaultRecoveryCopy {
     static let erase = "Erase and start fresh"
     static let cancel = "Cancel"
     static let wrongKey = "The key that opens this ledger is not on this device."
+
+    /// The paragraph for `reason`: the key-gone cause has its own, without the try-again-first sentence. Android's twin
+    /// is `VaultRecoveryCopy.explain(reason)`.
+    static func explainText(for reason: String) -> String { reason == AppLockCopy.keyGone ? explainKeyGone : explain }
 }
 
 /// D-225 T6 (A9): the launch's one read of the vault and what follows from it, apart from the screen so each step is
@@ -192,7 +203,7 @@ struct VaultRecoveryView: View {
                 GreedyText(reason, font: paragraph, alignment: .leading)
                     .foregroundStyle(Tokens.textDim)
 
-                GreedyText(VaultRecoveryCopy.explain, font: paragraph, alignment: .leading)
+                GreedyText(VaultRecoveryCopy.explainText(for: reason), font: paragraph, alignment: .leading)
                     .foregroundStyle(Tokens.text)
 
                 if confirming {
