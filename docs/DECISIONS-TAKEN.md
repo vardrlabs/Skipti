@@ -2484,6 +2484,10 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   height on short phones, and the fade's alpha is tied to the current star field (a new sky needs the walk again).
   Overturn: re-run `sky_floors.py --272` for any sky change; for the placement, the 44 pt band offset (which broke swipes);
   for the pill, the chip of 376. Status: built in D-272.
+- **417 (yours, chat, 2026-12-02):** the Balance end scene is redrawn in a FRESH session to the founder's reference
+  (`.drafts/053/scene/reference-girl-stars.webp`, mood only, never copied): one girl as a black silhouette on a low dark
+  hill reaching for a starry sky with a Milky Way and shooting stars over an amber horizon glow; brief
+  `.drafts/053/scene/brief.md`. The dog port (414, D-274) waits for that session, which decides whether the dog stays.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
