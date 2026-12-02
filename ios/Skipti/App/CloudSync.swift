@@ -1993,7 +1993,9 @@ enum RecordCap {
     /// counter). Once per install of this build, every parked record of a group is unparked, so it goes up with the
     /// counter (decision 114's tries start again; a record refused for another reason parks again). Personal records
     /// stay as they are. Runs once (marked even when nothing was parked); true when it unparked a record now (the group
-    /// pages read again).
+    /// pages read again). Review M2: it cannot pick out the gate's refusals alone, because a parked entry keeps no
+    /// reason (only its tries and time, on both shells, written by builds that knew no gate). Unparking the rest too is
+    /// safe: the same rules judge each record again and a refused one parks again (at most four more sends).
     static let unparkKey = "sync/migrations/unpark-groups-d273"
 
     @discardableResult
