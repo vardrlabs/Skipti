@@ -306,6 +306,10 @@ enum LucideGlyph: String, CaseIterable {
     case pin
     /// D-266 (decisions 336, 353): the notifications step after sign-in.
     case bell
+    /// D-268 (decision 364): the Balance hero's rows (owes you the most, you owe the most, spent this month).
+    case arrowUp = "arrow-up"
+    case arrowDown = "arrow-down"
+    case calendar
 
     var pathData: [String] {
         switch self {
@@ -439,6 +443,16 @@ enum LucideGlyph: String, CaseIterable {
                 "M10.268 21a2 2 0 0 0 3.464 0",
                 "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326",
             ]
+        // D-268: read 2026-12-01 from upstream (lucide-static v1.59.0 icons/arrow-up.svg, arrow-down.svg, calendar.svg),
+        // their paths verbatim in upstream's order; calendar's `<rect x="3" y="3" width="18" height="18" rx="2">` as SVG
+        // 2's equivalent path (as `lock` writes its rect). On Lucide's Feather-derived list: ISC and MIT (NOTICE).
+        // Android's TabIcons.kt carries the same bytes.
+        case .arrowUp:
+            return ["m5 12 7-7 7 7", "M12 19V5"]
+        case .arrowDown:
+            return ["M12 5v14", "m19 12-7 7-7-7"]
+        case .calendar:
+            return ["M8 2v3", "M16 2v3", "M5 3 L19 3 A2 2 0 0 1 21 5 L21 19 A2 2 0 0 1 19 21 L5 21 A2 2 0 0 1 3 19 L3 5 A2 2 0 0 1 5 3 Z", "M3 9h18"]
         }
     }
 

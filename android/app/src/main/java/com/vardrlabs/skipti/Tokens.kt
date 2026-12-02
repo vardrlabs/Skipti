@@ -167,6 +167,16 @@ object TypeScale {
     const val wordmark = 32f
     // D-245: the welcome's "SKIPTI" under "Welcome to" (W1).
     const val welcomeMark = 52f
+    // D-268 (decision 364, the prototype's CSS): Balance's big amount, the mixed state's two, the settled line and its
+    // detail, an insight row's title, group and amount, a hero chip's words.
+    const val balanceAmount = 52f
+    const val balanceAmounts = 40f
+    const val balanceSettled = 36f
+    const val balanceLine = 16f
+    const val insightTitle = 13f
+    const val insightName = 15f
+    const val insightAmount = 16f
+    const val heroChip = 14f
 
     /** Every constant by its name, in the order above. */
     val all: List<Pair<String, Float>> = listOf(
@@ -178,6 +188,9 @@ object TypeScale {
         "ledgerName" to ledgerName, "feedLine" to feedLine, "emptyTitle" to emptyTitle, "toast" to toast,
         "prose" to prose, "footnote" to footnote, "lockTitle" to lockTitle, "wordmark" to wordmark,
         "welcomeMark" to welcomeMark,
+        "balanceAmount" to balanceAmount, "balanceAmounts" to balanceAmounts, "balanceSettled" to balanceSettled,
+        "balanceLine" to balanceLine, "insightTitle" to insightTitle, "insightName" to insightName,
+        "insightAmount" to insightAmount, "heroChip" to heroChip,
     )
 }
 

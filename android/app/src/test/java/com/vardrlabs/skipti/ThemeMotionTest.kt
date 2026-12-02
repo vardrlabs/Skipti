@@ -1328,13 +1328,16 @@ class ThemeMotionTest {
         // Every ground draws through the bleed: the curtains and their sky (night, dawn), the runes and their ground,
         // and the grid; and the page art measures its node on the window.
         val motion = src("ThemeMotion.kt")
-        val page = motion.substringAfter("fun Modifier.pageArt(dark: Boolean): Modifier = composed {").substringBefore("}.graphicsLayer()")
+        // D-268 (amended on purpose): pageArt takes the sky (PageSky), Balance's own in Aurora.
+        val page = motion.substringAfter("fun Modifier.pageArt(dark: Boolean, sky: PageSky = PageSky.PAGE): Modifier = composed {").substringBefore("}.graphicsLayer()")
         assertTrue("the page measures itself", "onGloballyPositioned { c ->" in page && "Rect(c.positionInRoot(), c.size.toSize()), root.size.toSize()," in page)
         assertTrue("against the safe-drawing insets", "val insets = WindowInsets.safeDrawing" in page)
         // D-226: the curtains' sky, curtains and stars are one drawing (auroraArt), recorded for the glass or drawn, bled.
         val curtains = motion.substringAfter("private fun Modifier.curtainsGround(").substringBefore("\n}\n")
-        assertTrue("curtains", "val b = bleed.value\n            bled(b) {" in curtains)
-        assertEquals("the art drawn or recorded, bled", 2, curtains.split("auroraArt(t, dark, curtainStrength, starStrength, layer, cache)").size - 1)
+        // D-268 (amended on purpose): Balance's star field is worked out once a frame, between the bleed and the drawing,
+        // and handed to the one drawing (auroraArt, [field]).
+        assertTrue("curtains", "val b = bleed.value\n            val field = if (balance && dark) BalanceStars(t, still = !motion.tick) else null\n            bled(b) {" in curtains)
+        assertEquals("the art drawn or recorded, bled", 2, curtains.split("auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field)").size - 1)
         val art = motion.substringAfter("private fun DrawScope.auroraArt(").substringBefore("\n}\n")
         assertTrue("night and dawn", "if (dark) nightSkyBody() else dawnBody()" in art)
         assertTrue("then the curtains", "with(ArtDraw) { curtains(t, dark, curtainStrength, starStrength, layer, cache) }" in art)

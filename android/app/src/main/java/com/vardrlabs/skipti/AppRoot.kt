@@ -584,6 +584,9 @@ internal data class TabPage(val tab: HomeTab, val group: String?, val spending: 
             else -> null
         }
 
+    /** D-268: Balance's own root (no group page or Your spending over it): the page that draws Balance's sky. */
+    val balanceRoot: Boolean get() = tab == HomeTab.BALANCE && over == null
+
     /** D-250 fix wave (M1): what the tab SHOWS, the page's identity: a group left open on Balance, cleared while Expenses
      *  shows, changes nothing Expenses draws, so its root is neither composed again nor reloaded. */
     val key: Pair<HomeTab, String?> get() = tab to over
@@ -1313,10 +1316,13 @@ internal fun HomeShell(
     // the bar stays bright.
     val doneMotion = rememberMotionState()
     val donePlay = rememberDoneOverlay(doneMotion)
+    // D-268 (decision 375): Balance's root draws its own sky (Aurora: the 150 twinkling stars); every other page, and
+    // Balance under a group page or Your spending, the page's. Chosen by the page the tab is going to.
+    val shellSky = BalanceSky.sky(TabPage(selectedTab, openGroup, spendingOpen).balanceRoot)
     Box(
         Modifier
             .fillMaxSize()
-            .auroraBackground(dark)
+            .pageArt(dark, shellSky)
     ) {
       CompositionLocalProvider(LocalShellBackdrop provides shellBackdrop, LocalShellBarInset provides tabBarInset) {
         // D-140: the account glyph on EVERY tab (the founder, 2026-09-19), the
@@ -1361,7 +1367,7 @@ internal fun HomeShell(
                     // shows through it.
                     val ownGround = PageMotion.ownGround(slide, tabTarget.over)
                     CompositionLocalProvider(LocalShellBackdrop provides if (current) shellBackdrop else leavingBackdrop) {
-                    Box(if (ownGround) Modifier.fillMaxSize().auroraBackground(dark) else Modifier.fillMaxSize()) {
+                    Box(if (ownGround) Modifier.fillMaxSize().pageArt(dark, BalanceSky.sky(page.balanceRoot)) else Modifier.fillMaxSize()) {
                     when (page.tab) {
                         // D-180: a group's page opens inside Balance or Groups, so
                         // the bar stays under it (iOS and the canvas).

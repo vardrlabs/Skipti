@@ -384,10 +384,12 @@ class HomePartsTest {
     fun the_home_order() {
         val body = overviewScreen()
         // D-249: the no-group hero in the hero's place, and Your spending (its label and card) under the ledgers.
+        // D-268 (amended on purpose): the growing hero in the old hero's place, and the scene the page's last child.
         val anchors = listOf(
-            "HomeGreeting(", "NoGroupHero(", "{ Hero(", "SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))",
+            "HomeGreeting(", "NoGroupHero(", "GrowingHero(", "SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))",
             "LedgerGrid(", "SectionLabel(SpendingCopy.TITLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))", "SpendingCard(",
             "LatelyCard(", "SectionLabel(OverviewCopy.PEOPLE, dark, Modifier.padding(top = 4.dp), color = Tok.text(dark))",
+            "BalanceSceneView(",
         )
         val at = anchors.map { a -> body.indexOf(a).also { assertTrue("'$a' on Home", it >= 0) } }
         assertEquals("in order: $anchors", at.sorted(), at)
@@ -402,18 +404,18 @@ class HomePartsTest {
         assertFalse("no By group words", "\"By group\"" in kt("OverviewTab.kt"))
     }
 
-    /** Design 2: the who-owes line under the amount, in the hero's dim at the hero line's size, joined by the separator
-     *  (Norse's gold rune), at most two lines; Settle up stays. */
+    /** Design 2's who-owes line under the amount is gone: D-268 (amended on purpose, decision 364) gives the hero its
+     *  insight rows instead (core's group rows and the month's spending, BalanceSkyTest), and Settle up stays, as a chip
+     *  (decision 376). The hero's dim in the card themes is unchanged. */
     @Test
     fun the_hero_names_who_owes() {
-        val hero = fn("OverviewTab.kt", "private fun Hero(")
-        assertTrue("WhoOwes.parts(o.people, first.currencyCode)" in hero)
-        assertTrue(Regex("""Text\(\s*Separator\.annotated\(owes\),\s*style = Type\.body\(dark\)\.copy\(color = dim, fontSize = TypeScale\.heroLine\.sp\),\s*maxLines = 2,""").containsMatchIn(hero))
-        assertTrue("the hero's dim", "val dim = Tok.onHero(dark).copy(alpha = 0.82f)" in hero)
-        assertTrue("only when someone owes", "if (owes.isNotEmpty())" in hero)
-        assertTrue("Settle up stays", "OverviewCopy.SETTLE_UP" in hero)
-        // Under the amount, inside the amount's column.
-        assertTrue(hero.indexOf("autoSize = amountAutoSize(TypeScale.heroAmount)") < hero.indexOf("Separator.annotated(owes)"))
+        assertEquals("the old hero is gone", 0, kt("OverviewTab.kt").split("private fun Hero(").size - 1)
+        val hero = fn("OverviewTab.kt", "private fun GrowingHero(")
+        assertFalse("no who-owes line", "WhoOwes.parts(" in hero)
+        assertFalse("no who-owes line", "Separator.annotated(owes)" in hero)
+        assertTrue("the rows instead", "BalanceHero.rows(state, insights, spent, viewLabel, spendingOnHome)" in hero)
+        assertTrue("the hero's dim", "Tok.onHero(dark).copy(alpha = 0.82f)" in hero)
+        assertTrue("Settle up stays", "HeroChip(OverviewCopy.SETTLE_UP, onSky, dark, onClick = onSettle)" in hero)
     }
 
     /** Design 3 and 4 (L52, L54): the Look Book's card, its values and its line, and the grid. */
@@ -616,12 +618,13 @@ class HomePartsTest {
         // D-224: `vibrate` (the Haptics row) makes eighteen; D-225: `x` and `lock` make twenty; D-216 takes the bell
         // away (the cut S is Android's notification icon now): nineteen; D-231: `sparkles` (Less motion) makes twenty;
         // D-249: `chart-pie` (Spending on Home) makes twenty-one; D-265: `pin` (a pinned group's card) makes twenty-two;
-        // D-266: `bell` (the notifications step after sign-in) makes twenty-three.
-        assertEquals(23, TabIcons.PATHS.size)
+        // D-266: `bell` (the notifications step after sign-in) makes twenty-three. D-268 (amended on purpose): `arrow-up`,
+        // `arrow-down` and `calendar` (the Balance hero's rows) make twenty-six.
+        assertEquals(26, TabIcons.PATHS.size)
         assertFalse("four path strings" in icons)
         assertFalse(Regex("(?i)(sixteen|seventeen|eighteen|nineteen|twenty) drawings").containsMatchIn(icons))
-        assertTrue("twenty-three drawings" in icons)
-        assertFalse("twenty-two drawings" in icons)
+        assertTrue("twenty-six drawings" in icons)
+        assertFalse("twenty-three drawings" in icons)
     }
 
     // ---- D-223 fix wave (Android) ----

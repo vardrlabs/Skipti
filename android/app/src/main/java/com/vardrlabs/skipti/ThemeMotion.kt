@@ -1388,9 +1388,15 @@ data class Bleed(val left: Float, val top: Float, val right: Float, val bottom: 
 /** Draws [block] on the node grown by [b]: its size and origin are the bled area's (the art's container). */
 private inline fun DrawScope.bled(b: Bleed, block: DrawScope.() -> Unit) = inset(-b.left, -b.top, -b.right, -b.bottom, block)
 
+/** D-268 (decision 375): which sky an Aurora page draws: every page's own ([PAGE]: the curtains and the eight still
+ *  stars), or Balance's ([BALANCE]: the same curtains and the 150 twinkling stars of [BalanceScene.STARS], [BalanceSky]).
+ *  Norse and Vardr Labs draw their own ground either way. The twin of iOS's `PageSky`. */
+enum class PageSky { PAGE, BALANCE }
+
 /** The page ground per theme: Aurora's dawn (light) or night (dark) with the curtains, Norse's rising runes,
- *  Vardr Labs' still dot grid (D-213). The twin of iOS's PageArt: drawn out under the system bars ([Bleed]). */
-fun Modifier.pageArt(dark: Boolean): Modifier = composed {
+ *  Vardr Labs' still dot grid (D-213). The twin of iOS's PageArt: drawn out under the system bars ([Bleed]). D-268:
+ *  [sky] is Balance's own sky in Aurora ([PageSky]). */
+fun Modifier.pageArt(dark: Boolean, sky: PageSky = PageSky.PAGE): Modifier = composed {
     val bleed = remember { mutableStateOf(Bleed.NONE) }
     val insets = WindowInsets.safeDrawing
     val density = LocalDensity.current
@@ -1411,7 +1417,7 @@ fun Modifier.pageArt(dark: Boolean): Modifier = composed {
         if (b != bleed.value) bleed.value = b
     }.then(
         when (Ground.of(Appearance.theme)) {
-            Ground.CURTAINS -> Modifier.curtainsGround(dark, bleed)
+            Ground.CURTAINS -> Modifier.curtainsGround(dark, bleed, sky)
             Ground.RUNES -> Modifier.runesGround(dark, bleed)
             Ground.GRID -> Modifier.gridBackground(dark, bleed)
         },
@@ -1422,11 +1428,16 @@ fun Modifier.pageArt(dark: Boolean): Modifier = composed {
  *  art ([artOwner]) records its whole art into the window's art holder ([LocalArtBackdrop]) with its window origin and
  *  re-records the holder's one blur from it (the cards blur the art behind them, as iOS's material does); every other
  *  page art, and every page below API 31, draws as before. */
-private fun Modifier.curtainsGround(dark: Boolean, bleed: State<Bleed>): Modifier = composed {
+private fun Modifier.curtainsGround(dark: Boolean, bleed: State<Bleed>, sky: PageSky): Modifier = composed {
     val layer = rememberGraphicsLayer()
     val cache = remember { ArtDraw.CurtainCache() }
     val curtainStrength = Strength.of(if (dark) "auroraDarkPageCurtains" else "auroraLightPageCurtains")
-    val starStrength = if (dark) Strength.of("auroraDarkPageStars") else 0f
+    // D-268 (decision 375): Balance's sky keeps the page's curtains and trades the eight still stars for its own field.
+    val balance = sky == PageSky.BALANCE
+    val starStrength = if (dark && !balance) Strength.of("auroraDarkPageStars") else 0f
+    // D-268: the field's still frame is every star at its base (BalanceScene.stillTwinkle), not the formula at any one
+    // time, so the draw needs to know whether the art ticks: the one motion read, shared with the clock.
+    val motion = rememberMotionState()
     val art = LocalArtBackdrop.current?.takeIf { TabBarGround.blurs(Build.VERSION.SDK_INT) }
     val owns = artOwner(art)
     // Fix wave (M3 a): only WHETHER a card is over the art is read in the draw; a card entering or leaving composition
@@ -1437,33 +1448,37 @@ private fun Modifier.curtainsGround(dark: Boolean, bleed: State<Bleed>): Modifie
     // holder and its blur re-record every frame of a push); the page that lands takes it on its next art frame.
     val claims = LocalPageSlide.current.artClaims
     onGloballyPositioned { c -> if (claims) c.positionInWindow().let { window[0] = it.x; window[1] = it.y } }
-        .artCanvas(Curtains.STILL) { t ->
+        .artCanvas(Curtains.STILL, motion) { t ->
             val b = bleed.value
+            val field = if (balance && dark) BalanceStars(t, still = !motion.tick) else null
             bled(b) {
                 val content = art?.content
                 if (art != null && content != null && claims && owns()) {
                     // The bled area's origin in the window: the node's, less the bleed.
                     art.sourceOffset = Offset(window[0] - b.left, window[1] - b.top)
                     content.record(this, layoutDirection, IntSize(size.width.roundToInt(), size.height.roundToInt())) {
-                        auroraArt(t, dark, curtainStrength, starStrength, layer, cache)
+                        auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field)
                     }
                     if (!art.recorded) art.recorded = true
                     // The one blur every glass card draws (only while a card is over this art).
                     if (cards.value) art.recordArtBlur(this)
                     drawLayer(content)
                 } else {
-                    auroraArt(t, dark, curtainStrength, starStrength, layer, cache)
+                    auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field)
                 }
             }
         }
 }
 
-/** Aurora's whole page art at [t]: the night sky or the dawn, then the curtains and the stars. */
+/** Aurora's whole page art at [t]: the night sky or the dawn, then the curtains and the stars; D-268: Balance's star
+ *  [field] last, over the curtains (as D-226 draws the page's stars). */
 private fun DrawScope.auroraArt(
     t: Double, dark: Boolean, curtainStrength: Float, starStrength: Float, layer: GraphicsLayer, cache: ArtDraw.CurtainCache,
+    field: BalanceStars? = null,
 ) {
     if (dark) nightSkyBody() else dawnBody()
     with(ArtDraw) { curtains(t, dark, curtainStrength, starStrength, layer, cache) }
+    field?.let { with(it) { draw() } }
 }
 
 private fun Modifier.runesGround(dark: Boolean, bleed: State<Bleed>): Modifier = composed {

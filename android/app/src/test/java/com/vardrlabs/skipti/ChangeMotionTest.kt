@@ -220,7 +220,8 @@ class ChangeMotionTest {
         assertTrue("val current = slide != PageSlide.LEAVING" in tabs)
         // Fix wave (I1): one opaque ground a tab slide, the page on top's.
         assertTrue("val ownGround = PageMotion.ownGround(slide, tabTarget.over)" in tabs)
-        assertTrue("Box(if (ownGround) Modifier.fillMaxSize().auroraBackground(dark) else Modifier.fillMaxSize())" in tabs)
+        // D-268 (amended on purpose): the ground is the page's own sky (Balance's root draws Balance's, decision 375).
+        assertTrue("Box(if (ownGround) Modifier.fillMaxSize().pageArt(dark, BalanceSky.sky(page.balanceRoot)) else Modifier.fillMaxSize())" in tabs)
         assertFalse("if (sliding)" in tabs)
         val backdrop = src("Backdrop.kt").substringAfter("fun Modifier.backdropSource(").substringBefore("\n}\n")
         assertTrue("backdrop.sourcesGone++" in backdrop && "val gone = backdrop.sourcesGone" in backdrop)
@@ -275,7 +276,8 @@ class ChangeMotionTest {
         val curtains = motion.substringAfter("private fun Modifier.curtainsGround(").substringBefore("\n}\n")
         assertTrue("val claims = LocalPageSlide.current.artClaims" in curtains)
         assertTrue("if (art != null && content != null && claims && owns()) {" in curtains)
-        val art = motion.substringAfter("fun Modifier.pageArt(dark: Boolean)").substringBefore("\n}")
+        // D-268 (amended on purpose): pageArt takes the sky (PageSky) too.
+        val art = motion.substringAfter("fun Modifier.pageArt(dark: Boolean, sky: PageSky = PageSky.PAGE)").substringBefore("\n}")
         assertTrue("if (slide != PageSlide.STILL && measured[0]) return@onGloballyPositioned" in art)
     }
 

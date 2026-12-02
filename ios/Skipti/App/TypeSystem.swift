@@ -317,6 +317,16 @@ enum TypeScale {
     static let wordmark: CGFloat = 32
     /// D-245: the welcome's "SKIPTI" under "Welcome to" (W1).
     static let welcomeMark: CGFloat = 52
+    /// D-268 (decision 364, the prototype's CSS): Balance's big amount, the mixed state's two, the settled line and its
+    /// detail, an insight row's title, group and amount, a hero chip's words.
+    static let balanceAmount: CGFloat = 52
+    static let balanceAmounts: CGFloat = 40
+    static let balanceSettled: CGFloat = 36
+    static let balanceLine: CGFloat = 16
+    static let insightTitle: CGFloat = 13
+    static let insightName: CGFloat = 15
+    static let insightAmount: CGFloat = 16
+    static let heroChip: CGFloat = 14
 
     /// Every constant by its name, in the order above (the test walks it against the agreed table).
     static let all: [(String, CGFloat)] = [
@@ -328,6 +338,9 @@ enum TypeScale {
         ("ledgerName", ledgerName), ("feedLine", feedLine), ("emptyTitle", emptyTitle), ("toast", toast),
         ("prose", prose), ("footnote", footnote), ("lockTitle", lockTitle), ("wordmark", wordmark),
         ("welcomeMark", welcomeMark),
+        ("balanceAmount", balanceAmount), ("balanceAmounts", balanceAmounts), ("balanceSettled", balanceSettled),
+        ("balanceLine", balanceLine), ("insightTitle", insightTitle), ("insightName", insightName),
+        ("insightAmount", insightAmount), ("heroChip", heroChip),
     ]
 }
 

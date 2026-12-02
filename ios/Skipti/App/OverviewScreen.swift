@@ -1215,3 +1215,59 @@ struct GroupPageScreen: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+// MARK: - D-268 (decisions 364, 372 to 376): the Balance sky's and the growing hero's twin tables
+
+/// D-268: Balance's own sky (Aurora only) and its scene's placement. Android's twin is `BalanceSky` (BalanceSky.kt);
+/// its BalanceSkyTest reads these values. The star strength is .drafts/052/u5/sky_floors.py's: the largest at which every
+/// word on the page ground keeps its floor over the sky's brightest pixel (each star at its peak over the brightest
+/// stacked-curtain pixel at its own place, 8-bit): 0.19 holds text at 7.002, 0.20 fails it (6.770).
+enum BalanceSky {
+    static let starStrength: Double = 0.19
+    /// The scene cancels the content's two 16 pt sides to run edge to edge.
+    static let side: CGFloat = 16
+}
+
+/// D-268: the growing hero's words (the approved prototype, version 13). Android's twin is `BalanceHeroCopy`.
+enum BalanceHeroCopy {
+    static let owed = "You're owed, across all your groups"
+    static let owe = "You owe, across all your groups"
+    static let mixed = "Across all your groups"
+    /// Under each of the mixed state's two amounts (colour is never the only carrier; SPEC 11.2).
+    static let owedWord = "You're owed"
+    static let oweWord = "You owe"
+    static let owesYouMost = "Owes you the most"
+    static let youOweMost = "You owe the most"
+    static let spent = "Spent this month"
+    /// A row's group core could not name (`GroupInsightOut.groupName` nil): never its id.
+    static let aGroup = "A group"
+    static let openGroup = "Opens the group"
+    static let openSpending = "Opens Your spending"
+    static let settleHint = "Opens Settle up"
+}
+
+/// D-268: the growing hero's measures (points; the prototype's CSS px) and its chip's film on the sky. Android's twin is
+/// `BalanceHero`'s constants; Task 4 adds the decisions (state, amounts, rows) beside them.
+enum BalanceHero {
+    static let gap: CGFloat = 4
+    static let rowsAbove: CGFloat = 10
+    static let chipsAbove: CGFloat = 8
+    static let rowGap: CGFloat = 8
+    static let rowPadX: CGFloat = 13
+    static let rowPadY: CGFloat = 11
+    static let rowSpacing: CGFloat = 12
+    static let rowRadius: CGFloat = 16
+    static let tile: CGFloat = 34
+    static let tileRadius: CGFloat = 11
+    static let glyph: CGFloat = 18
+    static let chipGap: CGFloat = 8
+    static let chipPadX: CGFloat = 14
+    static let chipPadY: CGFloat = 10
+    static let chipTarget: CGFloat = 48
+    static let twoGap: CGFloat = 18
+    /// The big amount's tracking, em (the prototype's -0.03em).
+    static let amountTracking: CGFloat = -0.03
+    /// The hero chip's film and edge on Balance's sky: text at these alphas (the prototype's).
+    static func chipFilm(dark: Bool) -> Double { dark ? 0.12 : 0.06 }
+    static func chipEdge(dark: Bool) -> Double { dark ? 0.14 : 0.08 }
+}

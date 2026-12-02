@@ -412,6 +412,10 @@ class TypeThemeTest {
                 "prose" to 15f, "footnote" to 13f, "lockTitle" to 28f, "wordmark" to 32f,
                 // D-245: the welcome's wordmark (W1), iOS's `welcomeMark`.
                 "welcomeMark" to 52f,
+                // D-268 (decision 364, the prototype's CSS): Balance's amounts, the settled line and its detail, an insight
+                // row's three lines, a hero chip.
+                "balanceAmount" to 52f, "balanceAmounts" to 40f, "balanceSettled" to 36f, "balanceLine" to 16f,
+                "insightTitle" to 13f, "insightName" to 15f, "insightAmount" to 16f, "heroChip" to 14f,
             ),
             TypeScale.all,
         )
@@ -457,11 +461,23 @@ class TypeThemeTest {
     fun the_size_families_come_from_the_table() {
         assertSites(
             listOf(
-                Triple("OverviewTab.kt", "Type.numericColored(TypeScale.heroAmount, Tok.onHero(dark), androidx.compose.ui.text.font.FontWeight.Bold)", 1),
+                // D-268 (amended on purpose): the growing hero's big amounts take their sizes from the scale through
+                // BigAmount (balanceAmount, balanceAmounts), the settled line and detail, a row's lines, a chip's words.
+                Triple("OverviewTab.kt", "Type.numericColored(size, ink, FontWeight.Bold)", 1),
+                Triple("OverviewTab.kt", "BigAmount(BalanceHero.amounts(o.totals).first(), TypeScale.balanceAmount, strong)", 1),
+                Triple("OverviewTab.kt", "BigAmount(a, TypeScale.balanceAmounts, strong)", 1),
+                Triple("OverviewTab.kt", "fontSize = TypeScale.balanceSettled.sp", 1),
+                Triple("OverviewTab.kt", "fontSize = TypeScale.balanceLine.sp", 1),
+                Triple("OverviewTab.kt", "fontSize = TypeScale.insightTitle.sp", 1),
+                Triple("OverviewTab.kt", "Type.name(dark, TypeScale.insightName.toInt())", 1),
+                Triple("OverviewTab.kt", "Type.numericColored(TypeScale.insightAmount, ink(dark), FontWeight.SemiBold)", 1),
+                Triple("OverviewTab.kt", "Type.label(dark, TypeScale.heroChip.toInt())", 1),
                 // D-223: + the hero's who-owes line. The By group card's "Settled" (settledLine) went with it; a ledger
                 // card's line is at the detail size (HomeParts.kt).
                 // D-249: 5, the no-group hero's line and its link separator.
-                Triple("OverviewTab.kt", "fontSize = TypeScale.heroLine.sp", 5),
+                // D-268 (amended on purpose): 4, the no-group hero's two, the growing hero's kicker and a mixed amount's word
+                // (the old hero's three lines went with it).
+                Triple("OverviewTab.kt", "fontSize = TypeScale.heroLine.sp", 4),
                 Triple("OverviewTab.kt", "fontSize = TypeScale.settledLine.sp", 0),
                 // D-223: the ledger card's line, Lately's "See all" and a row's meta line.
                 Triple("HomeParts.kt", "fontSize = TypeScale.detail.sp", 3),
@@ -602,12 +618,14 @@ class TypeThemeTest {
         assertEquals(26.4f, amountMinSize(TypeScale.heroAmount), 0.0001f)
         assertEquals(9.6f, amountMinSize(TypeScale.statValue), 0.0001f)
         val o = main("OverviewTab.kt")
-        for (size in listOf("TypeScale.heroAmount", "TypeScale.statValue")) {
+        // D-268 (amended on purpose): the hero's amounts shrink through BigAmount (its own size: balanceAmount, or the
+        // mixed state's balanceAmounts), the stat tiles as before.
+        for (size in listOf("size", "TypeScale.statValue")) {
             assertEquals("$size shrinks", 1, o.split("autoSize = amountAutoSize($size),").size - 1)
         }
         assertTrue(o.contains("TextAutoSize.StepBased(minFontSize = amountMinSize(size).sp, maxFontSize = size.sp, stepSize = 0.2.sp)"))
         // Both stay on one line and never wrap; the old one-step shrink at nine characters is gone.
-        assertEquals(2, Regex("""autoSize = amountAutoSize\(TypeScale\.\w+\),\s*maxLines = 1,\s*softWrap = false,""").findAll(o).count())
+        assertEquals(2, Regex("""autoSize = amountAutoSize\((TypeScale\.\w+|size)\),\s*maxLines = 1,\s*softWrap = false,""").findAll(o).count())
         // Past the 60% floor iOS truncates the tail (lineLimit 1): an ellipsis, never digits silently cut.
         assertEquals(2, Regex("""softWrap = false,\s*(//[^\n]*\s*)?overflow = TextOverflow\.Ellipsis,""").findAll(o).count())
         assertFalse(o.contains("value.length > 9"))
@@ -656,10 +674,14 @@ class TypeThemeTest {
     fun the_date_line_and_hero_kicker_are_kickers() {
         assertSites(
             listOf(
-                Triple("Profile.kt", "Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp)", 1),
+                // D-268 (amended on purpose): the date's ink is Balance's faint ink (text over the night sky's stars).
+                Triple("Profile.kt", "Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp, color = dateColour)", 1),
                 // D-249: the hero's card is shared (HeroCard): the kicker is its argument, the balance hero's ACROSS.
+                // D-268 (amended on purpose): only the no-group hero uses HeroCard now; the growing hero's kicker is the
+                // state's sentence (BalanceHero.kicker), still steel in Vardr Labs' card.
                 Triple("OverviewTab.kt", "Type.kicker(kicker)", 1),
-                Triple("OverviewTab.kt", "HeroCard(OverviewCopy.ACROSS, dark)", 1),
+                Triple("OverviewTab.kt", "HeroCard(OverviewCopy.ACROSS, dark)", 0),
+                Triple("OverviewTab.kt", "val kickerInk = if (!onSky && HeroKicker.usesSteel(theme)) Tok.accent(dark) else dim", 1),
                 Triple("OverviewTab.kt", "Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp, color = heroKickerColour)", 1),
                 Triple("OverviewTab.kt", "if (HeroKicker.usesSteel(Appearance.theme)) Tok.accent(dark) else dim", 1),
             ),
