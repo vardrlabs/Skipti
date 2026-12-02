@@ -2350,6 +2350,21 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   only copy of their ledger at a risk they were never told about (guarantee 4's spirit and "never auto-delete user
   data"). Risk if wrong: a person who never answers the notice keeps today's weaker lock. Overturn: bind on update
   silently (338 as first written), or make the key-bound lock opt-in only. Status: in D-269's fix wave.
+- **398 (D-269, mine, PROVISIONAL with 397: yours on return; the lock's twin review):** 397 is built as a notice ON
+  the lock screen, not after a key-less unlock: until the person has answered it once, the lock screen shows 395's
+  sentence (in plain words, export and sync named) and its unlock button reads as binding the ledger to this phone's
+  screen lock; that one authentication both opens and binds (the flag "notice answered" lives outside the vault, counts
+  only with its vault file present, and is written only after the bound key reads back); the person can turn the lock
+  off afterwards in Settings (one authentication). Why: a key-less gate prompt is exactly CodeQL #16's finding, so the
+  review's other shape (gate first, notice after) would reopen it; this shape keeps one prompt, keeps #16 closed, and
+  nobody is bound without reading what it costs first. Risk if wrong: a person who does not want the binding must bind
+  once, then turn the lock off. Overturn: the gate-then-notice shape, accepting #16 for the interim. Recorded with it,
+  the review's triage for the fix wave: a bind that fails to store falls back to today's storage and opens (never a
+  lockout while the plain key reads: the review's Critical); a lock-off read that throws is "key unreadable", never "no
+  key", and never opens without an authentication; Android's background timer runs the screen-lock rescue before it
+  closes (iOS's order); a bound record whose key is gone or invalidated, with the plain copy still readable, deletes the
+  leftover and rebinds (iOS's A1 on both); 395's question and the cause screen drawn on Android, and the recovery
+  screen's "try again first" replaced when this is the cause, on both. Status: in D-269's fix wave.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
