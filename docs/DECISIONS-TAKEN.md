@@ -2247,6 +2247,25 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   size; (16) New group asks your name inline when none is saved; (17) a new expense posts no toast (the finish says
   it). Risk if wrong: small visible departures from the approved prototype. Overturn: each is a local change. Status: in
   D-267.
+- **388 (D-268, mine; the Android implementer's first concern):** the 8-bit floors (your standing rule) and the
+  approved sky's stars collide: measured over the brightest curtain pixel, the hero's words on the bare Aurora page
+  allow a star strength of only 0.19 even in the full text colour (0.07 for faint words), about a fifth of the
+  prototype's, which reads as no stars. Chosen: the stars keep the prototype's strength, and the hero's page-ground
+  words (date, kicker, amount, settled line) sit on a soft, borderless scrim of the night ground colour that moves with
+  the content, only as strong as the floors need (measured by `.drafts/052/u5/sky_floors.py` against the brightest sky
+  pixel under it, every theme set that draws the sky); the faint words keep their own colour where the scrim lets them.
+  Why: the floors are not negotiable, and ADR-0038 already says text sits on a surface, never on the glow; a scrim keeps
+  the sky as approved everywhere text is not. Risk if wrong: a faint dark halo behind the hero you did not draw.
+  Overturn: the implementer's first version (stars at 0.19, faint words in the full text colour), kept in commit
+  1642305d for comparison. Status: in D-268's Android task, then the iOS twin.
+- **389 (D-268, mine; the Android implementer's other calls, accepted):** the mixed state's two amounts are in the text
+  colour, each with its word under it ("You're owed" / "You owe"), because the green measures 4.333 against the light
+  curtains (under 4.5) and colour is never the only carrier; the insight rows keep their colours on glass. Amounts are
+  core's money strings at one size (no added sign, no small currency symbol: every money string comes from core);
+  Norse and Vardr Labs keep the hero card and its art, Aurora has none (as drawn); settled shows no rows and no Settle up
+  (as drawn); "Spent this month" hides when Spending on Home is off; a group with no name reads "A group"; the Settle up
+  chip's target is 48 on both phones; the calendar is Lucide's current drawing (copied verbatim, NOTICE), not the
+  prototype's older one; the scene keeps ticking while Balance is open, as the page art does. Status: in D-268.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
