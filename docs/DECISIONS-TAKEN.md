@@ -1941,7 +1941,7 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   lock timeout wait in memory until the unlock; turning the lock on or off re-protects the key; existing installs
   migrate once; tests on real devices; Fable reviews it.
 
-### Session 15 (2026-12-01), 339 to 356: the opening pop-up (339 to 346), the mock-ups and D-264's calls
+### Session 15 (2026-12-01), 339 to 365: the opening pop-up (339 to 346), the mock-ups and D-264's calls
 
 - **339 (yours):** the admin side tells you of a waiting sign-up by a Cloud Monitoring log-based alert, emailed:
   requestApproval logs one structured line with no name or email, the alert matches it; no new code dependency, no
@@ -2068,6 +2068,18 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   about 3,000 records on the simulator), with a generation counter so a stale read never lands; `ensureSelf` stays on
   the main thread before the read; the press-and-hold takes 0.5 s on both phones (Android overrides its platform
   timeout for this gesture), pinned in the parity test.
+- **364 (yours, pop-up, 2026-12-01):** the Balance design is approved as version 13 of the prototype (private Artifact
+  4KHrq9d2o3c7tbBmrwPES5, `.drafts/052/balance/balance-v1.html`): in the Aurora theme, version 2's aurora curtains over
+  the whole sky with twinkling stars; the hero grows only as far as it has something to say (owes you the most, you
+  owe the most, spent this month; one line when all settled), each insight row its own frosted surface; the page ends
+  on a vector scene: version 2's curtains falling softly on faceted, snow-lit mountains with drifting mist, spruces and
+  rising motes, a queen and a spitz as black silhouettes with the detail in the outline (her profile, a five-point
+  crown, the braid, a scalloped fur collar, hair wisps, the cloak; the dog's ruff, fur and plumed tail, wagging,
+  hopping), traced by the sparkler's warm rim and the aurora's cool one, the sparkler's sparks the one warm light.
+  Norse and Vardr Labs keep their own art and get the growing hero. Less motion, Reduce Motion and power saving show
+  it still. Built in 0.5.2 after the add flow (358). Painted faces were tried and dropped (versions 10 to 12).
+- **365 (yours, pop-up):** the notifications step's hint reads "You can change this later in your phone's Settings."
+  (true on both phones at every moment; the in-app Notifications card stays hidden until approval).
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 

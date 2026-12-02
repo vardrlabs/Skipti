@@ -10,7 +10,51 @@ Newest session log entries go at the bottom.
 
 ---
 
-## NOW: 2026-12-01 (session 15, Opus as controller: 0.5.2's first build session; opener `.drafts/stop/opus-opener-10.md`)
+## NOW: 2026-12-02 (session 15 CLOSED at 80% context; next = session 16, opener `.drafts/stop/opus-opener-11.md`)
+
+**HANDOFF 2026-12-02 (newest; READ FIRST).** Main is eecd68eb (pushed, clean): D-264 and D-265 merged and recorded.
+The checkout is on branch `d266-approval-ask` (3 code commits + 1 records commit, NOT merged, NOT pushed).
+Decisions recorded to 365 (session 15's block in DECISIONS-TAKEN, "339 to 365"). The SDD ledger is
+`.superpowers/sdd/progress.md` ("Session 15" lines). Nothing deployed this session.
+
+1. **IN FLIGHT: U3 = D-266** (approval email + one-time notifications step; decisions 336, 341, 353, 365) on
+   `d266-approval-ask`: 6a8af361 Android, 1e127d7f iOS, b644f92f privacy page (Version 5 amended before its deploy).
+   Tests: iOS 1091/0, JVM 1292/0, emulator suite 355/355, 20 sabotage rows (`.drafts/052/u3/sabotage/`). The
+   implementer's report: `.drafts/052/u3/report.md`. Looks: `.drafts/052/u3/look/`. NOT done: (a) the twin review
+   (started, stopped at the handoff: re-run it; review package `.superpowers/sdd/review-eecd68eb..b644f92f.diff`);
+   (b) one fix wave: the step's hint must read exactly "You can change this later in your phone's Settings."
+   (decision 365, both phones + tests), Android's SENDTO sends the mailto URL AND EXTRA_* extras (choose one way,
+   the documented one, so no mail app shows the body twice), plus the review's findings; (c) full gate, records
+   (`.drafts/common/record_unit.py`), merge, push. Implementer calls to record as decisions: no button in the Add
+   person sheet; Android Back = Not now; iOS `push.step-asked` mark; the hint path; the tile footprint; the look-only
+   patch never committed. Known residue: after Not now, the Settings card differs (Android "Open phone settings", iOS
+   "Turn on notifications": pre-existing); the filled Gmail compose was not captured (no mail account on the AVD).
+2. **NEXT: U4 = D-267 the add flow** (decisions 357 to 360; prototype AVJbB244ujPLV1mg2mHK9d v6,
+   `.drafts/052/addflow/addflow-v1.html`). Plan: `.drafts/052/u4/plan.md`; research `.drafts/052/u4/research.md`.
+   Task 1's first step is a STOP point: "When?" must reuse the time the record already carries (no wire change), or
+   report NEEDS_CONTEXT before any new field.
+3. **THEN: U5 = D-268 the Balance sky** (decision 364; prototype 4KHrq9d2o3c7tbBmrwPES5 v13,
+   `.drafts/052/balance/balance-v1.html`): version 2's curtains, the growing hero (core computes the insights), the
+   end-of-page vector scene with the queen and spitz as BLACK SILHOUETTES (painted faces were rejected: they read as
+   evil); the art as shared vector paths both phones draw. Plan not written yet.
+4. **THEN:** the key-bound app lock (338, 344; CodeQL #16), then 0.5.2's security backlog: App Check (270), API key
+   restrictions with an admin browser key (274), keyed email fingerprints (271), the per-group record cap (317),
+   G-31 (6), G-07, the iOS test-vault leak (WORKLOG 2026-10-25), find-by-email removed on both phones and the server
+   (343), the Functions Framework major and firebase-tools upgrades (346; firebase/ npm audit has highs in the
+   firebase-tools tree).
+5. **HIS steps, each his yes:** the sign-up alert policy (`.drafts/052/u1/alert.md`: console or my gcloud); a deploy
+   day: Functions before Hosting (admin page, privacy Version 5 with U3's sentence), CLOUD-SECURITY rows then; the
+   CVEs (345: check `gh api repos/vardrlabs/Skipti/security-advisories/<ghsa> --jq .cve_id` on or after
+   2026-12-15); the CVP controls due 2026-12-15 (passkeys only, no static API keys: reminded once on 12-01).
+6. **Fable owes:** the vault library upgrade review (SQLCipher 4.20 via sqlcipher-src, D-264 part 5); the first
+   launch after an account ends elsewhere still makes one FCM attempt (D-264 residue d/e).
+7. **Lessons this session (already in records or memory):** never attach the simulator panel for test runs (memory);
+   a gate in a worktree needs `npm ci --ignore-scripts` in firebase/ and firebase/functions first (else 2 legs SKIP);
+   the recorder run against a worktree needs a ROOT copy and a `.drafts/common/` folder there, and cached JVM XML
+   means `--jvm-carried-forward`; npm 11.20 holds back two postinstall scripts (left unapproved, decision 350);
+   prototypes: test by tapping through in the browser before publishing (two blank-phone bugs reached him).
+
+## (previous) NOW: 2026-12-01 (session 15, Opus as controller: 0.5.2's first build session; opener `.drafts/stop/opus-opener-10.md`)
 
 **Checks (read only, 2026-12-01):** python3 = Homebrew 3.14.9 (good); macOS 27.2.1; Xcode 27.2 (27B52), simulator
 runtimes still iOS 27.0 + 26.5; gcloud 591.0.0 and the pinned Firebase CLI both logged in; CLAUDE.md 7 updated. CVEs:
