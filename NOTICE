@@ -12,17 +12,16 @@ available at http://www.apache.org/licenses/LICENSE-2.0.
 Third-party material incorporated or referenced
 -----------------------------------------------
 
-- Lucide icons: twenty-six drawings (`wallet`, `users`, `receipt`, `plus`,
+- Lucide icons: twenty-three drawings (`wallet`, `users`, `receipt`, `plus`,
   `circle-check`, `user-round`, `user-plus`, `chevron-left`,
   `chevron-right`, `search`, `check`, `sun`, `shield`, `download`, `info`,
-  `inbox`, `vibrate`, `x`, `lock`, `sparkles`, `chart-pie`, `pin`, `bell`,
-  `arrow-up`, `arrow-down`, `calendar`),
+  `inbox`, `vibrate`, `x`, `lock`, `sparkles`, `chart-pie`, `pin`, `bell`),
   used as both shells' tab bar icons, the account entry
   point, a group's "Add people" button, the
   back button's chevron (`chevron-left`), the chevron at the end of a list
   row (`chevron-right`), the currency list's search field (`search`) and
   selected row (`check`), the icon tiles on You's rows (`user-round`,
-  `sun`, `shield`, `download`, `info`), the empty Expenses list (`inbox`), the Haptics row (`vibrate`), the clear and remove cross (`x`), the lock screen (`lock`), the Less motion row (`sparkles`), the Spending on Home row (`chart-pie`), a pinned group's card (`pin`), the notifications step after sign-in (`bell`) and the Balance hero's rows (`arrow-up`, `arrow-down`, `calendar`) (D-179 replaced `scale` and `arrow-left-right`
+  `sun`, `shield`, `download`, `info`), the empty Expenses list (`inbox`), the Haptics row (`vibrate`), the clear and remove cross (`x`), the lock screen (`lock`), the Less motion row (`sparkles`), the Spending on Home row (`chart-pie`), a pinned group's card (`pin`) and the notifications step after sign-in (`bell`) (D-179 replaced `scale` and `arrow-left-right`
   with `wallet`, `users` and `circle-check`; D-186 added `user-plus`; D-217 added the two chevrons, which both
   shells draw in place of their system chevrons; D-220 added `search` and
   `check`, in place of two SF Symbols on iOS and new on Android; D-222 added
@@ -32,7 +31,7 @@ Third-party material incorporated or referenced
   added `x` for the clear and remove cross and `lock` for the lock screen,
   `lock`'s `<rect>` written the same way; D-231 added `sparkles` for the
   Less motion row on Appearance, its `<circle>` written as its two-arc
-  path; D-249 added `chart-pie` for the Spending on Home row on Appearance; D-265 added `pin` for a pinned group's card on the Groups tab; D-266 added `bell` for the notifications step after sign-in; D-268 added `arrow-up`, `arrow-down` and `calendar` for the Balance hero's rows, `calendar`'s `<rect>` written as SVG 2's equivalent path). Distributed under the ISC licence
+  path; D-249 added `chart-pie` for the Spending on Home row on Appearance; D-265 added `pin` for a pinned group's card on the Groups tab; D-266 added `bell` for the notifications step after sign-in; D-268 added `arrow-up`, `arrow-down` and `calendar` for the Balance hero's rows and D-272 removed them with those rows). Distributed under the ISC licence
   (copyright Lucide Contributors). The path data shipped in
   `android/app/src/main/java/com/vardrlabs/skipti/TabIcons.kt` and
   `ios/Skipti/App/LucideIcon.swift` is copied VERBATIM from upstream
@@ -42,7 +41,7 @@ Third-party material incorporated or referenced
   which changes the encoding of upstream's geometry and not the geometry
   itself. Lucide's licence: "Copyright (c) 2026 Lucide Icons and Contributors"
   (ISC). Lucide marks `plus`, `chevron-left`, `chevron-right`, `search`, `check`, `download`,
-  `info`, `x`, `lock`, `arrow-up`, `arrow-down` and `calendar` as derived from the Feather project, which is under the MIT License: "Copyright (c) 2013-present Cole Bemis". (Added
+  `info`, `x` and `lock` as derived from the Feather project, which is under the MIT License: "Copyright (c) 2013-present Cole Bemis". (Added
   D-146: the Feather notice was missing.)
 
 - Fonts, all under the SIL Open Font License, Version 1.1 (added D-146;

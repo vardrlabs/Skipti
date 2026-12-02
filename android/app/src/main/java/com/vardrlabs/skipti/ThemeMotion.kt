@@ -1470,6 +1470,11 @@ private fun Modifier.curtainsGround(dark: Boolean, bleed: State<Bleed>, sky: Pag
     val curtainStrength = Strength.of(sky.curtainKey(dark))
     val balance = sky == PageSky.BALANCE
     val starStrength = if (dark && !balance) Strength.of("auroraDarkPageStars") else 0f
+    // D-272 (decision 411): Balance's night sky ends in one soft fade from its top (BalanceSky.veilStops), over the
+    // curtains and the stars; none on any other page, nor at dawn.
+    val veilTop = if (balance) BalanceSky.veilTop(Appearance.theme, dark) else 0.0
+    val veilColour = Tok.bg(dark)
+    val veil = remember(veilTop, veilColour) { if (veilTop > 0.0) BalanceVeil(veilTop, veilColour) else null }
     // D-268: the field's still frame is every star at its base (BalanceScene.stillTwinkle), not the formula at any one
     // time, so the draw needs to know whether the art ticks: the one motion read, shared with the clock.
     val motion = rememberMotionState()
@@ -1511,28 +1516,30 @@ private fun Modifier.curtainsGround(dark: Boolean, bleed: State<Bleed>, sky: Pag
                     // The bled area's origin in the window: the node's, less the bleed.
                     art.sourceOffset = Offset(window[0] - b.left, window[1] - b.top)
                     content.record(this, layoutDirection, IntSize(size.width.roundToInt(), size.height.roundToInt())) {
-                        auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field)
+                        auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field, veil)
                     }
                     if (!art.recorded) art.recorded = true
                     // The one blur every glass card draws (only while a card is over this art).
                     if (cards.value) art.recordArtBlur(this)
                     drawLayer(content)
                 } else {
-                    auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field)
+                    auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field, veil)
                 }
             }
         }
 }
 
 /** Aurora's whole page art at [t]: the night sky or the dawn, then the curtains and the stars; D-268: Balance's star
- *  [field] last, over the curtains (as D-226 draws the page's stars). */
+ *  [field] over the curtains (as D-226 draws the page's stars); D-272: Balance's [veil] last, over both. */
 private fun DrawScope.auroraArt(
     t: Double, dark: Boolean, curtainStrength: Float, starStrength: Float, layer: GraphicsLayer, cache: ArtDraw.CurtainCache,
     field: BalanceStars? = null,
+    veil: BalanceVeil? = null,
 ) {
     if (dark) nightSkyBody() else dawnBody()
     with(ArtDraw) { curtains(t, dark, curtainStrength, starStrength, layer, cache) }
     field?.let { with(it) { draw() } }
+    veil?.let { drawRect(it.brush(size.height)) }
 }
 
 private fun Modifier.runesGround(dark: Boolean, bleed: State<Bleed>): Modifier = composed {

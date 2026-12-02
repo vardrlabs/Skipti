@@ -75,8 +75,10 @@ internal fun Modifier.gridBackground(dark: Boolean, bleed: State<Bleed>): Modifi
  *  D-213 (fix wave 2): [tint] is a wash on the card's own shape, between its fill and its strokes (iOS's
  *  `glassCard(tint:)`), so a tinted card (a group's header) keeps Norse's notches and edge and Vardr Labs'
  *  frame marks on top. D-222 (L57): [padding] in dp, 16 unless asked (You's list pads 0 and lays out its own rows,
- *  the twin of iOS's `glassCard(padding:)`). */
-fun Modifier.glassCard(dark: Boolean, radius: Int? = null, tint: Color? = null, padding: Int = 16): Modifier {
+ *  the twin of iOS's `glassCard(padding:)`). D-272 (decision 411's "no borders, soft surface only"): [soft] keeps the
+ *  ground (Aurora's blurred film and lift, Norse's notched gradient, Vardr Labs' surface) and drops every line and glow
+ *  around it (the rim and the shadow, Norse's edge and its glow, the hairline and the frame marks): Balance's facts. */
+fun Modifier.glassCard(dark: Boolean, radius: Int? = null, tint: Color? = null, padding: Int = 16, soft: Boolean = false): Modifier {
     val theme = Appearance.theme
     return when (CardStyle.of(theme)) {
         CardStyle.GLASS -> {
@@ -85,13 +87,12 @@ fun Modifier.glassCard(dark: Boolean, radius: Int? = null, tint: Color? = null, 
                 .fillMaxWidth()
                 .composed {
                     val art = LocalArtBackdrop.current
-                    Modifier
-                        .dropShadow(shape) {
+                    (if (soft) Modifier else Modifier.dropShadow(shape) {
                             this.radius = ShadowBlur.radiusDp(ThemeArt.m("glassShadowSigma"), density).dp.toPx()
                             offset = Offset(0f, ThemeArt.m("glassShadowY").dp.toPx())
                             color = Color.Black
                             alpha = GlassLook.shadowAlpha()
-                        }
+                        })
                         .backdropGlass(
                             art, film = Tok.surface(dark).copy(alpha = GlassLook.film(true)), blurs = true,
                             active = { false }, shape = shape, filmUnblurred = Tok.surface(dark).copy(alpha = GlassLook.film(false)),
@@ -99,7 +100,7 @@ fun Modifier.glassCard(dark: Boolean, radius: Int? = null, tint: Color? = null, 
                 }
                 .background(Color.White.copy(alpha = GlassLook.lift(dark)), shape)
                 .background(tint ?: Color.Transparent, shape)
-                .border(1.dp, Color.White.copy(alpha = GlassLook.rim(dark)), shape)
+                .then(if (soft) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = GlassLook.rim(dark)), shape))
                 .padding(padding.dp)
         }
         // D-213: Norse's notched corners on the Look Book's dark gradient and gold-brown edge. D-226 (L35): the edge on
@@ -109,10 +110,10 @@ fun Modifier.glassCard(dark: Boolean, radius: Int? = null, tint: Color? = null, 
             this
                 .fillMaxWidth()
                 // D-243 (T7): the static gold glow outside the edge, beneath the fill.
-                .norseEdgeGlow(Tok.accent(dark), ThemeArt.m("chamfer"))
+                .then(if (soft) Modifier else Modifier.norseEdgeGlow(Tok.accent(dark), ThemeArt.m("chamfer")))
                 .background(Brush.verticalGradient(listOf(ThemeArt.color("norseCardTop"), ThemeArt.color("norseCardBottom"))), shape)
                 .background(tint ?: Color.Transparent, shape)
-                .notchEdge(ThemeArt.color("norseEdge"), ThemeArt.m("chamfer"))
+                .then(if (soft) Modifier else Modifier.notchEdge(ThemeArt.color("norseEdge"), ThemeArt.m("chamfer")))
                 .padding(padding.dp)
         }
         // D-213: Vardr Labs' square card with a frame mark at each corner.
@@ -122,12 +123,17 @@ fun Modifier.glassCard(dark: Boolean, radius: Int? = null, tint: Color? = null, 
                 .fillMaxWidth()
                 .background(Tok.surface(dark), RectangleShape)
                 .background(tint ?: Color.Transparent, RectangleShape)
-                .border(1.dp, Tok.hairline(dark), RectangleShape)
-                .drawBehind {
-                    val px = 1.dp.toPx()
-                    ArtGeometry.frameMarks(size.width, size.height, ThemeArt.m("frameInset").dp.toPx(), ThemeArt.m("frameLength").dp.toPx())
-                        .forEach { (a, b) -> drawLine(mark, a, b, strokeWidth = px) }
-                }
+                .then(
+                    if (soft) {
+                        Modifier
+                    } else {
+                        Modifier.border(1.dp, Tok.hairline(dark), RectangleShape).drawBehind {
+                            val px = 1.dp.toPx()
+                            ArtGeometry.frameMarks(size.width, size.height, ThemeArt.m("frameInset").dp.toPx(), ThemeArt.m("frameLength").dp.toPx())
+                                .forEach { (a, b) -> drawLine(mark, a, b, strokeWidth = px) }
+                        }
+                    },
+                )
                 .padding(padding.dp)
         }
     }

@@ -741,7 +741,7 @@ edit — ADR-0013):
   and row titles, and titles only through `TitleStyle` on iOS and `SkiptiBar.kt` on Android (`TabRootScaffold`, `PushedBar`
   / `PushedPage`, `SheetBar` / `SheetPage`: `Type.title` is called nowhere else, a pushed screen never draws its own header
   or a "Back" word, a bar takes a `ScrollState`, never a scroll number); every iOS `.navigationTitle(` states its display
-  mode (large only on the four tab roots and Add or Edit expense).
+  mode (large only on the Expenses, Groups and Settle up tab roots; Balance has no large title since D-272, a date-and-greeting headline under the bar instead, with the inline title on scroll).
   Less motion (D-231, decisions 68 to 72): the app's own Reduce Motion, a switch on Appearance after Haptics;
   `MotionSetting` (Swift `enum`, Kotlin `object`: parse, the low-RAM default, the one OR) is the only combine, iOS
   views read `\.motionReduced` (set once by `AppearanceApplier`; `MotionSetting.reducedNow()` outside views) and

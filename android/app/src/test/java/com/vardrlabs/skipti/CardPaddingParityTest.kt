@@ -95,10 +95,11 @@ class CardPaddingParityTest {
             Site("Spending.kt", ".selectable(selected = isChosen, role = Role.RadioButton, onClick = {", Side.AFTER),
         ),
         Pair(
-            // D-268 (Task 4): iOS's twin is written; the awaiting entry below became this pair.
-            "the Balance hero's insight row (D-268)",
-            Site("OverviewScreen.swift", "private func insightRow(_ row: BalanceHero.Row) -> some View {", Side.AFTER),
-            Site("OverviewTab.kt", "val tileInk = if (row.kind == BalanceHero.Kind.SPENT) Tok.accent else ink", Side.AFTER),
+            // D-268 (Task 4): iOS's twin is written; the awaiting entry below became this pair. D-272 (amended on purpose):
+            // the insight row became the hero's fact (a soft surface, padded inside: 0 on the card on both).
+            "the Balance hero's fact (D-272)",
+            Site("OverviewScreen.swift", "private func heroFact(_ fact: BalanceHero.Fact) -> some View {", Side.AFTER),
+            Site("OverviewTab.kt", "val ink = if (fact.kind == BalanceHero.Kind.OWED_MOST) Tok.owing(dark) else Tok.owed(dark)", Side.AFTER),
         ),
         Pair(
             "the welcome's emoji choices (D-245 W4)",
@@ -143,9 +144,10 @@ class CardPaddingParityTest {
     // `.padding(N)` written just before the card adds to its padding (People's recent row: `.padding(10)` on 0).
     // D-268: a card may also ask for its radius first (the insight row's `radius: BalanceHero.rowRadius`, Android's
     // `radius = BalanceHero.ROW_RADIUS`); the padding is still what is compared.
-    private val swiftCall = Regex("""(?:\.padding\((\d+)\)\s*)?\.glassCard\((?:radius: [^,()]+, )?(?:padding: (\d+))?\)""")
-    private val swiftPadded = Regex("""\.glassCard\((?:radius: [^,()]+, )?padding: (\d+)\)""")
-    private val kotlinCall = Regex("""\.glassCard\(dark(?:, radius = [^,()]+)?(?:, padding = (\d+))?\)""")
+    // D-272: and may ask for the soft surface last (the hero's fact: `soft: true` / `soft = true`).
+    private val swiftCall = Regex("""(?:\.padding\((\d+)\)\s*)?\.glassCard\((?:radius: [^,()]+, )?(?:padding: (\d+))?(?:, soft: true)?\)""")
+    private val swiftPadded = Regex("""\.glassCard\((?:radius: [^,()]+, )?padding: (\d+)(?:, soft: true)?\)""")
+    private val kotlinCall = Regex("""\.glassCard\(dark(?:, radius = [^,()]+)?(?:, padding = (\d+))?(?:, soft = true)?\)""")
     private val kotlinPadded = Regex("""glassCard\([^)]*padding =""")
 
     private fun text(file: String, swift: Boolean) = (if (swift) ios else android).resolve(file).readText()
@@ -189,7 +191,8 @@ class CardPaddingParityTest {
     fun the_ios_reader_reads_the_swift_values() {
         assertEquals(
             // D-245: + the welcome's emoji choices, 10. D-249: + Your spending's expenses and the Ledger page's rows, 14 each.
-            // D-268: + the Balance hero's insight row, 0 (its own 13 x 11 inside), before the welcome's.
+            // D-268: + the Balance hero's insight row, 0 (its own 13 x 11 inside), before the welcome's. D-272: the fact in its
+            // place, 0 (its own 14 inside).
             listOf(14, 14, 14, 14, 14, 14, 12, 14, 10, 14, 12, 0, 14, 14, 0, 10),
             pairs.map { iosPadding(it.ios) },
         )

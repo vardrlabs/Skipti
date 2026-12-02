@@ -637,7 +637,8 @@ final class ThemeMotionTests: XCTestCase {
         // (Android's `groundAccent` links) and its back chevron on the bar, as the welcome's.
         // D-267 fix wave (review I2): 6, the add flow's back chevron takes the label colour, as Android's bar chevron and
         // D-217's (its section links keep the ground accent).
-        XCTAssertEqual(try count("Tokens.groundAccent"), 6)
+        // D-272: 7, Balance's "See all N groups" on the page ground (Android's twin went 7 to 8).
+        XCTAssertEqual(try count("Tokens.groundAccent"), 7)
     }
 
     /// D-225 fix wave (decision 26, review I3, look F4): a section label names what follows and is not faint text, so
@@ -785,7 +786,8 @@ final class ThemeMotionTests: XCTestCase {
         // D-217 final fix: 21, the two Join sheets' Cancels are now one conditional item in JoinScreen.
         // D-249: 22, Your spending's Export Just me.
         // D-265: 24, the Groups tab's Sort button (one item, written twice for iOS 26's hidden glass behind its own pill).
-        XCTAssertEqual(items, 24, "a new toolbar item takes .barTint() and moves this count on purpose")
+        // D-272: 25, Balance's inline title as the bar's principal item (decision 411: it waits for the headline).
+        XCTAssertEqual(items, 25, "a new toolbar item takes .barTint() and moves this count on purpose")
     }
 
     /// D-224 (E3): the done moments' motion, goldens re-typed from .drafts/d224/motion.py part 6 (never read back from
@@ -1085,7 +1087,8 @@ final class ThemeMotionTests: XCTestCase {
         // D-250 (amended on purpose): ThemeMotion.swift's readers 4 to 7 are the change helpers (RowsMotion, Reveal,
         // MoneyChange, FillMotion); every sweep site moves through them, so no other file gained a reader.
         XCTAssertEqual(readers, ["AccountHubScreen.swift": 1, "DoneMoments.swift": 4, "HomeShell.swift": 1, "ListRows.swift": 1,
-                                 "OverviewScreen.swift": 1, "Settled.swift": 1, "SkiptiTabBar.swift": 2, "ThemeMotion.swift": 7,
+                                 // D-272: OverviewScreen.swift 2, Balance's inline title fading in (a moment) reads the door.
+                                 "OverviewScreen.swift": 2, "Settled.swift": 1, "SkiptiTabBar.swift": 2, "ThemeMotion.swift": 7,
                                  // D-245: the welcome's step change and its progress (a moment) read the door.
                                  "Welcome.swift": 2,
                                  // D-265: the Groups tab's drop gap opening (a moment) reads the door.
@@ -1727,8 +1730,8 @@ final class ThemeMotionTests: XCTestCase {
         XCTAssertEqual(springs, ["AccountHubScreen.swift": 1, "HomeShell.swift": 2, "SkiptiTabBar.swift": 1],
                        "only the gated animations")
         let sites: [(String, String)] = [
-            // D-268 (amended on purpose): the growing hero's amounts roll through `bigAmount`, its rows' too.
-            ("OverviewScreen.swift", ".moneyChange(a.amountMinor)"), ("OverviewScreen.swift", ".moneyChange(row.minor)"),
+            // D-268 (amended on purpose): the growing hero's amounts roll through `bigAmount`, its rows' too. D-272: its facts'.
+            ("OverviewScreen.swift", ".moneyChange(a.amountMinor)"), ("OverviewScreen.swift", ".moneyChange(fact.minor)"),
             ("OverviewScreen.swift", ".moneyChange(p.netMinor)"),
             ("OverviewScreen.swift", ".rowsMotion(homeShape)"), ("OverviewScreen.swift", ".rowsMotion(pageShape)"),
             ("OverviewScreen.swift", "id: \\.element.id) { i, e in"), ("HomeParts.swift", ".moneyChange(nets.first?.amountMinor ?? 0)"),

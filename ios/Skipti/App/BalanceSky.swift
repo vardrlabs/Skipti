@@ -1,6 +1,7 @@
 import SwiftUI
 
-// D-268 (decisions 364, 374, 375, 388): the Balance tab's sky, its words' scrim and its end-of-page scene, drawn. The
+// D-268 (decisions 364, 374, 375, 388), D-272 (decision 411): the Balance tab's sky, its soft fade, its words' star zones
+// and its end-of-page scene, drawn. The
 // twin of Android's BalanceSky.kt. The values are the twin tables at the end of OverviewScreen.swift (`BalanceSky`,
 // `BalanceHero`), which Android's BalanceSkyTest reads, and the generated `BalanceScene` (BalanceScene.swift): nothing
 // here is a number of its own. No clock, no settings read and no animation of its own: the sky and the scene draw on
@@ -11,18 +12,39 @@ extension BalanceSky {
     /// Balance's own sky and scene are Aurora's alone; Norse and Vardr Labs keep their page art (decision 375).
     static func shows(_ theme: AppTheme) -> Bool { Ground.of(theme) == .curtains }
 
-    /// The scrim's alpha for this theme and mode: Balance's sky only (Aurora); none at dawn (decision 388); a chip's
-    /// words need less (`chip`, decision 393).
-    static func scrimAlpha(_ theme: AppTheme, dark: Bool, chip: Bool = false) -> Double {
+    /// D-272 (decision 411): the soft fade's top alpha for this theme and mode: Balance's night sky only (Aurora dark).
+    /// Android's `BalanceSky.veilTop`.
+    static func veilTop(_ theme: AppTheme, dark: Bool) -> Double {
         if !shows(theme) { return 0 }
-        if !dark { return scrimAlphaLight }
-        return chip ? scrimAlphaChip : scrimAlphaDark
+        return dark ? veilTop : veilLight
     }
+
+    /// The fade's stops, top first: (fraction of the sky's height, alpha). Both phones draw exactly these, linear between.
+    /// Android's `BalanceSky.veilStops`.
+    static func veilStops(_ top: Double) -> [(Double, Double)] {
+        let end = veilShapeEnd / veilShapeScreen
+        return [(0, top), (veilMid * end, top * veilShapeMid / veilShapeTop), (end, 0)]
+    }
+
+    /// The fade's alpha at fraction `f` of the sky's height (the stops, linear between; 0 below the last). Android's
+    /// `BalanceSky.veilAlpha`.
+    static func veilAlpha(_ top: Double, at f: Double) -> Double {
+        let stops = veilStops(top)
+        if f <= stops[0].0 { return stops[0].1 }
+        for (a, b) in zip(stops, stops.dropFirst()) where f <= b.0 {
+            return a.1 + (b.1 - a.1) * (f - a.0) / (b.0 - a.0)
+        }
+        return 0
+    }
+
+    /// Decision 393's star mask, kept by D-272: whether word runs report zones (where the star field draws: Balance's
+    /// night sky). Android's `BalanceSky.zones`.
+    static func zones(_ theme: AppTheme, dark: Bool) -> Bool { shows(theme) && dark }
 
     /// Decision 393 (I2): the star mask. A star at `point` keeps this share of its alpha: 1 minus the strongest mask of
     /// the words' `zones` (one frame). A zone's core is its bounds plus `pad`, where the mask is 1 (no star); outside it
     /// the mask falls to 0 by smoothstep over `feather` of distance from the core. Android's `BalanceSky.starShade`.
-    static func starShade(_ point: CGPoint, zones: [CGRect], pad: CGFloat = scrimPad, feather: CGFloat = scrimFeather) -> Double {
+    static func starShade(_ point: CGPoint, zones: [CGRect], pad: CGFloat = zonePad, feather: CGFloat = zoneFeather) -> Double {
         var m = 0.0
         for z in zones {
             let dx = max(max(z.minX - pad - point.x, point.x - z.maxX - pad), 0)
@@ -41,17 +63,6 @@ extension BalanceSky {
         return c * c * (3 - 2 * c)
     }
 
-    /// Each ring's own alpha, outermost first, so that drawn one over another (source-over) the alpha inside ring k is
-    /// `alpha` x smoothstep((k + 1) / rings): the core is exactly `alpha`. Android's `scrimRings`.
-    static func scrimRings(_ alpha: Double, rings: Int = Int(scrimRings)) -> [Double] {
-        var before = 0.0
-        return (0..<rings).map { k in
-            let u = Double(k + 1) / Double(rings)
-            let c = alpha * u * u * (3 - 2 * u)
-            defer { before = c }
-            return 1 - (1 - c) / (1 - before)
-        }
-    }
 
     /// A star's alpha at engine time `t`: max(0, twinkle x fade) x `strength`; the still frame is every star at its base
     /// (the prototype's still), never the formula at any one time.
@@ -129,56 +140,43 @@ struct WordZonesKey: PreferenceKey {
     static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value.append(contentsOf: nextValue()) }
 }
 
-/// Decision 393 (388's scrim, per run): one word run on Balance's sky. The run reports its zone (`WordZonesKey`: the
-/// sky shades the stars out of it) and sits on its own soft, borderless scrim, part of its layout (it moves with it):
-/// `Tokens.bg` at `BalanceSky.scrimAlpha` (a chip's words: `chip`), its core `scrimPad` past the view's bounds, fading
-/// over `scrimFeather` in `scrimRings` nested rounded rectangles. Put it on the run itself, never on a full-width block.
-/// Nothing where the alpha is 0 (Norse, Vardr Labs, dawn: no stars there either). Decorative. Android's
-/// `Modifier.skyScrim`.
-struct SkyScrim: ViewModifier {
-    var chip = false
-    /// False draws nothing (a run that is not on Balance's sky: the hero inside its Norse or Vardr Labs card).
+/// D-272 (decision 393's zone, its scrim gone): one word run on Balance's night sky reports its zone (`WordZonesKey`: the
+/// sky shades the stars out of it), so no star ever lies under a word; the soft fade from the top of the sky
+/// (`BalanceSky.veilStops`, `BalanceVeil`) keeps the curtains under every word to its floor. Put it on the run itself.
+/// Nothing where the field does not draw (Norse, Vardr Labs, dawn). Android's `Modifier.starZone`.
+struct StarZone: ViewModifier {
+    /// False reports nothing (a run that is not on Balance's sky).
     var on = true
-    /// The share of the scrim drawn (the large title's, as it folds: `LargeTitleScrim`); at 0 neither the scrim nor the
-    /// zone (Android's `LocalLargeTitleFold`).
-    var fade: CGFloat = 1
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let shown = Double(min(1, max(0, fade)))
-        let alpha = on && shown > 0 ? BalanceSky.scrimAlpha(AppearanceState.shared.theme, dark: scheme == .dark, chip: chip) : 0
+        let zoned = on && BalanceSky.zones(AppearanceState.shared.theme, dark: scheme == .dark)
         content.background {
-            if alpha > 0 {
+            if zoned {
                 GeometryReader { g in
                     Color.clear.preference(key: WordZonesKey.self, value: [g.frame(in: .global)])
                 }
-                let rings = BalanceSky.scrimRings(alpha)
-                let reach = BalanceSky.scrimPad + BalanceSky.scrimFeather
-                let colour = Tokens.bg
-                Canvas { ctx, size in
-                    let last = CGFloat(rings.count - 1)
-                    for (k, a) in rings.enumerated() {
-                        let out = BalanceSky.scrimFeather * (last - CGFloat(k)) / last
-                        let grow = BalanceSky.scrimPad + out
-                        let rect = CGRect(x: reach - grow, y: reach - grow,
-                                          width: size.width - 2 * reach + 2 * grow, height: size.height - 2 * reach + 2 * grow)
-                        ctx.fill(Path(roundedRect: rect, cornerRadius: BalanceSky.scrimCorner + out, style: .circular),
-                                 with: .color(colour.opacity(a * shown)))
-                    }
-                }
-                .padding(-reach)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
             }
         }
     }
 }
 
 extension View {
-    /// Decision 393: this word run on Balance's sky: its star zone and its own scrim (Aurora dark only); `chip` for a
-    /// chip's words (the lighter scrim).
-    func skyScrim(chip: Bool = false, on: Bool = true, fade: CGFloat = 1) -> some View {
-        modifier(SkyScrim(chip: chip, on: on, fade: fade))
+    /// D-272: this word run on Balance's night sky is a star zone (no star under it).
+    func starZone(on: Bool = true) -> some View {
+        modifier(StarZone(on: on))
+    }
+}
+
+/// D-272 (decision 411): the soft fade from the top of Balance's night sky: `Tokens.bg` at `BalanceSky.veilStops` of
+/// `top`, from the canvas's top to its bottom (the page art's whole screen, the frame the curtains are posed in), drawn
+/// last, over the curtains and the stars. Android's `BalanceVeil`.
+enum BalanceVeil {
+    static func draw(_ ctx: inout GraphicsContext, _ size: CGSize, top: Double) {
+        guard top > 0 else { return }
+        let stops = BalanceSky.veilStops(top).map { Gradient.Stop(color: Tokens.bg.opacity($0.1), location: $0.0) }
+        ctx.fill(Path(CGRect(origin: .zero, size: size)),
+                 with: .linearGradient(Gradient(stops: stops), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
     }
 }
 

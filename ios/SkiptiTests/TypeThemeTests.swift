@@ -397,10 +397,10 @@ final class TypeThemeTests: XCTestCase {
             ("prose", 15), ("footnote", 13), ("lockTitle", 28), ("wordmark", 32),
             // D-245: the welcome's wordmark (W1).
             ("welcomeMark", 52),
-            // D-268 (decision 364, the prototype's CSS; amended on purpose): Balance's amounts, the settled line and its
-            // detail, an insight row's three lines, a hero chip.
-            ("balanceAmount", 52), ("balanceAmounts", 40), ("balanceSettled", 36), ("balanceLine", 16),
-            ("insightTitle", 13), ("insightName", 15), ("insightAmount", 16), ("heroChip", 14),
+            // D-268 (decision 364, the prototype's CSS), D-272 (decision 411's artboard; amended on purpose): Balance's
+            // amounts, the settled line, the hero's lines, a fact's three lines (the insight rows and chips went).
+            ("balanceAmount", 58), ("balanceAmounts", 40), ("balanceSettled", 36), ("balanceLine", 14),
+            ("factTitle", 12), ("factName", 15), ("factAmount", 15),
         ]
         let constants: [CGFloat] = [
             TypeScale.largeTitle, TypeScale.inlineTitle, TypeScale.dateLine, TypeScale.heroAmount, TypeScale.heroLine,
@@ -413,7 +413,7 @@ final class TypeThemeTests: XCTestCase {
             TypeScale.prose, TypeScale.footnote, TypeScale.lockTitle, TypeScale.wordmark,
             TypeScale.welcomeMark,
             TypeScale.balanceAmount, TypeScale.balanceAmounts, TypeScale.balanceSettled, TypeScale.balanceLine,
-            TypeScale.insightTitle, TypeScale.insightName, TypeScale.insightAmount, TypeScale.heroChip,
+            TypeScale.factTitle, TypeScale.factName, TypeScale.factAmount,
         ]
         XCTAssertEqual(TypeScale.all.count, agreed.count)
         for (i, (name, value)) in agreed.enumerated() {
@@ -461,22 +461,24 @@ final class TypeThemeTests: XCTestCase {
     func testTheSizeFamiliesComeFromTheTable() throws {
         try assertSites([
             ("ThemeArt.swift", "size: large ? TypeScale.largeTitle : TypeScale.inlineTitle", 1),
-            // D-268 (amended on purpose): the growing hero's sizes from the scale: its amounts through `bigAmount`
-            // (balanceAmount, balanceAmounts), the settled line and detail, a row's three lines, a chip's words.
+            // D-268, D-272 (amended on purpose): the Calm hero's sizes from the scale: its amounts through `bigAmount`
+            // (balanceAmount, balanceAmounts), the settled line, the kicker and a mixed amount's word (balanceLine at
+            // 500), the others' line and the context line (balanceLine), the link, a fact's three lines.
             ("OverviewScreen.swift", "TypeRole.numeric(TypeScale.heroAmount, weight: 700, relativeTo: .largeTitle)", 0),
             ("OverviewScreen.swift", ".font(TypeRole.numeric(size, weight: 700, relativeTo: .largeTitle))", 1),
-            ("OverviewScreen.swift", "bigAmount(BalanceHero.amounts(o.totals)[0], size: TypeScale.balanceAmount, ink: strong)", 1),
-            ("OverviewScreen.swift", "bigAmount(a, size: TypeScale.balanceAmounts, ink: strong)", 1),
+            ("OverviewScreen.swift", "bigAmount(BalanceHero.amounts(o.totals)[0], size: TypeScale.balanceAmount, ink: Tokens.text)", 1),
+            ("OverviewScreen.swift", "bigAmount(a, size: TypeScale.balanceAmounts, ink: Tokens.text)", 1),
             ("OverviewScreen.swift", "TypeRole.display(TypeScale.balanceSettled, weight: 700)", 1),
-            ("OverviewScreen.swift", "TypeRole.body(TypeScale.balanceLine, weight: 500)", 1),
-            ("OverviewScreen.swift", "TypeRole.body(TypeScale.insightTitle, weight: 500)", 1),
-            ("OverviewScreen.swift", "TypeRole.name(TypeScale.insightName)", 1),
-            ("OverviewScreen.swift", "TypeRole.numeric(TypeScale.insightAmount, weight: 600)", 1),
-            ("OverviewScreen.swift", "TypeRole.label(TypeScale.heroChip)", 2),
+            ("OverviewScreen.swift", "TypeRole.body(TypeScale.balanceLine, weight: 500)", 2),
+            ("OverviewScreen.swift", ".font(TypeRole.body(TypeScale.balanceLine))", 2),
+            ("OverviewScreen.swift", "TypeRole.label(TypeScale.balanceLine)", 1),
+            ("OverviewScreen.swift", "TypeRole.body(TypeScale.factTitle)", 1),
+            ("OverviewScreen.swift", "TypeRole.name(TypeScale.factName)", 1),
+            ("OverviewScreen.swift", "TypeRole.numeric(TypeScale.factAmount, weight: 600)", 1),
             // D-223: the who-owes line. D-249: 4, the no-group hero's dim lines (`heroDim`). D-268 (amended on purpose): 1,
-            // `heroDim`; the growing hero's kicker and a mixed amount's word are at 500 (the old hero's lines went).
+            // `heroDim`. D-272: the growing hero's lines moved to balanceLine (none at heroLine 500).
             ("OverviewScreen.swift", ".font(TypeRole.body(TypeScale.heroLine))", 1),
-            ("OverviewScreen.swift", ".font(TypeRole.body(TypeScale.heroLine, weight: 500))", 2),
+            ("OverviewScreen.swift", ".font(TypeRole.body(TypeScale.heroLine, weight: 500))", 0),
             // D-223: the old group card's "Settled" went with the scroller; the ledger card says it at the line's size.
             ("OverviewScreen.swift", ".font(TypeRole.body(TypeScale.settledLine))", 0),
             ("HomeParts.swift", ".font(TypeRole.body(TypeScale.detail))", 3), // the ledger line, See all, Lately's meta
@@ -586,7 +588,7 @@ final class TypeThemeTests: XCTestCase {
         let proofs: Set<String> = ["BalanceScreen.swift", "SettleScreen.swift", "SmokeScreenView.swift",
                                    "ExportProofScreen.swift", "ImportProofScreen.swift"]
         let large: [(file: String, line: String)] = [
-            ("OverviewScreen.swift", ".navigationTitle(\"Balance\")"),
+            // D-272 (amended on purpose): Balance has no large title (decision 411); its inline title waits for the headline.
             ("GroupsScreen.swift", ".navigationTitle(\"Groups\")"),
             ("ExpenseListView.swift", ".navigationTitle(\"Expenses\")"),
             ("SettleAll.swift", ".navigationTitle(\"Settle up\")"),

@@ -104,7 +104,9 @@ struct HomeShell: View {
         ZStack {
             NavigationStack {
                 // D-180: every group at once; a group opens its page.
+                // D-272: the hero's "See all N groups" opens the Groups tab.
                 OverviewScreen(root: roots[.balance, default: 0]) { selectedRaw = HomeTab.settle.rawValue }
+                    onSeeGroups: { selectedRaw = HomeTab.groups.rawValue }
                     .shellRoot(.balance, chrome)
                     .safeAreaInset(edge: .top, spacing: 0) { banner }
                     // D-178: pull to sync (the founder, 2026-09-29).

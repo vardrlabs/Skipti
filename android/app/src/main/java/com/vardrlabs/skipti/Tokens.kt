@@ -167,16 +167,15 @@ object TypeScale {
     const val wordmark = 32f
     // D-245: the welcome's "SKIPTI" under "Welcome to" (W1).
     const val welcomeMark = 52f
-    // D-268 (decision 364, the prototype's CSS): Balance's big amount, the mixed state's two, the settled line and its
-    // detail, an insight row's title, group and amount, a hero chip's words.
-    const val balanceAmount = 52f
+    // D-268 (decision 364), D-272 (decision 411's artboard, its CSS px): Balance's big amount, the mixed state's two, the
+    // settled line, the hero's lines (the kicker, the context line, the link), a fact's title, group and amount.
+    const val balanceAmount = 58f
     const val balanceAmounts = 40f
     const val balanceSettled = 36f
-    const val balanceLine = 16f
-    const val insightTitle = 13f
-    const val insightName = 15f
-    const val insightAmount = 16f
-    const val heroChip = 14f
+    const val balanceLine = 14f
+    const val factTitle = 12f
+    const val factName = 15f
+    const val factAmount = 15f
 
     /** Every constant by its name, in the order above. */
     val all: List<Pair<String, Float>> = listOf(
@@ -189,8 +188,7 @@ object TypeScale {
         "prose" to prose, "footnote" to footnote, "lockTitle" to lockTitle, "wordmark" to wordmark,
         "welcomeMark" to welcomeMark,
         "balanceAmount" to balanceAmount, "balanceAmounts" to balanceAmounts, "balanceSettled" to balanceSettled,
-        "balanceLine" to balanceLine, "insightTitle" to insightTitle, "insightName" to insightName,
-        "insightAmount" to insightAmount, "heroChip" to heroChip,
+        "balanceLine" to balanceLine, "factTitle" to factTitle, "factName" to factName, "factAmount" to factAmount,
     )
 }
 

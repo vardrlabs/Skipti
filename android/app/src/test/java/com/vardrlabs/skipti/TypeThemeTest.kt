@@ -412,10 +412,10 @@ class TypeThemeTest {
                 "prose" to 15f, "footnote" to 13f, "lockTitle" to 28f, "wordmark" to 32f,
                 // D-245: the welcome's wordmark (W1), iOS's `welcomeMark`.
                 "welcomeMark" to 52f,
-                // D-268 (decision 364, the prototype's CSS): Balance's amounts, the settled line and its detail, an insight
-                // row's three lines, a hero chip.
-                "balanceAmount" to 52f, "balanceAmounts" to 40f, "balanceSettled" to 36f, "balanceLine" to 16f,
-                "insightTitle" to 13f, "insightName" to 15f, "insightAmount" to 16f, "heroChip" to 14f,
+                // D-268 (decision 364, the prototype's CSS), D-272 (decision 411's artboard; amended on purpose): Balance's
+                // amounts, the settled line, the hero's lines, a fact's three lines (the insight rows and chips went).
+                "balanceAmount" to 58f, "balanceAmounts" to 40f, "balanceSettled" to 36f, "balanceLine" to 14f,
+                "factTitle" to 12f, "factName" to 15f, "factAmount" to 15f,
             ),
             TypeScale.all,
         )
@@ -464,20 +464,23 @@ class TypeThemeTest {
                 // D-268 (amended on purpose): the growing hero's big amounts take their sizes from the scale through
                 // BigAmount (balanceAmount, balanceAmounts), the settled line and detail, a row's lines, a chip's words.
                 Triple("OverviewTab.kt", "Type.numericColored(size, ink, FontWeight.Bold)", 1),
-                Triple("OverviewTab.kt", "BigAmount(BalanceHero.amounts(o.totals).first(), TypeScale.balanceAmount, strong, run)", 1),
-                Triple("OverviewTab.kt", "BigAmount(a, TypeScale.balanceAmounts, strong)", 1),
+                // D-272 (amended on purpose): the Calm hero: the kicker, a mixed amount's word and the hero's one line style
+                // (the others' line, the context line) at balanceLine, the link's label, a fact's three lines.
+                Triple("OverviewTab.kt", "BigAmount(BalanceHero.amounts(o.totals).first(), TypeScale.balanceAmount, Tok.text(dark), first.then(zone))", 1),
+                Triple("OverviewTab.kt", "BigAmount(a, TypeScale.balanceAmounts, Tok.text(dark))", 1),
                 Triple("OverviewTab.kt", "fontSize = TypeScale.balanceSettled.sp", 1),
-                Triple("OverviewTab.kt", "fontSize = TypeScale.balanceLine.sp", 1),
-                Triple("OverviewTab.kt", "fontSize = TypeScale.insightTitle.sp", 1),
-                Triple("OverviewTab.kt", "Type.name(dark, TypeScale.insightName.toInt())", 1),
-                Triple("OverviewTab.kt", "Type.numericColored(TypeScale.insightAmount, ink(dark), FontWeight.SemiBold)", 1),
-                Triple("OverviewTab.kt", "Type.label(dark, TypeScale.heroChip.toInt())", 1),
+                Triple("OverviewTab.kt", "fontSize = TypeScale.balanceLine.sp", 3),
+                Triple("OverviewTab.kt", "Type.label(dark, TypeScale.balanceLine.toInt())", 1),
+                Triple("OverviewTab.kt", "fontSize = TypeScale.factTitle.sp", 1),
+                Triple("OverviewTab.kt", "Type.name(dark, TypeScale.factName.toInt())", 1),
+                Triple("OverviewTab.kt", "Type.numericColored(TypeScale.factAmount, ink, FontWeight.SemiBold)", 1),
                 // D-223: + the hero's who-owes line. The By group card's "Settled" (settledLine) went with it; a ledger
                 // card's line is at the detail size (HomeParts.kt).
                 // D-249: 5, the no-group hero's line and its link separator.
                 // D-268 (amended on purpose): 4, the no-group hero's two, the growing hero's kicker and a mixed amount's word
-                // (the old hero's three lines went with it).
-                Triple("OverviewTab.kt", "fontSize = TypeScale.heroLine.sp", 4),
+                // (the old hero's three lines went with it). D-272 (amended on purpose): 2, the no-group hero's two (the
+                // Calm hero's lines are at balanceLine).
+                Triple("OverviewTab.kt", "fontSize = TypeScale.heroLine.sp", 2),
                 Triple("OverviewTab.kt", "fontSize = TypeScale.settledLine.sp", 0),
                 // D-223: the ledger card's line, Lately's "See all" and a row's meta line.
                 Triple("HomeParts.kt", "fontSize = TypeScale.detail.sp", 3),
@@ -623,7 +626,8 @@ class TypeThemeTest {
         // D-268 (amended on purpose): the hero's amounts shrink through BigAmount (its own size: balanceAmount, or the
         // mixed state's balanceAmounts), the stat tiles as before.
         // D-268 fix wave (decision 393, M1, amended on purpose): the insight row's amount shrinks to 60% too, as iOS's.
-        for (size in listOf("size", "TypeScale.statValue", "TypeScale.insightAmount")) {
+        // D-272 (amended on purpose): the insight row's amount became the fact's.
+        for (size in listOf("size", "TypeScale.statValue", "TypeScale.factAmount")) {
             assertEquals("$size shrinks", 1, o.split("autoSize = amountAutoSize($size),").size - 1)
         }
         assertTrue(o.contains("TextAutoSize.StepBased(minFontSize = amountMinSize(size).sp, maxFontSize = size.sp, stepSize = 0.2.sp)"))
@@ -683,7 +687,9 @@ class TypeThemeTest {
                 // state's sentence (BalanceHero.kicker), still steel in Vardr Labs' card.
                 Triple("OverviewTab.kt", "Type.kicker(kicker)", 1),
                 Triple("OverviewTab.kt", "HeroCard(OverviewCopy.ACROSS, dark)", 0),
-                Triple("OverviewTab.kt", "val kickerInk = if (!onSky && HeroKicker.usesSteel(theme)) Tok.accent(dark) else dim", 1),
+                // D-272 (amended on purpose): the Calm hero is on the page's ground in every theme, its kicker textDim (no
+                // card, so no steel kicker); the no-group hero's card keeps it.
+                Triple("OverviewTab.kt", "val kickerInk = if (!onSky && HeroKicker.usesSteel(theme)) Tok.accent(dark) else dim", 0),
                 Triple("OverviewTab.kt", "Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp, color = heroKickerColour)", 1),
                 Triple("OverviewTab.kt", "if (HeroKicker.usesSteel(Appearance.theme)) Tok.accent(dark) else dim", 1),
             ),
@@ -699,10 +705,10 @@ class TypeThemeTest {
         assertSites(
             listOf(
                 // D-268 (decision 388, amended on purpose): Home's labels sit on Balance's sky scrim.
-                Triple("OverviewTab.kt", "SectionLabel(OverviewCopy.PEOPLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))", 1),
+                Triple("OverviewTab.kt", "SectionLabel(OverviewCopy.PEOPLE, dark, Modifier.padding(top = 4.dp).starZone(dark), color = Tok.text(dark))", 1),
                 // D-223: "By group" is gone (L55); "Your ledgers" takes its place, and Lately's label is one inside its card.
                 Triple("OverviewTab.kt", "SectionLabel(OverviewCopy.BY_GROUP, dark, color = Tok.text(dark))", 0),
-                Triple("OverviewTab.kt", "SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))", 1),
+                Triple("OverviewTab.kt", "SectionLabel(LedgerCopy.TITLE, dark, Modifier.padding(top = 4.dp).starZone(dark), color = Tok.text(dark))", 1),
                 Triple("HomeParts.kt", "SectionLabel(LatelyCopy.TITLE, dark, color = Tok.text(dark))", 1),
                 Triple("OverviewTab.kt", "SectionLabel(OverviewCopy.WHO_OWES, dark, color = Tok.text(dark))", 1),
                 Triple("OverviewTab.kt", "SectionLabel(OverviewCopy.RECENT, dark, color = Tok.text(dark))", 1),

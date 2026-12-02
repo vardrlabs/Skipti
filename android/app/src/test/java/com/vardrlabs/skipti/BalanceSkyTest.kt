@@ -48,24 +48,33 @@ class BalanceSkyTest {
 
     // ---- the twin tables ----
 
+    /** D-272 (decision 411, amended on purpose: D-268's words became the Calm hero's). */
     @Test
     fun the_hero_words_match_ios() {
         val ios = swiftStrings(swiftEnum("BalanceHeroCopy"))
         val android = mapOf(
-            "owed" to BalanceHeroCopy.OWED, "owe" to BalanceHeroCopy.OWE, "mixed" to BalanceHeroCopy.MIXED,
-            "owedWord" to BalanceHeroCopy.OWED_WORD, "oweWord" to BalanceHeroCopy.OWE_WORD,
+            "owed" to BalanceHeroCopy.OWED, "owe" to BalanceHeroCopy.OWE,
             "owesYouMost" to BalanceHeroCopy.OWES_YOU_MOST, "youOweMost" to BalanceHeroCopy.YOU_OWE_MOST,
-            "spent" to BalanceHeroCopy.SPENT, "aGroup" to BalanceHeroCopy.A_GROUP, "openGroup" to BalanceHeroCopy.OPEN_GROUP,
-            "openSpending" to BalanceHeroCopy.OPEN_SPENDING, "settleHint" to BalanceHeroCopy.SETTLE_HINT,
+            "across" to BalanceHeroCopy.ACROSS, "spentBefore" to BalanceHeroCopy.SPENT_BEFORE, "spentAfter" to BalanceHeroCopy.SPENT_AFTER,
+            "seeAll" to BalanceHeroCopy.SEE_ALL, "seeOne" to BalanceHeroCopy.SEE_ONE,
+            "aGroup" to BalanceHeroCopy.A_GROUP, "openGroup" to BalanceHeroCopy.OPEN_GROUP,
+            "openGroups" to BalanceHeroCopy.OPEN_GROUPS, "settleHint" to BalanceHeroCopy.SETTLE_HINT,
         )
         assertEquals("every word, both shells", ios, android)
-        // The prototype's own words (decision 364), verbatim.
-        assertEquals("You're owed, across all your groups", BalanceHeroCopy.OWED)
-        assertEquals("You owe, across all your groups", BalanceHeroCopy.OWE)
-        assertEquals("Across all your groups", BalanceHeroCopy.MIXED)
-        assertEquals("Owes you the most", BalanceHeroCopy.OWES_YOU_MOST)
-        assertEquals("You owe the most", BalanceHeroCopy.YOU_OWE_MOST)
-        assertEquals("Spent this month", BalanceHeroCopy.SPENT)
+        // The approved artboard's own words (decision 411), verbatim.
+        assertEquals("You're owed", BalanceHeroCopy.OWED)
+        assertEquals("Owes you most", BalanceHeroCopy.OWES_YOU_MOST)
+        assertEquals("You owe most", BalanceHeroCopy.YOU_OWE_MOST)
+        assertEquals("across 3 groups", BalanceHeroCopy.acrossLine(3))
+        assertEquals("across 1 group", BalanceHeroCopy.acrossLine(1))
+        assertEquals("you spent $525.50 this month", BalanceHeroCopy.spentLine("$525.50"))
+        assertEquals("See all 3 groups", BalanceHeroCopy.seeAllLine(3))
+        assertEquals("one group is not \"all\"", "See your group", BalanceHeroCopy.seeAllLine(1))
+        // iOS composes them the same way.
+        val copy = swiftEnum("BalanceHeroCopy")
+        assertTrue("static func acrossLine(_ groups: Int) -> String { \"\\(across) \\(OverviewCopy.groups(groups))\" }" in copy)
+        assertTrue("static func spentLine(_ formatted: String) -> String { \"\\(spentBefore) \\(formatted) \\(spentAfter)\" }" in copy)
+        assertTrue("static func seeAllLine(_ groups: Int) -> String { groups == 1 ? seeOne : \"\\(seeAll) \\(OverviewCopy.groups(groups))\" }" in copy)
         for (w in android.values) assertFalse("no em or en dash: $w", '\u2014' in w || '\u2013' in w)
     }
 
@@ -73,36 +82,37 @@ class BalanceSkyTest {
     fun the_hero_measures_and_the_sky_match_ios() {
         val ios = swiftNumbers(swiftEnum("BalanceHero"))
         val android = mapOf(
-            "gap" to BalanceHero.GAP, "rowsAbove" to BalanceHero.ROWS_ABOVE, "chipsAbove" to BalanceHero.CHIPS_ABOVE,
-            "rowGap" to BalanceHero.ROW_GAP, "rowPadX" to BalanceHero.ROW_PAD_X, "rowPadY" to BalanceHero.ROW_PAD_Y,
-            "rowSpacing" to BalanceHero.ROW_SPACING, "rowRadius" to BalanceHero.ROW_RADIUS, "tile" to BalanceHero.TILE,
-            "tileRadius" to BalanceHero.TILE_RADIUS, "glyph" to BalanceHero.GLYPH, "chipGap" to BalanceHero.CHIP_GAP,
-            "chipPadX" to BalanceHero.CHIP_PAD_X, "chipPadY" to BalanceHero.CHIP_PAD_Y, "chipTarget" to BalanceHero.CHIP_TARGET,
-            "twoGap" to BalanceHero.TWO_GAP,
+            "heroAbove" to BalanceHero.HERO_ABOVE, "gap" to BalanceHero.GAP, "contextAbove" to BalanceHero.CONTEXT_ABOVE,
+            "factsAbove" to BalanceHero.FACTS_ABOVE, "factGap" to BalanceHero.FACT_GAP, "factPad" to BalanceHero.FACT_PAD,
+            "factRadius" to BalanceHero.FACT_RADIUS, "factLineGap" to BalanceHero.FACT_LINE_GAP, "dot" to BalanceHero.DOT,
+            "dotGap" to BalanceHero.DOT_GAP, "actionsAbove" to BalanceHero.ACTIONS_ABOVE, "actionGap" to BalanceHero.ACTION_GAP,
+            "heroBelow" to BalanceHero.HERO_BELOW, "twoGap" to BalanceHero.TWO_GAP,
         ).mapValues { it.value.toDouble() } + ("amountTracking" to BalanceHero.AMOUNT_TRACKING.toDouble())
         assertEquals(ios.keys, android.keys)
         for ((k, v) in android) assertEquals(k, ios.getValue(k), v, 1e-6)
-        val hero = swiftEnum("BalanceHero")
-        assertTrue("static func chipFilm(dark: Bool) -> Double { dark ? 0.12 : 0.06 }" in hero)
-        assertTrue("static func chipEdge(dark: Bool) -> Double { dark ? 0.14 : 0.08 }" in hero)
-        assertEquals(0.12f, BalanceHero.chipFilm(true), 0f)
-        assertEquals(0.06f, BalanceHero.chipFilm(false), 0f)
-        assertEquals(0.14f, BalanceHero.chipEdge(true), 0f)
-        assertEquals(0.08f, BalanceHero.chipEdge(false), 0f)
+        // The artboard's distances: 44 from the top row to the kicker (the page stack's 14 + 30), the amount to the
+        // context line 4 + 6, the actions to "Your ledgers" 34 (16 + the stack's 14 + the label's 4).
+        assertEquals(44, BarDecisions.CONTENT_SPACING + BalanceHero.HERO_ABOVE)
+        assertEquals(34, BalanceHero.HERO_BELOW + BarDecisions.CONTENT_SPACING + 4)
         val sky = swiftNumbers(swiftEnum("BalanceSky"))
-        // Decision 388: the stars at the prototype's strength and the scrim's values, both shells (decision 393's values:
-        // the per-run scrim, the chips' lighter one, the zone's pad and feather; amended on purpose).
+        // Decision 388: the stars at the prototype's strength. D-272 (amended on purpose: decision 393's scrim values gave
+        // way to the soft fade's): the fade's top, its dawn, its shape, and decision 393's zone, both shells.
         assertEquals(
             mapOf(
                 "starStrength" to BalanceSky.STAR_STRENGTH, "noBlurStarStrength" to BalanceSky.NO_BLUR_STAR_STRENGTH,
-                "scrimAlphaDark" to BalanceSky.SCRIM_ALPHA_DARK, "scrimAlphaChip" to BalanceSky.SCRIM_ALPHA_CHIP,
-                "scrimAlphaLight" to BalanceSky.SCRIM_ALPHA_LIGHT,
-                "scrimPad" to BalanceSky.SCRIM_PAD.toDouble(), "scrimFeather" to BalanceSky.SCRIM_FEATHER.toDouble(),
-                "scrimRings" to BalanceSky.SCRIM_RINGS.toDouble(), "scrimCorner" to BalanceSky.SCRIM_CORNER.toDouble(),
+                "veilTop" to BalanceSky.VEIL_TOP, "veilLight" to BalanceSky.VEIL_LIGHT, "veilMid" to BalanceSky.VEIL_MID,
+                "veilShapeTop" to BalanceSky.VEIL_SHAPE_TOP, "veilShapeMid" to BalanceSky.VEIL_SHAPE_MID,
+                "veilShapeEnd" to BalanceSky.VEIL_SHAPE_END, "veilShapeScreen" to BalanceSky.VEIL_SHAPE_SCREEN,
+                "zonePad" to BalanceSky.ZONE_PAD.toDouble(), "zoneFeather" to BalanceSky.ZONE_FEATHER.toDouble(),
                 "side" to BalanceSky.SIDE.toDouble(),
             ),
             sky,
         )
+        // The artboard's shape (its `.veil`: 0.62, 0.40 at 55%, 0 at 560 of its 844).
+        assertEquals(0.62, BalanceSky.VEIL_SHAPE_TOP, 0.0)
+        assertEquals(0.40, BalanceSky.VEIL_SHAPE_MID, 0.0)
+        assertEquals(0.55, BalanceSky.VEIL_MID, 0.0)
+        assertEquals(560.0 / 844.0, BalanceSky.VEIL_SHAPE_END / BalanceSky.VEIL_SHAPE_SCREEN, 0.0)
     }
 
     // ---- the hero's decisions ----
@@ -117,29 +127,40 @@ class BalanceSkyTest {
         // The prototype's mixed state: $388.50 owed to you, €310.40 owed by you.
         val mixed = listOf(total("USD", 38850), total("EUR", -31040))
         assertEquals(BalanceHero.State.MIXED, BalanceHero.state(mixed))
-        assertEquals(BalanceHeroCopy.OWED, BalanceHero.kicker(BalanceHero.State.OWED))
-        assertEquals(BalanceHeroCopy.OWE, BalanceHero.kicker(BalanceHero.State.OWE))
-        assertEquals(BalanceHeroCopy.MIXED, BalanceHero.kicker(BalanceHero.State.MIXED))
+        // D-272 (amended on purpose): one short kicker; the mixed state none (each amount carries its word), settled none.
+        assertEquals("You're owed", BalanceHero.kicker(BalanceHero.State.OWED))
+        assertEquals("You owe", BalanceHero.kicker(BalanceHero.State.OWE))
+        assertNull("mixed has no kicker", BalanceHero.kicker(BalanceHero.State.MIXED))
         assertNull("settled has no kicker", BalanceHero.kicker(BalanceHero.State.SETTLED))
         assertEquals(mixed, BalanceHero.amounts(mixed))
         assertEquals(emptyList<CurrencyAmountOut>(), BalanceHero.others(mixed))
-        // Three totals, core's order (largest first): the first of each sign is shown, in core's order; the rest a chip.
+        // Three totals, core's order (largest first): the first of each sign is shown, in core's order; the rest on the
+        // quiet line (D-272: was a chip).
         val three = listOf(total("EUR", -50000), total("USD", 30000), total("GBP", -100))
         assertEquals(listOf(three[0], three[1]), BalanceHero.amounts(three))
         assertEquals(listOf(three[2]), BalanceHero.others(three))
-        // Owed with two currencies: the first is big, the second a chip (today's "You get back ...").
+        // Owed with two currencies: the first is big, the second on the quiet line (today's "You get back ...").
         val two = listOf(total("USD", 38850), total("EUR", 100))
         assertEquals(listOf(two[0]), BalanceHero.amounts(two))
         assertEquals(listOf(two[1]), BalanceHero.others(two))
         assertTrue(BalanceHero.settles(BalanceHero.State.MIXED))
         assertFalse("nothing to settle", BalanceHero.settles(BalanceHero.State.SETTLED))
+        // D-272: the context line: the group count, then this month's spend while it shows.
+        assertEquals(listOf("across 3 groups", "you spent $525.50 this month"), BalanceHero.context(3, "$525.50"))
+        assertEquals("spending off Home or nothing this month: the count alone", listOf("across 2 groups"), BalanceHero.context(2, null))
+        val spent = CurrencySpendingOut("USD", 52550, emptyList())
+        assertTrue(BalanceHero.spentShows(spent, spendingOnHome = true))
+        assertFalse("off Home", BalanceHero.spentShows(spent, spendingOnHome = false))
+        assertFalse("nothing this month", BalanceHero.spentShows(CurrencySpendingOut("USD", 0, emptyList()), true))
+        assertFalse("not read", BalanceHero.spentShows(null, true))
     }
 
     private fun named(id: String, name: String) =
         NamedGroupWire(GroupWire(id, name, "USD", listOf("a" + id.drop(1))), "a" + id.drop(1), listOf(MemberWire("a" + id.drop(1), "Me")))
 
+    /** D-272 (amended on purpose: decision 372's rows are the facts now, "Spent this month" folded into the context line). */
     @Test
-    fun the_rows_are_cores_and_the_cards() {
+    fun the_facts_are_cores() {
         // The prototype's mixed state, through the real core (decisions 372, 380): Brooklyn apartment owes you $412.00,
         // you owe €310.40 in Lisbon trip.
         val brooklyn = "b".repeat(32)
@@ -150,31 +171,25 @@ class BalanceSkyTest {
             emptyList(),
         )
         val insights = ffiOverviewInsights(overview, listOf(named(brooklyn, "Brooklyn apartment"), named(lisbon, "Lisbon trip")))
-        val spent = CurrencySpendingOut("USD", 124075, emptyList())
         val state = BalanceHero.state(overview.totals)
-        val rows = BalanceHero.rows(state, insights, spent, SpendingCopy.ALL, spendingOnHome = true)
-        assertEquals(listOf("owed", "owe", "spent"), rows.map { it.kind.key })
+        val facts = BalanceHero.facts(state, insights)
         assertEquals(
             listOf(
-                BalanceHero.Row(BalanceHero.Kind.OWED_MOST, "Owes you the most", "Brooklyn apartment", 41200, "USD", brooklyn),
-                BalanceHero.Row(BalanceHero.Kind.OWE_MOST, "You owe the most", "Lisbon trip", -31040, "EUR", lisbon),
-                BalanceHero.Row(BalanceHero.Kind.SPENT, "Spent this month", "All my spending", 124075, "USD", null),
+                BalanceHero.Fact(BalanceHero.Kind.OWED_MOST, "Owes you most", "Brooklyn apartment", 41200, "USD", brooklyn),
+                BalanceHero.Fact(BalanceHero.Kind.OWE_MOST, "You owe most", "Lisbon trip", -31040, "EUR", lisbon),
             ),
-            rows,
+            facts,
         )
-        assertEquals("the size, never a sign the shell adds", 31040L, BalanceHero.shownMinor(rows[1]))
-        // Negatives: settled shows no row (one calm line); no spending this month, or the card off Home, no spent row.
-        assertEquals(emptyList<BalanceHero.Row>(), BalanceHero.rows(BalanceHero.State.SETTLED, insights, spent, SpendingCopy.ALL, true))
-        assertEquals(listOf("owed", "owe"), BalanceHero.rows(state, insights, CurrencySpendingOut("USD", 0, emptyList()), SpendingCopy.ALL, true).map { it.kind.key })
-        assertEquals(listOf("owed", "owe"), BalanceHero.rows(state, insights, spent, SpendingCopy.ALL, spendingOnHome = false).map { it.kind.key })
-        assertEquals(listOf("owed", "owe"), BalanceHero.rows(state, insights, null, SpendingCopy.ALL, true).map { it.kind.key })
-        // The view's own words name the spent row (decision 373).
-        assertEquals("Just me", BalanceHero.rows(state, null, spent, SpendingCopy.JUST_ME, true).single().value)
+        assertEquals("the size, never a sign the shell adds", 31040L, BalanceHero.shownMinor(facts[1]))
+        // Negatives: settled shows no fact; a missing row leaves one fact; none leaves none.
+        assertEquals(emptyList<BalanceHero.Fact>(), BalanceHero.facts(BalanceHero.State.SETTLED, insights))
+        assertEquals(listOf("owe"), BalanceHero.facts(state, OverviewInsightsOut(null, insights.oweMost)).map { it.kind.key })
+        assertEquals(emptyList<BalanceHero.Fact>(), BalanceHero.facts(state, null))
         // A group core could not name: never its id.
         val unnamed = OverviewInsightsOut(GroupInsightOut(brooklyn, null, "USD", 100), null)
-        val row = BalanceHero.rows(BalanceHero.State.OWED, unnamed, null, SpendingCopy.ALL, true).single()
-        assertEquals("A group", row.value)
-        assertFalse(brooklyn in row.value)
+        val fact = BalanceHero.facts(BalanceHero.State.OWED, unnamed).single()
+        assertEquals("A group", fact.value)
+        assertFalse(brooklyn in fact.value)
     }
 
     // ---- the sky ----
@@ -190,14 +205,16 @@ class BalanceSkyTest {
         assertFalse("a group page over Balance", TabPage(HomeTab.BALANCE, "g", null).balanceRoot)
         assertFalse("Your spending over Balance", TabPage(HomeTab.BALANCE, null, SpendingOpen.CARD).balanceRoot)
         assertFalse("another tab", TabPage(HomeTab.GROUPS, null, null).balanceRoot)
-        // Decision 388: the scrim on Aurora's night sky alone (no stars at dawn; Norse and Vardr Labs draw their own art).
-        // Decision 393 (amended on purpose): the per-run scrim 0.50, a chip's words 0.14, none elsewhere.
-        assertEquals(0.50, BalanceSky.scrimAlpha(AppTheme.AURORA, dark = true), 0.0)
-        assertEquals(0.14, BalanceSky.scrimAlpha(AppTheme.AURORA, dark = true, chip = true), 0.0)
-        assertEquals(0.0, BalanceSky.scrimAlpha(AppTheme.AURORA, dark = false), 0.0)
-        assertEquals(0.0, BalanceSky.scrimAlpha(AppTheme.AURORA, dark = false, chip = true), 0.0)
-        assertEquals(0.0, BalanceSky.scrimAlpha(AppTheme.NORSE, dark = true), 0.0)
-        assertEquals(0.0, BalanceSky.scrimAlpha(AppTheme.VARDR, dark = true, chip = true), 0.0)
+        // D-272 (amended on purpose: decision 393's scrim gave way to the soft fade): the fade on Aurora's night sky alone
+        // (none at dawn; Norse and Vardr Labs draw their own art); the words are zones exactly where the field draws.
+        assertEquals(0.56, BalanceSky.veilTop(AppTheme.AURORA, dark = true), 0.0)
+        assertEquals(0.0, BalanceSky.veilTop(AppTheme.AURORA, dark = false), 0.0)
+        assertEquals(0.0, BalanceSky.veilTop(AppTheme.NORSE, dark = true), 0.0)
+        assertEquals(0.0, BalanceSky.veilTop(AppTheme.VARDR, dark = true), 0.0)
+        assertTrue(BalanceSky.zones(AppTheme.AURORA, dark = true))
+        assertFalse(BalanceSky.zones(AppTheme.AURORA, dark = false))
+        assertFalse(BalanceSky.zones(AppTheme.NORSE, dark = true))
+        assertFalse(BalanceSky.zones(AppTheme.VARDR, dark = true))
         // The prototype's stars where the glass blurs the art, the measured strength where it cannot (below API 31).
         assertEquals(1.0, BalanceSky.starStrength(glassBlurs = true), 0.0)
         assertEquals(0.47, BalanceSky.starStrength(glassBlurs = false), 0.0)
@@ -449,8 +466,8 @@ class BalanceSkyTest {
      *  its reach (its disc's radius, or a flaring star's bar half 3 r, plus half a pixel) passes the zone's pad, and then
      *  at most the shade at the reach's end. (core, flare) at strength 1 (sky_floors.py --393: 0, 0.005732). */
     private fun starResidue(): Pair<Double, Double> {
-        val pad = BalanceSky.SCRIM_PAD.toDouble()
-        val feather = BalanceSky.SCRIM_FEATHER.toDouble()
+        val pad = BalanceSky.ZONE_PAD.toDouble()
+        val feather = BalanceSky.ZONE_FEATHER.toDouble()
         fun shadeAt(d: Double) = BalanceSky.smoothstep(d / feather)
         var core = 0.0
         var flare = 0.0
@@ -475,41 +492,75 @@ class BalanceSkyTest {
         } + top
     }
 
-    /** Decision 393 (sky_floors.py --393, fix/sky_floors_393_floors.out; replaces decision 388's block scrim at 0.80): at
-     *  Balance's strength 0.71 the curtains alone fail the words (text 4.922, textDim 2.207 bare); the stars are shaded
-     *  out of each word's zone (a flare's tip, 0.005732, is all that reaches the bounds), and the run's own scrim of
-     *  Tok.bg at 0.50 keeps text 10.081 and textDim 4.521; 0.49 fails textDim (4.465); text alone would need 0.26. A
-     *  chip's words on their film need 0.14 (4.532; 0.13 gives 4.479), and fail on the bare sky (3.839 masked, 1.014 over
-     *  an unmasked star). */
+    /** D-272 (sky_floors.py --272, .drafts/052/d272/sky_floors_272.out): every ROW of Balance's night sky, ROW_PT apart
+     *  over the 874 pt sky: its brightest stacked-curtain pixel over x (10 pt apart) and the walk's 442 s at Balance's
+     *  strength 0.71, then the most a star can still put inside a word's bounds through the mask, then the soft fade at
+     *  that row (Tok.bg at BalanceSky.veilAlpha), 8-bit. */
+    private val rowPt = 4.0
+    private fun veiledRows(top: Double): List<Pair<Double, DoubleArray>> {
+        val bg = rgb(Tok.bg.of(ThemeSet.AURORA_DARK))
+        return brightRows.map { (y, px) -> y to q8(over(bg, BalanceSky.veilAlpha(top, y / 874.0), px)) }
+    }
+
+    private val brightRows by lazy {
+        val star = BalanceScene.STAR_COLOUR.let { doubleArrayOf(it.r / 255.0, it.g / 255.0, it.b / 255.0) }
+        val (core, flare) = starResidue()
+        val rows = mutableListOf<Pair<Double, DoubleArray>>()
+        var y = 0.0
+        while (y <= 874.0) {
+            var best = DoubleArray(3)
+            var bestL = -1.0
+            for (xi in 0..40) {
+                val x = min(402.0, xi * 10.0)
+                for (ti in 0 until 442) {
+                    val px = curtainAt(x / 402.0, y / 874.0, ti)
+                    val l = lum8(px)
+                    if (l > bestL) { best = px; bestL = l }
+                }
+            }
+            var c = over(star, min(1.0, core), best)
+            repeat(2) { c = over(star, min(1.0, flare), c) }
+            rows += y to q8(c)
+            y += rowPt
+        }
+        rows.toList()
+    }
+
+    /** D-272 (decision 411; replaces decision 393's per-run scrim, amended on purpose): at Balance's strength 0.71 the
+     *  curtains alone fail the words (text 4.731, textDim 2.122 at 84 pt, bare); the stars are shaded out of each word's
+     *  zone (a flare's tip, 0.005732, is all that reaches the bounds); ONE soft fade from the top of the sky at
+     *  BalanceSky.VEIL_TOP 0.56 (the artboard's shape) keeps every row: text 10.104, textDim 4.531, groundAccent 7.138
+     *  (at 92 pt); 0.55 fails textDim (4.471). Below the fade the bare sky holds. Light: no fade, every row holds. */
     @Test
     fun every_word_on_balances_sky_keeps_its_floor() {
         val set = ThemeSet.AURORA_DARK
-        val text = q8(rgb(Tok.text.of(set)))
-        val dim = q8(rgb(Tok.textDim.of(set)))
-        val bg = rgb(Tok.bg.of(set))
+        val inks = listOf(Tok.text to 7.0, Tok.textDim to 4.5, Tok.groundAccent to 4.5).map { (t, f) -> Triple(t.name, q8(rgb(t.of(set))), f) }
         assertEquals("the prototype's strength", 1.0, BalanceSky.STAR_STRENGTH, 0.0)
         val (core, flare) = starResidue()
         assertEquals("no star's disc reaches a word's bounds", 0.0, core, 0.0)
         assertEquals("a flare's tip", 0.005732, flare, 1e-6)
-        fun scrim(a: Double) = zoneSky.map { q8(over(bg, a, it)) }
-        fun worst(ink: DoubleArray, a: Double) = scrim(a).minOf { ratio(ink, it) }
-        val a = BalanceSky.scrimAlpha(AppTheme.AURORA, dark = true)
-        assertTrue("text on the scrim: ${worst(text, a)}", worst(text, a) >= 7.0)
-        assertTrue("textDim on the scrim: ${worst(dim, a)}", worst(dim, a) >= 4.5)
-        assertEquals(10.081, worst(text, a), 0.002)
-        assertEquals(4.521, worst(dim, a), 0.002)
-        // The negatives: one step lighter fails the faint words; the bare curtains fail both.
-        assertTrue("0.49 fails textDim", worst(dim, a - 0.01) < 4.5)
-        assertEquals(4.465, worst(dim, a - 0.01), 0.002)
-        assertTrue("text alone holds at 0.26", worst(text, 0.26) >= 7.0 && worst(text, 0.25) < 7.0)
-        assertEquals("no scrim: text on the bare curtains", 4.922, walkPixels.takeLast(40).minOf { ratio(text, it) }, 0.002)
-        // The chips: text on a film of text, on their own lighter scrim.
-        fun chip(grounds: List<DoubleArray>) = grounds.minOf { ratio(text, q8(over(rgb(Tok.text.of(set)), BalanceHero.chipFilm(true).toDouble(), it))) }
-        val c = BalanceSky.scrimAlpha(AppTheme.AURORA, dark = true, chip = true)
-        assertEquals("chip words on their scrim", 4.532, chip(scrim(c)), 0.002)
-        assertTrue("0.13 fails the chips", chip(scrim(c - 0.01)) < 4.5)
-        assertTrue("no scrim fails the chips", chip(scrim(0.0)) < 4.5)
-        assertEquals("chip words over an unmasked star", 1.014, chip(skyPixels(BalanceSky.STAR_STRENGTH, nightUnders) + walkPixels.takeLast(8)), 0.002)
+        assertEquals(219, brightRows.size)
+        fun worst(ink: DoubleArray, top: Double) = veiledRows(top).minOf { ratio(ink, it.second) }
+        val top = BalanceSky.veilTop(AppTheme.AURORA, dark = true)
+        for ((name, ink, floor) in inks) assertTrue("$name over the fade: ${worst(ink, top)}", worst(ink, top) >= floor)
+        assertEquals(10.104, worst(inks[0].second, top), 0.002)
+        assertEquals(4.531, worst(inks[1].second, top), 0.002)
+        assertEquals(7.138, worst(inks[2].second, top), 0.002)
+        // The negatives: one step lighter fails the faint words; no fade fails all three.
+        assertEquals("0.55 fails textDim", 4.471, worst(inks[1].second, top - 0.01), 0.002)
+        assertTrue(worst(inks[1].second, top - 0.01) < 4.5)
+        assertEquals("no fade: text on the bare curtains", 4.731, worst(inks[0].second, 0.0), 0.002)
+        assertEquals("no fade: textDim", 2.122, worst(inks[1].second, 0.0), 0.002)
+        // Below the fade's end the bare sky keeps every floor (the fade reaches far enough).
+        val end = BalanceSky.VEIL_SHAPE_END / BalanceSky.VEIL_SHAPE_SCREEN
+        for ((name, ink, floor) in inks) {
+            val below = brightRows.filter { it.first / 874.0 >= end }.minOf { ratio(ink, it.second) }
+            assertTrue("$name below the fade: $below", below >= floor)
+        }
+        // The fade alone could not hold a star (text 7:1 over an unmasked star's core only at 0.70): the mask stays.
+        val starPx = skyPixels(BalanceSky.STAR_STRENGTH, nightUnders)
+        val bg = rgb(Tok.bg.of(set))
+        assertTrue("0.56 over an unmasked star fails text", starPx.minOf { ratio(inks[0].second, q8(over(bg, top, it))) } < 7.0)
     }
 
     /** Decision 393: the star mask. Inside a zone's core (its bounds + the pad) no star; at the feather's end a star in
@@ -517,10 +568,10 @@ class BalanceSkyTest {
     @Test
     fun the_stars_are_shaded_out_of_the_words_zones() {
         val z = androidx.compose.ui.geometry.Rect(100f, 100f, 200f, 140f)
-        val pad = BalanceSky.SCRIM_PAD.toFloat()
-        val feather = BalanceSky.SCRIM_FEATHER.toFloat()
-        assertEquals(4, BalanceSky.SCRIM_PAD)
-        assertEquals(16, BalanceSky.SCRIM_FEATHER)
+        val pad = BalanceSky.ZONE_PAD.toFloat()
+        val feather = BalanceSky.ZONE_FEATHER.toFloat()
+        assertEquals(4, BalanceSky.ZONE_PAD)
+        assertEquals(16, BalanceSky.ZONE_FEATHER)
         fun shade(x: Float, y: Float, zones: List<androidx.compose.ui.geometry.Rect> = listOf(z)) = BalanceSky.starShade(x, y, zones, pad, feather)
         assertEquals("inside", 0.0, shade(150f, 120f), 0.0)
         assertEquals("on the core's edge", 0.0, shade(204f, 120f), 0.0)
@@ -535,7 +586,9 @@ class BalanceSkyTest {
         assertEquals("the strongest zone wins", 0.0, shade(150f, 120f, listOf(far, z)), 0.0)
         // The registry: provided once beside the art holder; a run reports its window bounds; the sky reads them.
         assertTrue("LocalWordZones provides remember { WordZones() }," in kt("AppRoot.kt"))
-        val scrim = kt("BalanceSky.kt").substringAfter("fun Modifier.skyScrim(dark: Boolean, chip: Boolean = false): Modifier = composed {").substringBefore("\n}\n")
+        // D-272 (amended on purpose): the run is `starZone` now (decision 393's zone without its scrim).
+        val scrim = kt("BalanceSky.kt").substringAfter("fun Modifier.starZone(dark: Boolean): Modifier = composed {").substringBefore("\n}\n")
+        assertTrue("if (!BalanceSky.zones(Appearance.theme, dark)) return@composed Modifier" in scrim)
         assertTrue("val r = Rect(c.positionInWindow(), c.size.toSize())" in scrim)
         // (Sabotage S10's first run: a run that measured but never wrote its zone survived; the write is pinned too.)
         assertTrue("if (zones.rects[key] != r) zones.rects[key] = r" in scrim)
@@ -581,125 +634,159 @@ class BalanceSkyTest {
         assertEquals("one step over the fallback fails owed", 4.450, worst(Tok.owed, beyond), 0.002)
     }
 
-    /** Decision 393: the scrim's rings make exactly its alpha at the core, rising by smoothstep from its feather; it sits
-     *  on each word run (the title, the date and the greeting, the kicker, each amount, the settled line and detail, each
-     *  chip at the chips' alpha, the section labels, the empty state's words), never on a full-width block, and draws
-     *  nothing where its alpha is 0. */
+    /** D-272 (decision 411; replaces decision 393's scrim test, amended on purpose): ONE soft fade, the artboard's shape:
+     *  the derived top, the shape's middle at 55% of the fade, nothing past 560 / 844 of the sky; drawn as the sky's last
+     *  layer over the curtains and the stars, its brush built once per height; Balance's words are zones and no scrim
+     *  is drawn anywhere. */
     @Test
-    fun the_scrim_is_soft_and_exactly_its_alpha() {
-        val rings = BalanceSky.scrimRings(0.50)
-        assertEquals(8, rings.size)
-        var cum = 0.0
-        val reached = rings.map { a -> (1 - (1 - cum) * (1 - a)).also { cum = it } }
-        assertEquals("the core", 0.50, cum, 1e-12)
-        for ((k, c) in reached.withIndex()) {
-            val u = (k + 1) / 8.0
-            assertEquals("ring $k", 0.50 * u * u * (3 - 2 * u), c, 1e-12)
+    fun the_veil_is_one_soft_fade() {
+        val stops = BalanceSky.veilStops(0.56)
+        assertEquals(3, stops.size)
+        assertEquals(0.0 to 0.56, stops[0])
+        assertEquals(0.55 * 560 / 844, stops[1].first, 1e-12)
+        assertEquals(0.56 * 0.40 / 0.62, stops[1].second, 1e-12)
+        assertEquals(560.0 / 844, stops[2].first, 1e-12)
+        assertEquals(0.0, stops[2].second, 0.0)
+        assertEquals("the top", 0.56, BalanceSky.veilAlpha(0.56, 0.0), 0.0)
+        assertEquals("half way to the middle", (0.56 + 0.56 * 0.40 / 0.62) / 2, BalanceSky.veilAlpha(0.56, stops[1].first / 2), 1e-12)
+        assertEquals("the middle", 0.56 * 0.40 / 0.62, BalanceSky.veilAlpha(0.56, stops[1].first), 1e-12)
+        assertEquals("the end", 0.0, BalanceSky.veilAlpha(0.56, 560.0 / 844), 1e-12)
+        assertEquals("below", 0.0, BalanceSky.veilAlpha(0.56, 0.9), 0.0)
+        assertTrue("falling all the way", (0..100).map { BalanceSky.veilAlpha(0.56, it / 100.0) }.zipWithNext().all { (a, b) -> b <= a })
+        // The artboard's own values come back from its shape at its own top.
+        assertEquals(0.40, BalanceSky.veilAlpha(0.62, 0.55 * 560 / 844), 1e-12)
+        // Drawn last, over the curtains and the field, Balance's night alone; the brush once per height.
+        val motion = kt("ThemeMotion.kt")
+        val art = motion.substringAfter("private fun DrawScope.auroraArt(").substringBefore("\n}\n")
+        assertTrue(art.trimEnd().endsWith("veil?.let { drawRect(it.brush(size.height)) }"))
+        val ground = motion.substringAfter("private fun Modifier.curtainsGround(").substringBefore("\n}\n")
+        assertTrue("val veilTop = if (balance) BalanceSky.veilTop(Appearance.theme, dark) else 0.0" in ground)
+        assertTrue("val veilColour = Tok.bg(dark)" in ground)
+        assertEquals("both draws pass it", 2, ground.split("auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field, veil)").size - 1)
+        val veil = kt("BalanceSky.kt").substringAfter("class BalanceVeil(").substringBefore("\n}\n")
+        assertTrue("if (heightPx != height) {" in veil)
+        assertTrue("Brush.verticalGradient(*stops.toTypedArray(), startY = 0f, endY = heightPx)" in veil)
+        // No scrim anywhere: the runs are zones.
+        for (f in listOf("OverviewTab.kt", "BalanceSky.kt", "Profile.kt", "SkiptiBar.kt")) {
+            assertFalse("$f: no per-run scrim", "skyScrim" in kt(f))
         }
-        assertTrue("rising outward to inward", reached.zipWithNext().all { (a, b) -> b > a })
-        assertEquals("sky_floors_393_floors.out's outermost ring", 0.021484, rings.first(), 1e-6)
-        assertEquals("the chips' outermost ring", 0.006016, BalanceSky.scrimRings(0.14).first(), 1e-6)
-        assertEquals(emptyList<Double>(), BalanceSky.scrimRings(0.50, rings = 0))
-        val sky = kt("BalanceSky.kt").substringAfter("fun Modifier.skyScrim(dark: Boolean, chip: Boolean = false): Modifier = composed {").substringBefore("\n}\n")
-        assertTrue("nothing at 0", "if (alpha <= 0.0) return@composed Modifier" in sky)
-        assertTrue("the night ground", "val colour = Tok.bg(dark)" in sky)
-        assertTrue("the core past the bounds, the feather beyond", "val grow = pad + out" in sky)
         val o = kt("OverviewTab.kt")
-        assertTrue("the title", "titleBehind = Modifier.skyScrim(dark)," in o)
-        assertFalse("no block scrim (decision 388's plate)", "fillMaxWidth().skyScrim(dark)" in o)
-        assertTrue("the greeting's lines", "HomeGreeting(vaultPath, dark, run = Modifier.skyScrim(dark))" in o)
+        assertTrue("the greeting's lines", "HomeGreeting(vaultPath, dark, run = Modifier.starZone(dark))" in o)
         assertTrue("Text(Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp), modifier = run)" in kt("Profile.kt"))
         assertTrue("Text(Greeting.line(now.hour, name), style = GreetingStyle.style(dark), modifier = run)" in kt("Profile.kt"))
         val hero = o.substringAfter("private fun GrowingHero(").substringBefore("\n}\n")
-        assertTrue("val run = if (onSky) Modifier.skyScrim(dark) else Modifier" in hero)
-        // The kicker (`modifier = run)`), the big amount (`strong, run)`), each mixed amount (`.then(run))`), the settled
-        // line and its detail (`modifier = run)` twice).
-        assertEquals("five runs", 5, hero.split("run)").size - 1)
-        assertFalse("no scrim on the rows' glass", "InsightRow(row, dark, onOpen = { row.groupId?.let(onOpenGroup) ?: onOpenSpending() }).skyScrim" in hero)
-        val chip = o.substringAfter("private fun HeroChip(").substringBefore("\n}\n")
-        assertTrue("each chip's words, the chips' alpha", ".skyScrim(dark, chip = true)" in chip)
-        assertEquals("the three section labels", 3, o.split("Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))").size - 1)
+        assertTrue("val zone = Modifier.starZone(dark)" in hero)
+        // The kicker, the big amount, each mixed amount with its word, the settled line, the others line, the context line.
+        assertTrue("modifier = zone)" in hero)
+        assertTrue("first.then(zone))" in hero)
+        assertTrue("Column(Modifier.semantics(mergeDescendants = true) {}.then(zone)) {" in hero)
+        assertTrue("the settled line", "modifier = first.then(zone))" in hero)
+        assertEquals("the others line and the context line", 2, hero.split(".then(zone),").size - 1)
+        assertTrue("the link", "SeeAllLink(BalanceHeroCopy.seeAllLine(groupCount), dark, zone, onSeeGroups)" in hero)
+        assertEquals("the three section labels", 3, o.split("Modifier.padding(top = 4.dp).starZone(dark), color = Tok.text(dark))").size - 1)
         val empty = o.substringAfter("private fun EmptyHome(").substringBefore("\n}\n")
-        assertEquals("the empty state's two runs", 2, empty.split("modifier = Modifier.skyScrim(dark))").size - 1)
-        // (Decision 393 fold fix, amended on purpose: the title now sits inside the fold's provider, one level deeper.)
-        assertTrue("the scaffold draws it behind the title", "modifier = titleBehind\n                        .semantics { heading() }" in kt("SkiptiBar.kt"))
+        assertEquals("the empty state's two runs", 2, empty.split("modifier = Modifier.starZone(dark))").size - 1)
+        // iOS draws the same fade last in its sky.
+        val iosMotion = java.io.File("../../ios/Skipti/App/ThemeMotion.swift").readText()
+        assertTrue("BalanceVeil.draw(&ctx, size, top: BalanceSky.veilTop(theme, dark: dark))" in iosMotion)
     }
 
-    /** Decision 393 fix (the verify review's Minor 1): the large title's scrim follows the title's fold on both phones:
-     *  the fold is the share of the title's box gone under the bar's lower edge (0 open, 1 folded, where the inline title
-     *  takes over); the scrim draws at (1 - fold) and its zone goes once folded, so nothing dark shows through the bar's
-     *  glass. The twin of iOS's `LargeTitleScrim.fold(under:height:)`, read here. */
+    /** D-272 (decision 411; replaces decision 393's title-fold test, amended on purpose: the large title and its scrim are
+     *  gone): Balance's headline (the date and the greeting) starts just under the bar row, where iOS's inline bar starts
+     *  its padded ScrollView (the founder moved it out of the bar's band: a swipe that started on it there did not scroll
+     *  on iOS); the bar's inline title shows once the whole headline has scrolled under the bar (its bottom at or above
+     *  the bar's lower edge), never for an empty or unmeasured headline. The twin of iOS's `BalanceHeadline`, read here. */
     @Test
-    fun the_title_scrim_follows_the_titles_fold() {
-        assertEquals("still below the bar", 0f, BarDecisions.largeTitleFold(-12f, 40f), 0f)
-        assertEquals("at the bar's edge", 0f, BarDecisions.largeTitleFold(0f, 40f), 0f)
-        assertEquals("half under", 0.5f, BarDecisions.largeTitleFold(20f, 40f), 1e-6f)
-        assertEquals("all under", 1f, BarDecisions.largeTitleFold(40f, 40f), 0f)
-        assertEquals("past it", 1f, BarDecisions.largeTitleFold(90f, 40f), 0f)
-        assertEquals("no box yet", 1f, BarDecisions.largeTitleFold(5f, 0f), 0f)
-        // The scaffold hands the fold to what is behind its title, from the title's own box and the scroll.
+    fun the_headline_replaces_the_large_title() {
+        assertFalse("still below the bar", BarDecisions.headlineTitleShown(30, 48))
+        assertFalse("one pixel left", BarDecisions.headlineTitleShown(1, 48))
+        assertTrue("under the bar's lower edge", BarDecisions.headlineTitleShown(0, 48))
+        assertTrue("past it", BarDecisions.headlineTitleShown(-200, 48))
+        assertFalse("an empty headline never shows the bar's title", BarDecisions.headlineTitleShown(-10, 0))
+        // D-272 (the founder's placement, amended on purpose): under the bar row, iOS's padded ScrollView start: the bar,
+        // its 9.5 clearance and the page's 16; no longer at the bar's top (the band, HEADLINE_TOP_PAD 0).
+        assertEquals(69.5f, BarDecisions.headlineTop(BarDecisions.TAB_ROOT_ROOMY_PADDING), 0f)
+        assertEquals(BarDecisions.scrollTop(16f), BarDecisions.headlineTop(16), 0f)
+        assertTrue("below the bar", BarDecisions.headlineTop(BarDecisions.TAB_ROOT_ROOMY_PADDING) > BarDecisions.BAR_HEIGHT)
         val bar = kt("SkiptiBar.kt")
-        assertTrue("{ BarDecisions.largeTitleFold((barPx - (titleTop - scroll.value)).toFloat(), titleHeight.toFloat()) }" in bar)
-        assertTrue("CompositionLocalProvider(LocalLargeTitleFold provides fold) {" in bar)
-        assertTrue("titleTop = y + topPadPx" in bar && "titleHeight = it.size.height" in bar)
-        // The scrim fades by it and drops its zone once folded.
-        val scrim = kt("BalanceSky.kt").substringAfter("fun Modifier.skyScrim(dark: Boolean, chip: Boolean = false): Modifier = composed {").substringBefore("\n}\n")
-        assertTrue("val fold = LocalLargeTitleFold.current" in scrim)
-        assertTrue("if (fold != null && fold() >= 1f) {\n            zones.rects.remove(key)" in scrim)
-        assertTrue("val shown = if (fold == null) 1f else 1f - fold()" in scrim)
-        assertTrue("if (shown <= 0f) return@drawBehind" in scrim)
-        assertTrue("alpha = a.toFloat() * shown," in scrim)
-        // iOS's twin: the same fold, the same bar, each ring at its alpha times what is shown.
-        assertTrue("static func fold(under: CGFloat, height: CGFloat) -> CGFloat { height <= 0 ? 1 : min(1, max(0, under / height)) }" in swift)
+        assertTrue("val topPad = if (headline != null) BarDecisions.headlineTop(iosPadding) else BarDecisions.CONTENT_TOP_PAD.toFloat()" in bar)
+        assertTrue("headline != null -> BarDecisions.headlineTitleShown(bottom - barPx - scroll.value, headline())" in bar)
+        assertFalse("HEADLINE_TOP_PAD" in bar)
+        // The fix wave (review Minor 3): one height lambda for the page's life, so the bar's derived state is not rebuilt.
+        assertTrue("val headlinePx = remember { { titleHeight } }" in bar)
+        assertTrue("headline = if (headline != null) headlinePx else null)" in bar)
+        assertTrue("if (ornament && headline == null) TitleOrnament(" in bar)
+        assertTrue("val extraTop = if (headline != null) 0 else" in bar)
+        assertFalse("the fold went with the title scrim", "LocalLargeTitleFold" in bar || "largeTitleFold" in bar || "titleBehind" in bar)
+        val o = kt("OverviewTab.kt")
+        val scaffold = o.substringAfter("    TabRootScaffold(\n        title = \"Balance\",").substringBefore("    ) {")
+        assertTrue("ornament = false," in scaffold)
+        assertTrue("headline = {" in scaffold)
+        assertTrue("if (loaded || needsName) HomeGreeting(" in scaffold)
+        // Below the bar row the lines need no room kept for the account glyph (alone on its row).
+        assertTrue("Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }) {" in kt("Profile.kt"))
+        // iOS's twin: inline, the principal title faded by the same decision, the content in its padded ScrollView.
+        assertTrue("static func titleShown(bottomBelowBar: CGFloat, height: CGFloat) -> Bool { height > 0 && bottomBelowBar <= 0 }" in swift)
         assertTrue("static let barHeight: CGFloat = 44" in swift)
         assertEquals(44, BarDecisions.BAR_HEIGHT)
-        assertTrue(".skyScrim(fade: 1 - folded)" in swift)
-        assertTrue("folded = Self.fold(under: Self.barBottom - top, height: size.height)" in swift)
-        val iosScrim = java.io.File("../../ios/Skipti/App/BalanceSky.swift").readText()
-        assertTrue("with: .color(colour.opacity(a * shown)))" in iosScrim)
+        assertTrue("return (window?.safeAreaInsets.top ?? 0) + barHeight" in swift)
+        assertFalse("the band trick went", "topInset" in swift || "headlineEnd" in swift)
+        assertTrue(".navigationTitle(\"Balance\")\n        // D-272" in swift)
+        assertTrue(".navigationBarTitleDisplayMode(.inline)" in swift.substringAfter(".navigationTitle(\"Balance\")").take(400))
+        assertTrue("ToolbarItem(placement: .principal) {\n                BalanceInlineTitle()\n                    .opacity(titleShown ? 1 : 0)" in swift)
+        assertFalse("LargeTitleScrim" in swift)
     }
 
-    /** An insight row's words on its surface, every theme: the title in textDim, the group in text, the amount in owing,
-     *  owed or text; the tile's glyph (owing, owed, accent) on its soft ground at 3:1 (a graphic). Norse's card is its
-     *  gradient (both stops); the others their surface. Aurora's glass over the sky is measured above. */
+    /** D-272: a fact's words on its soft surface, every theme: the title in textDim, the group in text, the amount in owing
+     *  or owed; the dot (owing, owed) a graphic at 3:1. Norse's surface is its card gradient (both stops); the others their
+     *  surface. Aurora's glass over the sky is measured above (the fade only darkens what is under it). */
     @Test
-    fun an_insight_rows_words_keep_their_floors_in_every_theme() {
+    fun a_facts_words_keep_their_floors_in_every_theme() {
         for (set in ThemeSet.entries) {
             val grounds = if (set == ThemeSet.NORSE) listOf(ThemeArt.color("norseCardTop"), ThemeArt.color("norseCardBottom")).map(::rgb)
             else listOf(rgb(Tok.surface.of(set)))
             for (g in grounds) {
                 for ((tok, floor) in listOf(Tok.text to 7.0, Tok.textDim to 4.5, Tok.owing to 4.5, Tok.owed to 4.5)) {
                     val r = ratio(q8(rgb(tok.of(set))), q8(g))
-                    assertTrue("$set ${tok.name} on the row: $r", r >= floor)
+                    assertTrue("$set ${tok.name} on the fact: $r", r >= floor)
                 }
-            }
-            for ((ink, soft) in listOf(Tok.owing to Tok.owingSoft, Tok.owed to Tok.owedSoft, Tok.accent to Tok.accentSoft)) {
-                val r = ratio(q8(rgb(ink.of(set))), q8(rgb(soft.of(set))))
-                assertTrue("$set ${ink.name} glyph on ${soft.name}: $r", r >= 3.0)
+                for (dot in listOf(Tok.owing, Tok.owed)) {
+                    val r = ratio(q8(rgb(dot.of(set))), q8(g))
+                    assertTrue("$set ${dot.name} dot: $r", r >= 3.0)
+                }
             }
         }
     }
 
-    /** The row is its own frosted surface, a button that opens its group or Your spending; the tile takes the panel shape
-     *  (one decision); keyed by kind so D-250's row motion animates growth. */
+    /** D-272: each fact a soft surface (no rim, shadow, edge or frame marks: decision 411's "no borders"), a button that
+     *  opens its group, the two in two columns appearing as one block (D-250's motion, iOS's `homeShape` key); Settle up
+     *  one filled primary pill (decision 411 supersedes 376's chip); the link to the Groups tab; no hero card in any theme. */
     @Test
-    fun the_rows_are_surfaces_keyed_by_kind() {
+    fun the_facts_are_soft_surfaces_and_settle_up_a_pill() {
         val o = kt("OverviewTab.kt")
-        val row = o.substringAfter("private fun InsightRow(").substringBefore("\n}\n")
-        assertTrue(".glassCard(dark, radius = BalanceHero.ROW_RADIUS, padding = 0)" in row)
-        assertTrue(".clip(ThemeArt.panelShape(theme, BalanceHero.TILE_RADIUS))" in row)
-        assertTrue("TabIcons.ArrowUp" in row && "TabIcons.ArrowDown" in row && "TabIcons.Calendar" in row)
-        assertTrue("role = Role.Button" in row)
+        val fact = o.substringAfter("private fun HeroFact(").substringBefore("\n}\n")
+        assertTrue(".glassCard(dark, radius = BalanceHero.FACT_RADIUS, padding = 0, soft = true)" in fact)
+        assertTrue("role = Role.Button" in fact)
+        assertTrue("Box(Modifier.size(BalanceHero.DOT.dp).background(ink, CircleShape))" in fact)
+        assertFalse("no icon tile", "TabIcons" in fact || "panelShape" in fact)
         val hero = o.substringAfter("private fun GrowingHero(").substringBefore("\n}\n")
-        assertTrue("MovingRows(rows, key = { it.kind.key }, spacing = BalanceHero.ROW_GAP.dp) { row, _ ->" in hero)
-        assertTrue("InsightRow(row, dark, onOpen = { row.groupId?.let(onOpenGroup) ?: onOpenSpending() })" in hero)
-        // Settle up: a real button with the chip's look and a 48 dp target (decision 376).
-        val chip = o.substringAfter("private fun HeroChip(").substringBefore("\n}\n")
-        assertTrue(".heightIn(min = BalanceHero.CHIP_TARGET.dp)" in chip)
-        assertTrue("Modifier.clickable(role = Role.Button, onClickLabel = BalanceHeroCopy.SETTLE_HINT, onClick = onClick)" in chip)
-        assertEquals(48, BalanceHero.CHIP_TARGET)
-        // In the card themes the hero keeps its card and art (their own art, decision 364).
-        assertTrue("Modifier.fillMaxWidth().heroArt(dark, ThemeArt.cardShape(theme)).padding(20.dp)" in hero)
+        assertTrue("MovingRows(if (facts.isEmpty()) emptyList() else listOf(facts), key = { \"facts\" }) { shown, _ ->" in hero)
+        assertTrue("for (f in shown) HeroFact(f, dark, Modifier.weight(1f).fillMaxHeight(), onOpen = { onOpenGroup(f.groupId) })" in hero)
+        assertTrue("a lone fact keeps its column", "if (shown.size == 1) Spacer(Modifier.weight(1f))" in hero)
+        assertTrue("OverviewCopy.SETTLE_UP, dark, compact = true, pill = true," in hero)
+        assertFalse("no hero card", "heroArt" in hero)
+        assertFalse("no chips", "HeroChip" in o)
+        assertTrue("the shape", "shape = if (pill) ThemeArt.pillShape(Appearance.theme) else ThemeArt.controlShape(Appearance.theme)," in kt("GroupScreens.kt"))
+        val link = o.substringAfter("private fun SeeAllLink(").substringBefore("\n}\n")
+        assertTrue(".heightIn(min = 48.dp)" in link)
+        assertTrue("color = Tok.groundAccent(dark)" in link)
+        assertTrue("onSeeGroups = { selectedName = HomeTab.GROUPS.name }," in kt("AppRoot.kt"))
+        // The soft surface drops every line and glow, in each theme.
+        val glass = kt("Aurora.kt").substringAfter("fun Modifier.glassCard(").substringBefore("\n}\n")
+        assertTrue("(if (soft) Modifier else Modifier.dropShadow(shape) {" in glass)
+        assertTrue(".then(if (soft) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = GlassLook.rim(dark)), shape))" in glass)
+        assertTrue(".then(if (soft) Modifier else Modifier.norseEdgeGlow(Tok.accent(dark), ThemeArt.m(\"chamfer\")))" in glass)
+        assertTrue(".then(if (soft) Modifier else Modifier.notchEdge(ThemeArt.color(\"norseEdge\"), ThemeArt.m(\"chamfer\")))" in glass)
         // The home read carries core's rows, from the overview it already made.
         assertTrue("ffiOverviewInsights(overview, named)" in o)
     }
