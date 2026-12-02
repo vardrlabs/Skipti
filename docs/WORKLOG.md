@@ -37,7 +37,9 @@ free; CodeQL green on main; not yet 12-15 (no CVE read).
   words, a matched Less-motion brightness pair, zero totals show settled (381). NOT deployed. Worktree removed.
 - Lock D-269 (worktree `.drafts/052/wt/d269`, branch `d269-key-lock`): plan `.drafts/052/lock/plan.md`, decisions 384 to
   386 and 394; Task 1 (seam, KeyHolder, mirrors, no behaviour change) DONE + Approved (a65e15d5; iOS 1133/0, JVM 1337/0,
-  39 sabotage); Task 2 (Android key-bound) running; Task 3 iOS twin next; Fable reviews before any release.
+  39 sabotage); Task 2 (Android key-bound) DONE (efad1ca8, 8b0f6f8e; JVM 1366/0, 69 sabotage; decision 395 PROVISIONAL:
+  a removed screen lock makes the ledger unopenable on that phone, honest copy chosen, yours on return); Task 3 iOS twin
+  running; then twin review, fix wave, gate, merge; Fable reviews before any release (the imported key, 395).
 - U4 D-267 stop point RESOLVED (decision 367): "When?" sets the creation's existing `timestampMs`; Edit shows it read
   only (revisions refuse unknown fields). No wire change.
 
