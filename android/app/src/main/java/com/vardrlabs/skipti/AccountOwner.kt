@@ -248,6 +248,9 @@ object LedgerErase {
             val file = File(vaultPath + suffix)
             if (file.exists() && !remove(file)) error("could not delete ${file.name}")
         }
+        // D-269 (decision 385): the vault's files are gone, so are its launch flags' mirrors (before the key, which can
+        // fail on its own: the mirror never outlives the vault it follows).
+        LaunchMirror.forget(vaultPath)
         keystore.destroy()
     }
 
@@ -266,9 +269,12 @@ object LedgerErase {
         erase(vaultPath, keystore, remove)
     }
 
-    /** The app's own erase (Settings, and the other-account screen): [signOutAndErase] with this phone's keystore. */
+    /** The app's own erase (Settings, and the other-account screen): [signOutAndErase] with this phone's keystore.
+     *  D-269: [context] is no longer read (the seam has the app's context); the erase button's call keeps its shape. */
+    @Suppress("UNUSED_PARAMETER")
     fun eraseThisPhone(context: android.content.Context, vaultPath: String) {
-        signOutAndErase(vaultPath, AndroidKeystore(context.applicationContext))
+        // D-269: the keystore an erase destroys comes from the one seam ([VaultKeys.forErase]), never made here.
+        signOutAndErase(vaultPath, VaultKeys.forErase(vaultPath))
     }
 
     /** D-184: true from a finished erase until the person dismisses the
@@ -352,6 +358,13 @@ object VaultRecoveryCopy {
             "not anyone with the file. That is the guarantee working. Sometimes the key is only out of reach for a " +
             "moment, after a restart or a restore, so try again first. Starting fresh erases this ledger for good: keep " +
             "it for last."
+    // D-269 fix wave (I4, decision 395): when the key went with the screen lock, trying again cannot bring it back, so the
+    // paragraph says so in place of its try-again-first sentence. The same words on both phones; Task 4 owns them.
+    const val EXPLAIN_KEY_GONE =
+        "Your entries are encrypted with a key held by this device. Without that key nobody can read them: not Vardr " +
+            "Labs, not anyone with the file. That is the guarantee working. This key cannot come back on this phone, so trying " +
+            "again will not open it. Starting fresh erases this ledger for good, and an export or a synced copy can fill " +
+            "the new one."
     const val TRY_AGAIN = "Try again"
     const val RETRY_FAILED = "Tried again just now. It still will not open."
     const val START_FRESH = "Start fresh"
@@ -360,6 +373,9 @@ object VaultRecoveryCopy {
     const val ERASE = "Erase and start fresh"
     const val CANCEL = "Cancel"
     const val WRONG_KEY = "The key that opens this ledger is not on this device."
+
+    /** The paragraph for [reason]: the key-gone cause has its own, without the try-again-first sentence. */
+    fun explain(reason: String): String = if (reason == AppLockCopy.KEY_GONE) EXPLAIN_KEY_GONE else EXPLAIN
 
     /** The honest name for why the vault would not open, iOS's `describe`: a wrong key is the one people meet (the
      *  database survived and the key did not: a restored backup, a cleared keystore). */
@@ -441,6 +457,10 @@ object VaultRecovery {
     fun noteShown(step: Step, note: Note?): Note? =
         if (step == Step.CONFIRM && note == Note.RETRY_FAILED) null else note
 
+    /** Verification (3): Try again is the screen's primary action, except when the key went with the screen lock: the
+     *  paragraph says trying again will not open it, so neither button leads there (Start fresh still only asks). */
+    fun retryLeads(reason: String): Boolean = reason != AppLockCopy.KEY_GONE
+
     /** One attempt at a time: a tap while a retry or an erase runs does nothing (iOS's busy flag). */
     class Busy {
         var working by mutableStateOf(false)
@@ -483,7 +503,7 @@ fun VaultRecoveryScreen(reason: String, note: VaultRecovery.Note?, busy: Boolean
             Box(Modifier.fillMaxWidth().height(1.dp).background(Tok.hairline(dark)))
             Text(VaultRecoveryCopy.TITLE, style = Type.display(dark).copy(fontSize = TypeScale.lockTitle.sp))
             Text(reason, style = Type.bodyDim(dark))
-            Text(VaultRecoveryCopy.EXPLAIN, style = Type.body(dark))
+            Text(VaultRecoveryCopy.explain(reason), style = Type.body(dark))
             if (step == VaultRecovery.Step.CONFIRM) {
                 Text(VaultRecoveryCopy.WARNING, style = Type.body(dark).copy(color = Tok.owed(dark)))
             }
@@ -496,7 +516,11 @@ fun VaultRecoveryScreen(reason: String, note: VaultRecovery.Note?, busy: Boolean
                 SecondaryAction(VaultRecoveryCopy.CANCEL, dark, enabled = !busy) { step = VaultRecovery.Step.EXPLAIN }
             } else {
                 // A9: trying again is the first thing offered; starting fresh is the last resort and only asks.
-                PrimaryAction(VaultRecoveryCopy.TRY_AGAIN, dark, enabled = !busy) { onRetry() }
+                if (VaultRecovery.retryLeads(reason)) {
+                    PrimaryAction(VaultRecoveryCopy.TRY_AGAIN, dark, enabled = !busy) { onRetry() }
+                } else {
+                    SecondaryAction(VaultRecoveryCopy.TRY_AGAIN, dark, enabled = !busy) { onRetry() }
+                }
                 SecondaryAction(VaultRecoveryCopy.START_FRESH, dark, enabled = !busy) { step = VaultRecovery.Step.CONFIRM }
             }
         }

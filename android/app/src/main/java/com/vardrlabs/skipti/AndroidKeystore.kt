@@ -40,9 +40,12 @@ class AndroidKeystore(private val context: Context) : SkiptiKeystore {
         cipher.init(Cipher.ENCRYPT_MODE, keystoreKey(generate = true))
         val sealed = cipher.doFinal(key)
         val iv = cipher.iv
-        prefs().edit()
+        // D-269 Task 2: durable before provision returns (commit, not apply): turning the lock off deletes the bound
+        // record only after this record reads back, and an asynchronous write could still be lost to a crash then.
+        val written = prefs().edit()
             .putString(PREF_WRAPPED, b64(iv) + ":" + b64(sealed))
-            .apply()
+            .commit()
+        check(written) { "the wrapped vault key was not written" }
     }
 
     override fun load(): ByteArray? {
@@ -59,7 +62,7 @@ class AndroidKeystore(private val context: Context) : SkiptiKeystore {
     }
 
     override fun destroy() {
-        prefs().edit().clear().apply()
+        prefs().edit().clear().commit()
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         ks.deleteEntry(ALIAS)
     }

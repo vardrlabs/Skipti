@@ -172,7 +172,7 @@ extension LedgerStore {
     /// opened, in the records' own time (so a phone's clock cannot hide
     /// anything). This phone's own, never synced.
     func activitySeenUpTo() -> UInt64 {
-        guard let vault = try? VaultGate.open(path: path, keystore: KeychainKeystore()) else { return 0 }
+        guard let vault = try? VaultGate.open(path: path) else { return 0 }
         defer { try? vault.closeVault() }
         guard let data = try? vault.kvGet(key: Self.activitySeenKey),
               let text = String(data: data, encoding: .utf8) else { return 0 }
@@ -180,7 +180,7 @@ extension LedgerStore {
     }
 
     func setActivitySeenUpTo(_ ms: UInt64) throws {
-        let vault = try VaultGate.open(path: path, keystore: KeychainKeystore())
+        let vault = try VaultGate.open(path: path)
         defer { try? vault.closeVault() }
         try vault.kvSet(key: Self.activitySeenKey, value: Data(String(ms).utf8))
     }

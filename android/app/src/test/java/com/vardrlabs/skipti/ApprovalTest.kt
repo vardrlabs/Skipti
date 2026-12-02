@@ -1138,7 +1138,8 @@ class ApprovalTest {
             assertFalse(PushRoute.isInvite(other) || PushRoute.isDevice(other))
         }
         val service = slice(main("Push.kt"), "    override fun onMessageReceived(message: RemoteMessage) {", "\n    }\n")
-        inOrder(service, "Push.show(", "if (PushRoute.isApproved { message.data[it] }) Approval.approvedPushArrived(store())")
+        // D-269 (decision 385): the approval is read only when the vault can open (KeyBoundLockTest pins the wait).
+        inOrder(service, "Push.show(", "if (PushRoute.isApproved { message.data[it] }) LockedPaths.approvedPush(waits()) { Approval.approvedPushArrived(store()) }")
         // In front, an approved push is drawn like any other, opening MainActivity with no route.
         val show = slice(main("Push.kt"), "    fun show(", "\n    }\n")
         inOrder(show, "Intent(context, MainActivity::class.java)", "if (target != null) {", "} else if (group != null) {", ".setContentTitle(title)", ".setContentText(body)")

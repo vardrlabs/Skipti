@@ -123,7 +123,9 @@ class AccountOwnerTest {
         val root = File("src/main/java/com/vardrlabs/skipti/AppRoot.kt").readText()
         // D-245: goOn also takes whether the welcome shows (read from the vault by the same two paths).
         val goOn = root.substringAfter("fun goOn(opened: VaultRecovery.Launch.Opened, welcomeShows: Boolean) {").substringBefore("\n    }\n")
-        assertTrue("the lock for a ledger opened before", "if (opened.launchedBefore) AppLock.launch(context)" in goOn)
+        // D-269: the lock for a ledger opened before is decided in onCreate, before the vault opens; goOn runs after it.
+        assertTrue("the lock for a ledger opened before", "AppLock.launch(applicationContext, CloudSync.vaultPathOf(applicationContext))" in root)
+        assertFalse("never again in goOn", "AppLock.launch(" in goOn)
         assertTrue("the screen goes", "vaultScreen = null" in goOn)
         assertEquals("the launch and the retry both go on through it", 2, Regex("""goOn\(""").findAll(root).count() - 1)
         val retry = root.substringAfter("onRetry = {").substringBefore("onErase = {")
@@ -232,10 +234,12 @@ class AccountOwnerTest {
         // The shell: the recovery erase and the deliberate erase are the same call; nothing erases without signing out.
         val root = File("src/main/java/com/vardrlabs/skipti/AppRoot.kt").readText()
         val shown = root.substringAfter("vaultScreen?.let { screen ->").substringBefore("        return\n")
-        assertTrue("the recovery erase signs out", "VaultRecovery.erase(screen.reason) { LedgerErase.signOutAndErase(vaultPath, AndroidKeystore(context.applicationContext)) }" in shown)
+        // D-269: the erase's keystore comes from the one seam (VaultKeys.forErase); the call is otherwise unchanged.
+        assertTrue("the recovery erase signs out", "VaultRecovery.erase(screen.reason) { LedgerErase.signOutAndErase(vaultPath, VaultKeys.forErase(vaultPath)) }" in shown)
         val owner = File("src/main/java/com/vardrlabs/skipti/AccountOwner.kt").readText()
         val deliberate = owner.substringAfter("fun eraseThisPhone(").substringBefore("\n    }\n")
-        assertTrue("the deliberate erase is the same operation", "signOutAndErase(vaultPath, AndroidKeystore(context.applicationContext))" in deliberate)
+        // D-269: the keystore from the one seam.
+        assertTrue("the deliberate erase is the same operation", "signOutAndErase(vaultPath, VaultKeys.forErase(vaultPath))" in deliberate)
         val both = owner.substringAfter("fun signOutAndErase(").substringBefore("\n    }\n")
         assertTrue("sign out, then erase", Regex("""signOut\(\)\s*\n\s*erase\(vaultPath, keystore, remove\)""").containsMatchIn(both))
         val app = AppSources.walk().filter { it.isFile && it.extension == "kt" }
@@ -279,7 +283,8 @@ class AccountOwnerTest {
         val src = File("src/main/java/com/vardrlabs/skipti/AccountOwner.kt").readText()
         val screen = src.substringAfter("fun VaultRecoveryScreen(").substringBefore("\n}\n")
         assertEquals("onErase is called once", 1, screen.split("onErase()").size - 1)
-        assertEquals("onRetry is called once", 1, screen.split("onRetry()").size - 1)
+        // Verification (3): one Try again per branch (primary, or secondary for the key-gone cause).
+        assertEquals("onRetry is called by Try again alone", 2, screen.split("onRetry()").size - 1)
         val confirm = screen.substringAfter("if (step == VaultRecovery.Step.CONFIRM) {").substringBefore("} else {")
         assertTrue("from the erase button of the confirm step", "PrimaryAction(VaultRecoveryCopy.ERASE, dark, enabled = !busy, tint = Tok.owed(dark)) { onErase() }" in confirm)
         assertTrue("Cancel goes back", "SecondaryAction(VaultRecoveryCopy.CANCEL, dark, enabled = !busy) { step = VaultRecovery.Step.EXPLAIN }" in confirm)
@@ -293,7 +298,8 @@ class AccountOwnerTest {
         assertTrue("a failed erase in owed, the retry line dim",
             "if (shown == VaultRecovery.Note.ERASE_FAILED) Tok.owed(dark) else Tok.textDim(dark)" in screen)
         // iOS's order: kicker, hairline, title, reason, explanation, warning, note, buttons.
-        val order = listOf("VaultRecoveryCopy.KICKER", "Tok.hairline(dark)", "VaultRecoveryCopy.TITLE", "Text(reason", "VaultRecoveryCopy.EXPLAIN",
+        // D-269 fix wave (I4): the paragraph is chosen by the reason (the key-gone cause has its own).
+        val order = listOf("VaultRecoveryCopy.KICKER", "Tok.hairline(dark)", "VaultRecoveryCopy.TITLE", "Text(reason", "VaultRecoveryCopy.explain(reason)",
             "VaultRecoveryCopy.WARNING", "VaultRecovery.noteShown(step, note)", "VaultRecoveryCopy.ERASE")
         assertEquals(order, order.sortedBy { screen.indexOf(it) })
         assertEquals("Ledger unavailable", VaultRecoveryCopy.KICKER)
@@ -325,6 +331,7 @@ class AccountOwnerTest {
         assertEquals(ios("kicker"), VaultRecoveryCopy.KICKER)
         assertEquals(ios("title"), VaultRecoveryCopy.TITLE)
         assertEquals(ios("explain"), VaultRecoveryCopy.EXPLAIN)
+        assertEquals(ios("explainKeyGone"), VaultRecoveryCopy.EXPLAIN_KEY_GONE)
         assertEquals(ios("tryAgain"), VaultRecoveryCopy.TRY_AGAIN)
         assertEquals(ios("retryFailed"), VaultRecoveryCopy.RETRY_FAILED)
         assertEquals(ios("startFresh"), VaultRecoveryCopy.START_FRESH)

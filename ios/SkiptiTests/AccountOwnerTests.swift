@@ -191,15 +191,18 @@ final class AccountOwnerTests: XCTestCase {
         // deliberate erase is the same operation; nothing erases without signing out.
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let shell = try String(contentsOf: app.appendingPathComponent("Skipti/App/SkiptiApp.swift"), encoding: .utf8)
+        // D-269: the erase's keystore comes from the one seam (`VaultKeys.forErase`); the call is otherwise unchanged.
         XCTAssertTrue(shell.contains("""
-            let kept = VaultRecovery.erase(vaultPath: db.path, reason: reason, keystore: KeychainKeystore(), signOut: {
+            let kept = VaultRecovery.erase(vaultPath: db.path, reason: reason, keystore: VaultKeys.forErase(path: db.path), signOut: {
                             DispatchQueue.main.sync { MainActor.assumeIsolated { Account.shared.signOut() } }
                         })
             """), "the recovery erase signs out")
         let owner = try String(contentsOf: app.appendingPathComponent("Skipti/App/AccountOwner.swift"), encoding: .utf8)
         let deliberate = try XCTUnwrap(owner.components(separatedBy: "static func eraseThisPhone() throws {").last?
             .components(separatedBy: "\n    }\n").first)
-        XCTAssertTrue(deliberate.contains("try signOutAndErase(vaultPath: LedgerStore.defaultStore().path, keystore: KeychainKeystore(),"))
+        // D-269: this phone's vault, its keystore from the one seam (`VaultKeys.forErase`).
+        XCTAssertTrue(deliberate.contains("let path = LedgerStore.defaultStore().path\n"))
+        XCTAssertTrue(deliberate.contains("try signOutAndErase(vaultPath: path, keystore: VaultKeys.forErase(path: path),"))
         XCTAssertTrue(deliberate.contains("signOut: { Account.shared.signOut() })"))
         let both = try XCTUnwrap(owner.components(separatedBy: "static func signOutAndErase(").last?
             .components(separatedBy: "\n    }\n").first)
@@ -245,7 +248,8 @@ final class AccountOwnerTests: XCTestCase {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let view = try String(contentsOf: app.appendingPathComponent("Skipti/App/VaultRecoveryView.swift"), encoding: .utf8)
         let body = try XCTUnwrap(view.components(separatedBy: "struct VaultRecoveryView: View {").last)
-        let retry = try XCTUnwrap(body.range(of: "Button(VaultRecoveryCopy.tryAgain) { onRetry() }\n                        .buttonStyle(PrimaryButtonStyle())"))
+        // Verification (3): the primary Try again sits in the retryLeads branch (the key-gone cause has a secondary one).
+        let retry = try XCTUnwrap(body.range(of: "Button(VaultRecoveryCopy.tryAgain) { onRetry() }\n                            .buttonStyle(PrimaryButtonStyle())"))
         let fresh = try XCTUnwrap(body.range(of: "Button(VaultRecoveryCopy.startFresh) { confirming = true }\n                        .buttonStyle(SecondaryButtonStyle())"))
         XCTAssertLessThan(retry.lowerBound, fresh.lowerBound, "Try again comes first")
         XCTAssertEqual(body.components(separatedBy: "onReset()").count - 1, 1, "one erase")
@@ -257,14 +261,16 @@ final class AccountOwnerTests: XCTestCase {
         // disabled (dimmed, deaf to taps) while an attempt works.
         XCTAssertTrue(body.contains("if let note = VaultRecovery.shown(note, confirming: confirming) {"))
         XCTAssertFalse(body.contains("if let note {"))
-        XCTAssertEqual(body.components(separatedBy: "Button(VaultRecoveryCopy.").count - 1, 4, "four buttons")
-        XCTAssertEqual(body.components(separatedBy: "                        .disabled(busy)\n").count - 1, 4, "each one waits")
+        // Verification (3): four buttons, Try again drawn in two styles (primary, or secondary for the key-gone cause).
+        XCTAssertEqual(body.components(separatedBy: "Button(VaultRecoveryCopy.").count - 1, 5, "four buttons, Try again in two styles")
+        XCTAssertEqual(body.components(separatedBy: ".disabled(busy)\n").count - 1, 5, "each one waits")
 
         let shell = try String(contentsOf: app.appendingPathComponent("Skipti/App/SkiptiApp.swift"), encoding: .utf8)
         let reset = try XCTUnwrap(shell.components(separatedBy: "    private func resetVault() {").last?.components(separatedBy: "\n    }\n").first)
         XCTAssertFalse(reset.contains("try?"), "a failed erase is never swallowed")
         XCTAssertTrue(reset.hasPrefix("\n        guard vaultAttempts.begin() else { return }\n"), "one attempt at a time")
-        XCTAssertTrue(reset.contains("let kept = VaultRecovery.erase(vaultPath: db.path, reason: reason, keystore: KeychainKeystore(), signOut: {"))
+        // D-269: the keystore from the one seam.
+        XCTAssertTrue(reset.contains("let kept = VaultRecovery.erase(vaultPath: db.path, reason: reason, keystore: VaultKeys.forErase(path: db.path), signOut: {"))
         XCTAssertTrue(reset.contains("vaultAttempts.end()\n                if let kept {\n                    vaultNote = kept.note\n                    return\n                }"))
         XCTAssertTrue(shell.contains("onRetry: { loadGate(retry: true) }"))
         XCTAssertTrue(shell.contains("busy: vaultAttempts.busy"))
@@ -285,6 +291,7 @@ final class AccountOwnerTests: XCTestCase {
             return decl.components(separatedBy: "\"").enumerated().filter { $0.offset % 2 == 1 }.map(\.element).joined()
         }
         XCTAssertEqual(kotlinString("EXPLAIN"), VaultRecoveryCopy.explain)
+        XCTAssertEqual(kotlinString("EXPLAIN_KEY_GONE"), VaultRecoveryCopy.explainKeyGone)
         XCTAssertEqual(kotlinString("TRY_AGAIN"), VaultRecoveryCopy.tryAgain)
         XCTAssertEqual(kotlinString("RETRY_FAILED"), VaultRecoveryCopy.retryFailed)
         for line in [VaultRecoveryCopy.explain, VaultRecoveryCopy.eraseWarning, VaultRecoveryCopy.retryFailed, VaultRecoveryCopy.tryAgain] {

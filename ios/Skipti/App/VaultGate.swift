@@ -15,6 +15,12 @@ import Foundation
 enum VaultGate {
     private static let lock = NSLock()
 
+    /// D-269: the app's only open. The keystore comes from `VaultKeys.forOpen(path:)` (the Keychain today), so a test
+    /// reaches every open path through one seam; no app file passes its own keystore (KeyLockTests counts it).
+    static func open(path: String) throws -> SkiptiVault {
+        try open(path: path, keystore: VaultKeys.forOpen(path: path))
+    }
+
     static func open(path: String, keystore: SkiptiKeystore) throws -> SkiptiVault {
         lock.lock()
         defer { lock.unlock() }

@@ -234,7 +234,8 @@ class StoreShotsTest {
         // The account is only ever read (the refusal), never written or signed in.
         assertEquals(listOf("Account.readOwner("), Regex("""Account\.\w+\(?""").findAll(file).map { it.value }.distinct().toList())
         val root = main("AppRoot.kt")
-        assertTrue("no CloudSync for a proof", root.contains("if (proofArg() == null) {\n            // D-192: coming to the front reaches the cloud sync"))
+        // D-269: nor while locked (decision 344).
+        assertTrue("no CloudSync for a proof", root.contains("if (proofArg() == null && !AppLock.locked) {\n            // D-192: coming to the front reaches the cloud sync"))
         assertTrue("no lock for a proof", root.contains("super.onStart()\n        if (proofArg() != null) return"))
         val store = tempStore()
         StoreShots.seed(store, late, ZoneOffset.UTC)
