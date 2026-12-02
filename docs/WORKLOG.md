@@ -25,7 +25,8 @@ Newest session log entries go at the bottom.
    `.drafts/052/wt/d273`, head cc219937): reviewed, fix wave, verify done, README fixed. NEXT after D-272 merges: merge
    main into d273 (pbxproj conflicts insertion-only: keep both, check ids unique), full gate, records (its calls in
    `.drafts/052/d273/decisions-draft.md`, deploy-day list `deploy-day.md`), merge.
-3. **D-274 the new dog** (decision 414; approved rig `.drafts/052/dog/dog-rig.json`, artboard copy
+3. **ON HOLD (decision 417): the end scene is redrawn in a FRESH session to the founder's reference (girl
+   silhouette, starry sky; brief `.drafts/053/scene/brief.md`), which decides whether the dog stays. Then:** D-274 the new dog (decision 414; approved rig `.drafts/052/dog/dog-rig.json`, artboard copy
    `Dog-approved.dc.html`, tools rig.mjs/build.mjs/check.mjs): NOT STARTED. Branch from the merged D-272 tip; port to
    both phones through `.drafts/052/u5/scene.py` tables (13 parts, a hips group, 16 anims, keys baked linear; parts
    drawn as one ink with rim passes).
