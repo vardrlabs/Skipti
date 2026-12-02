@@ -2277,9 +2277,11 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   the page 1 amount scales like a large title; the finish line's figures are tabular through the type system; the day
   picker's first weekday follows the phone's locale (Android's too). Twin differences recorded, not hidden: iOS 26
   draws its own soft scroll edge where Android fills the bar's ground; the finish sits in the + sheet (iOS presents Add
-  as a sheet); at the largest sizes both phones shrink an amount (to 0.5) and a two-line label (to 0.6), never cut it
-  (Corrected in D-267's fix wave: Android clipped them with no ellipsis, which the twin review found); iOS's largest size (AX5) is beyond Android's 2.0 and can break a tile name mid-word there (compared at AX2
-  they match); Add keeps a VoiceOver hint Android lacks (to be added on Android in the fix wave). Status: in D-267.
+  as a sheet); at the largest sizes both phones shrink the card amount (to 0.3) and a two-line label (to 0.6), never cut
+  it (Corrected in D-267's fix wave: Android clipped them with no ellipsis, which the twin review found, and iOS's
+  re-look at AX5 cut "$1,234,567.89" at 0.5, so the twin floor went to 0.3); iOS's largest size (AX5) is beyond Android's 2.0 and can break a tile name mid-word there (compared at AX2
+  they match; still cut at AX5 only, recorded: an 11-digit card amount even at 0.3, page 1's amount once it loses
+  focus, page 2's "Add expense" label, tile names breaking mid-word); Add keeps a VoiceOver hint Android lacks (to be added on Android in the fix wave). Status: in D-267.
 - **391 (D-267, mine; the twin review's triage):** fixed in the wave: Android gets decision 387's held Add for a blank
   Percent row and one share for anyone brought into Shares (tapped back in, made the payer, or after a ledger change, a
   new group or a reload), with twin tests and sabotage; iOS's chevron in the label colour; Android auto-sizes the card
