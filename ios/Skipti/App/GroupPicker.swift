@@ -261,6 +261,8 @@ struct PeopleScreen: View {
                         VStack(alignment: .leading, spacing: 8) {
                             header(InviteCopy.section)
                             CardCaption(line)
+                            // D-266: while the account waits, "Ask for approval" under the line.
+                            AskForApproval(top: 4)
                         }
                     } else if !invitable.isEmpty && !isCopy {
                         VStack(alignment: .leading, spacing: 8) {

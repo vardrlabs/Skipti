@@ -173,6 +173,106 @@ enum PushCopy {
     static let fetching = "Bringing in this expense…"
 }
 
+/// D-266 (decisions 336, 353): the words of the one-time step after sign-in. Android's twin `NotifyStepCopy` (Push.kt)
+/// is checked against these lines by its parity test (AccountTest), so each stays one literal on one line.
+enum NotifyStepCopy {
+    static let title = "Turn on notifications?"
+    static let body = "Hear when someone adds, changes or deletes an expense in your groups, and when your account is approved."
+    static let turnOn = "Turn on notifications"
+    static let notNow = "Not now"
+    /// Where the Notifications card lives: the You tab, Profile and account (SettingsMap).
+    static let hint = "You can change this later in You, Profile and account, Notifications."
+}
+
+/// D-266 (decision 336): whether the sign-in flow shows the notifications step: only while the system has not decided
+/// (`notDetermined`) and "Not now" was never tapped (`asked`, this phone's own mark: the system keeps no record of it).
+/// Android's twin also skips phones below Android 13, which need no permission.
+enum NotifyStep {
+    static let askedKey = "push.step-asked"
+
+    static func shows(status: UNAuthorizationStatus, asked: Bool) -> Bool { status == .notDetermined && !asked }
+
+    static var asked: Bool { UserDefaults.standard.bool(forKey: askedKey) }
+
+    static func markAsked() { UserDefaults.standard.set(true, forKey: askedKey) }
+}
+
+/// D-266: the step's tile and glyph sizes (the mock-up's 64 and 30; Android's `NotifyStepArt`).
+enum NotifyStepArt {
+    static let tile: CGFloat = 64
+    static let glyph: CGFloat = 30
+}
+
+/// D-266 (decisions 336, 353): the one-time step between the username step and "You're signed in": the bell, the title,
+/// why, "Turn on notifications" (the system's prompt, then on whatever the answer) and "Not now" (on, and it counts as
+/// asked), and where to change it later. No back button (as the confirmation). Android's twin is `NotificationsStep` in
+/// Push.kt.
+struct NotificationsStep: View {
+    var onDone: () -> Void
+    @State private var asking = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Spacer(minLength: 0)
+            BellTile()
+            Text(verbatim: NotifyStepCopy.title)
+                .font(TypeRole.display(TypeScale.displayName))
+                .foregroundStyle(Tokens.text)
+                .multilineTextAlignment(.center)
+            Text(verbatim: NotifyStepCopy.body)
+                .font(TypeRole.body())
+                .foregroundStyle(Tokens.textDim)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 10) {
+                Button {
+                    guard !asking else { return }
+                    asking = true
+                    NotifyStep.markAsked()
+                    Task {
+                        await Push.shared.askPermission()
+                        onDone()
+                    }
+                } label: { Text(verbatim: NotifyStepCopy.turnOn) }
+                    .buttonStyle(PrimaryButtonStyle())
+                Button {
+                    NotifyStep.markAsked()
+                    onDone()
+                } label: { Text(verbatim: NotifyStepCopy.notNow) }
+                    .buttonStyle(SecondaryButtonStyle())
+            }
+            Text(verbatim: NotifyStepCopy.hint)
+                .font(TypeRole.body(TypeScale.detail))
+                .foregroundStyle(Tokens.textDim)
+                .multilineTextAlignment(.center)
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .auroraBackground()
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// D-266: the step's bell, Lucide `bell` in the accent on the theme's tile (as You's row tiles, at 64 with a 30 glyph:
+/// the mock-up's). Decorative. Android's twin is `BellTile` in Push.kt.
+struct BellTile: View {
+    var body: some View {
+        let kind = TileShape.of(AppearanceState.shared.theme, person: false)
+        let size = NotifyStepArt.tile
+        let shape = TileClip.shape(kind, size: size)
+        let drawn = TileClip.drawnSide(kind, size: size)
+        LucideIcon(glyph: .bell, size: NotifyStepArt.glyph)
+            .foregroundStyle(Tokens.accent)
+            .frame(width: drawn, height: drawn)
+            .background(Tokens.accentSoft, in: shape)
+            .overlay { TileClip.edge(kind) }
+            // The whole drawn side is the footprint (no frame back down to `size`): Norse's diamond (64 x sqrt 2) keeps
+            // its distance from the title.
+            .accessibilityHidden(true)
+    }
+}
+
 /// The phone's side of push: FCM's token in this phone's device document
 /// while signed in with sync on, the permission, and taps.
 @MainActor
@@ -338,8 +438,8 @@ final class Push: NSObject, ObservableObject, UNUserNotificationCenterDelegate, 
         }
     }
 
-    /// Asks once, at a moment that explains itself (inviting someone, joining
-    /// a group, or the Settings row); never at launch.
+    /// Asks the system once it has not decided: from the notifications step right after sign-in (D-266, decision 336;
+    /// it replaced D-196's moments after inviting and joining) or the Settings card's button; never at launch.
     func askPermission() async {
         let center = UNUserNotificationCenter.current()
         guard await center.notificationSettings().authorizationStatus == .notDetermined else { return }

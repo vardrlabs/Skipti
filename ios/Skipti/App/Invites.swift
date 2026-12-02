@@ -441,8 +441,6 @@ struct InviteScreen: View {
         copied = false
         do {
             phase = .ready(try await Invites.create(store: store, group: group, member: member))
-            // D-196: the moment pushes start to matter: someone may join.
-            await Push.shared.askPermission()
         } catch {
             phase = .failed(InviteCopy.failure(error), retry: InviteCopy.canRetry(error))
         }
@@ -624,8 +622,6 @@ struct JoinScreen: View {
             let group = try await Invites.accept(link: link, offer: offer, store: store)
             try? store.selectGroup(id: group)
             phase = .joined(group, name: offer.groupName)
-            // D-196: and now this group's news can reach you.
-            await Push.shared.askPermission()
         } catch {
             phase = Self.failed(error, group: offer.groupName)
         }
@@ -652,8 +648,50 @@ struct ApprovalJoinBlock: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(verbatim: title).font(TypeRole.display(28)).foregroundStyle(Tokens.text)
             Text(verbatim: words).font(TypeRole.body()).foregroundStyle(Tokens.textDim)
+            // D-266: while the account waits, "Ask for approval" under the words.
+            AskForApproval()
             Button { onDone() } label: { Text(verbatim: ApprovalCopy.done) }
                 .buttonStyle(PrimaryButtonStyle())
         }
+    }
+}
+
+/// D-266 (decisions 341, 353): "Ask for approval" (secondary), its hint, and, when no mail app takes the email, the line
+/// that says where to write. Draws nothing unless the signed-in account waits (`ApprovalAsk.shows`), so it is absent
+/// without an account and gone once approved. The email opens in the phone's own mail app (`mailto` through `openURL`,
+/// the result checked, as About's security email does); SKIPTI sends nothing. Android's twin is `AskForApproval` in
+/// Invites.kt.
+struct AskForApproval: View {
+    /// Space above the block, inside it (an empty block keeps none).
+    var top: CGFloat = 0
+    @Environment(\.openURL) private var openURL
+    @State private var noMail: String?
+
+    var body: some View {
+        // Both are @Observable: reading them here redraws the block when either changes.
+        if ApprovalAsk.shows(signedIn: Account.shared.isSignedIn, state: Approval.shared.state) {
+            VStack(alignment: .leading, spacing: 10) {
+                Button { ask() } label: { Text(verbatim: ApprovalCopy.ask) }
+                    .buttonStyle(SecondaryButtonStyle())
+                CardCaption(ApprovalCopy.askHint)
+                if let noMail {
+                    Text(verbatim: noMail)
+                        .font(TypeRole.body(14))
+                        .foregroundStyle(Tokens.owed)
+                }
+            }
+            .padding(.top, top)
+        }
+    }
+
+    private func ask() {
+        guard let uid = Account.shared.uid else { return }
+        // The name the admin page shows (requestApproval sends the same one).
+        let name = CloudProfile.cloudName((try? LedgerStore.defaultStore().loadSelf())?.name)
+        guard let mail = URL(string: ApprovalMail.url(phone: ApprovalMail.phone, name: name, uid: uid)) else {
+            noMail = ApprovalCopy.noMail(uid: uid)
+            return
+        }
+        openURL(mail) { accepted in noMail = accepted ? nil : ApprovalCopy.noMail(uid: uid) }
     }
 }

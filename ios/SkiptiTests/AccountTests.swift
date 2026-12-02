@@ -1,4 +1,5 @@
 import FirebaseFirestore
+import UserNotifications
 import XCTest
 @testable import Skipti
 
@@ -786,6 +787,64 @@ final class AccountTests: XCTestCase {
         XCTAssertEqual(PushCopy.turnOn, "Turn on notifications")
         XCTAssertEqual(PushCopy.openSettings, "Open phone settings")
         XCTAssertEqual(PushCopy.fetching, "Bringing in this expense…")
+    }
+
+    // MARK: - D-266 (decisions 336, 353): the one-time notifications step after sign-in
+
+    private func app(_ file: String) throws -> String {
+        try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Skipti/App/\(file)"), encoding: .utf8)
+    }
+
+    /// Shown only while the system has not decided and "Not now" was never tapped (this phone's own mark). Android's
+    /// twin also skips phones below Android 13.
+    func testTheNotificationsStepShowsOnceAndOnlyWhileUndecided() throws {
+        XCTAssertTrue(NotifyStep.shows(status: .notDetermined, asked: false))
+        XCTAssertFalse(NotifyStep.shows(status: .notDetermined, asked: true), "Not now: never again")
+        for status: UNAuthorizationStatus in [.authorized, .denied, .provisional, .ephemeral] {
+            XCTAssertFalse(NotifyStep.shows(status: status, asked: false), "decided: \(status.rawValue)")
+        }
+        XCTAssertEqual(NotifyStep.askedKey, "push.step-asked")
+        // Both buttons mark it asked; Turn on shows the system prompt and moves on with whatever it answers.
+        let push = try app("Push.swift")
+        let step = push.components(separatedBy: "struct NotificationsStep: View {")[1].components(separatedBy: "\n}\n")[0]
+        XCTAssertEqual(step.components(separatedBy: "NotifyStep.markAsked()").count - 1, 2)
+        let turnOn = step.components(separatedBy: "Text(verbatim: NotifyStepCopy.turnOn)")[0]
+        XCTAssertTrue(turnOn.contains("await Push.shared.askPermission()\n                        onDone()"))
+        // Decided once at the sign-in itself, from the system's status and the mark.
+        XCTAssertTrue(try app("SignInScreen.swift").contains(
+            "notifyOwed = NotifyStep.shows(status: status, asked: NotifyStep.asked)"))
+    }
+
+    func testTheNotificationsStepWordsMatchAndroid() {
+        XCTAssertEqual(NotifyStepCopy.title, "Turn on notifications?")
+        XCTAssertEqual(NotifyStepCopy.body, "Hear when someone adds, changes or deletes an expense in your groups, and when your account is approved.")
+        XCTAssertEqual(NotifyStepCopy.turnOn, "Turn on notifications")
+        XCTAssertEqual(NotifyStepCopy.notNow, "Not now")
+        XCTAssertEqual(NotifyStepCopy.hint, "You can change this later in You, Profile and account, Notifications.")
+        // The hint names the real place: the You tab, its Profile and account page, the Notifications card.
+        XCTAssertEqual(SettingsSection.profileAccount.title, "Profile and account")
+        XCTAssertEqual(PushCopy.title, "Notifications")
+    }
+
+    /// D-196's asks after creating an invite, inviting a person found on SKIPTI and joining a group are gone: the step
+    /// after sign-in asks (decision 336). The only other ask is the Settings card's own button.
+    func testD196sAsksAfterInvitesAndJoinsAreGone() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Skipti/App")
+        var askers: [String: Int] = [:]
+        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where name.hasSuffix(".swift") {
+            let text = try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)
+            let n = text.components(separatedBy: "askPermission()").count - 1
+            if n > 0 { askers[name] = n }
+        }
+        // Push.swift: the declaration, the Settings card and the step.
+        XCTAssertEqual(askers, ["Push.swift": 3])
+        let push = try app("Push.swift")
+        XCTAssertTrue(push.contains("func askPermission() async {"))
+        // The step is reached only from the sign-in page (a signed-in account), never at launch.
+        let signIn = try app("SignInScreen.swift")
+        XCTAssertTrue(signIn.contains("NotificationsStep { notifyOwed = false }"))
     }
 
     // MARK: - D-197: finding people
