@@ -35,11 +35,13 @@ free; CodeQL green on main; not yet 12-15 (no CVE read).
   decisions 372 to 376, 380 to 383, 388, 389, 392, 393. For the founder (BUILD-LOG section 4): soft scrim patches (0.50 is
   0.02 over the floor), curtain hue green vs the prototype's grey-cyan, the prototype itself fails the floors under its
   words, a matched Less-motion brightness pair, zero totals show settled (381). NOT deployed. Worktree removed.
-- Lock D-269 (worktree `.drafts/052/wt/d269`, branch `d269-key-lock`): plan `.drafts/052/lock/plan.md`, decisions 384 to
-  386 and 394; Task 1 (seam, KeyHolder, mirrors, no behaviour change) DONE + Approved (a65e15d5; iOS 1133/0, JVM 1337/0,
-  39 sabotage); Task 2 (Android key-bound) DONE (efad1ca8, 8b0f6f8e; JVM 1366/0, 69 sabotage; decision 395 PROVISIONAL:
-  a removed screen lock makes the ledger unopenable on that phone, honest copy chosen, yours on return); Task 3 iOS twin
-  running; then twin review, fix wave, gate, merge; Fable reviews before any release (the imported key, 395).
+- Lock D-269 MERGED 0f8efaa5, pushed: the key-bound app lock on both phones (seam, KeyHolder, mirrors; Android and iOS
+  key-bound; twin review 1 C / 5 I / 10 m, fix wave, five-Minor wave, verify Approved); gate 2 24/24 on cd5f7a5f; 260
+  sabotage rows; THREAT_MODEL and SPEC patched (an honest-limit section); decisions 384 to 386, 394 to 400. PROVISIONAL,
+  yours: 395 (a removed screen lock strands the ledger on that phone), 397 and 398 (the one-time notice on the lock
+  screen whose unlock binds). FABLE OWED before any release (BUILD-LOG section 4 lists the items: the imported key,
+  ConfirmKey, the remaining Android lockout, Android 12+ key deletion, StrongBox on hardware, no AAD, ...). No real
+  device run yet. NOT deployed.
 - D-270 (worktree `.drafts/052/wt/d270`, branch `d270-firebase-upgrades`): Functions Framework 5.0.5 + firebase-tools
   15.37.0 (decisions 346, 396: the CLI tree's tar 7 high accepted); reviewed (Approved, test fixes f7c1ef7f); full gate
   24/24 on 09488bfa; records drafted in `.drafts/052/d270/record/`. HELD: the recorder needs D-269 (the lock) on main
