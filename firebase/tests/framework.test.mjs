@@ -76,6 +76,24 @@ const call = (body, headers = {}, path = '/') => fetch(`${URL_ROOT}${path}`, {
   method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body,
 });
 const signedIn = () => ({ authorization: `Bearer ${token}` });
+// firebase-functions logs this line when a callable has checked its caller, before our code runs. The refusal tests
+// count it to prove the callable never ran; the signed-in test proves the line still exists, so a rewording upstream
+// turns the suite red instead of letting those counts pass for nothing.
+const VERIFIED = /Callable request verification/g;
+const verified = () => (log.match(VERIFIED) ?? []).length;
+async function verifiedAfterSettling(minimum = 0) {
+  // stdout reaches us asynchronously: give a log line written before the response time to arrive.
+  for (let i = 0; i < 20 && verified() < minimum; i++) await sleep(50);
+  await sleep(150);
+  return verified();
+}
+async function refusedByTheParser(r, before) {
+  assert.equal(r.status, 400);
+  // The parser's own refusal (Express's error page), not firebase-functions' JSON envelope for a bad request.
+  assert.match(r.headers.get('content-type') ?? '', /^text\/html/, 'refused by the parser, not by the callable');
+  assert.doesNotMatch(await r.text(), /INVALID_ARGUMENT/);
+  assert.equal(await verifiedAfterSettling(), before, 'the callable never ran');
+}
 const data = (username) => JSON.stringify({ data: { username } });
 
 test('D-270: the running Framework is the one package.json pins, on Express 5', () => {
@@ -91,10 +109,13 @@ test('D-270: the running Framework is the one package.json pins, on Express 5', 
 });
 
 test('D-270: a signed-in, approved call through the Framework reaches our code on the root path', async () => {
+  const before = verified();
   const r = await call(data('quietfalcon7'), signedIn());
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { result: { available: true } });
   assert.equal(r.headers.get('x-powered-by'), null, 'the Framework still hides Express');
+  assert.ok(await verifiedAfterSettling(before + 1) >= before + 1,
+    'firebase-functions still logs "Callable request verification" (the refusal tests count it)');
 });
 
 test('D-270: a call with no sign-in is refused by firebase-functions behind the Framework', async () => {
@@ -104,13 +125,8 @@ test('D-270: a call with no sign-in is refused by firebase-functions behind the 
 });
 
 test('D-270: a broken JSON body is refused by the Framework\'s parser before our code runs', async () => {
-  const before = (log.match(/Callable request verification/g) ?? []).length;
-  const r = await call('{"data":', signedIn());
-  assert.equal(r.status, 400);
-  // The parser's own refusal (Express's error page), not firebase-functions' JSON envelope for a bad request.
-  assert.match(r.headers.get('content-type') ?? '', /^text\/html/, 'refused by the parser, not by the callable');
-  assert.doesNotMatch(await r.text(), /INVALID_ARGUMENT/);
-  assert.equal((log.match(/Callable request verification/g) ?? []).length, before, 'the callable never ran');
+  const before = await verifiedAfterSettling();
+  await refusedByTheParser(await call('{"data":', signedIn()), before);
 });
 
 test('D-270: a gzip body with bytes after it (GHSA-27r3-jxmh-p828\'s shape) is refused, a clean one is read', async () => {
@@ -118,6 +134,6 @@ test('D-270: a gzip body with bytes after it (GHSA-27r3-jxmh-p828\'s shape) is r
   assert.equal(clean.status, 200);
   assert.deepEqual(await clean.json(), { result: { available: true } });
   const trailing = Buffer.concat([gzipSync(data('quietfalcon7')), Buffer.from('trailing-garbage')]);
-  const r = await call(trailing, { ...signedIn(), 'content-encoding': 'gzip' });
-  assert.equal(r.status, 400);
+  const before = await verifiedAfterSettling();
+  await refusedByTheParser(await call(trailing, { ...signedIn(), 'content-encoding': 'gzip' }), before);
 });
