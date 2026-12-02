@@ -2230,6 +2230,23 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   leaves the vault closed, never erased (never auto-delete user data). Tests run on fakes (a keystore seam iOS gains in
   `LedgerStore`; Android's `MemoryKeystore`), on the simulator with a passcode set, and the real-device check is owed to
   you. Status: in the plan.
+- **387 (D-267, mine; the Android implementer's 17 calls, accepted, the iOS twin follows them):** where the add flow
+  departs from prototype version 6, and why: (1) category tiles show the category's initial on a small panel, not a
+  glyph: core's categories carry only a placeholder `tag` icon today, so real category icons are a design unit of their
+  own (listed in BUILD-LOG section 4); (2) "All categories" opens D-181's two pages (a category, then its
+  sub-categories, since SPEC 8.1 assigns only a leaf), not a flat grid; (3) tapping the chosen tile again clears the
+  category; (4) section heads keep the prototype's words at 15/600, not the micro section label (the approved look is
+  newer than the label rule; the label table amended on purpose); (5) back on pages 2 and 3 is the app's chevron, never
+  a "Back" word (D-217), and an edit shows Cancel on every page; (6) an edit saves and closes with its toast, with no
+  finish (nothing was "Added"); (7) ledger rows keep decision 193's meta line; (8) Pick a day is our own month page,
+  identical on both phones, not the system picker; (9) Add another keeps the ledger; (10) Add is held for ANY split core
+  says does not add up (Exact, Items, Percent), not only Exact, and a Shares person brought back in starts at one share
+  (11: Shares starts at one share each), closing the two rough edges the implementer listed; (12) page 1 to page 2 is a
+  cut under the travelling amount, the one motion; (13) "by adjustment" and (14) tile side padding 2, both forced by
+  the measured width tables in the Vardr Labs theme; (15) the finish's "Added" at 28, the app's other done screens'
+  size; (16) New group asks your name inline when none is saved; (17) a new expense posts no toast (the finish says
+  it). Risk if wrong: small visible departures from the approved prototype. Overturn: each is a local change. Status: in
+  D-267.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
