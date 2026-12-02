@@ -65,6 +65,8 @@ SWIFT_INTERMEDIATES = os.path.join(ROOT, "ios", "build", "Build", "Intermediates
 # D-193: Firestore adds abseil, gRPC (binary), LevelDB and nanopb.
 SWIFT_LINKED = {
     "abseil-cpp-binary": ("Abseil", "abseil.build", "Apache-2.0", "LICENSE"),
+    # D-273: Firebase App Check links Google's App Check core (google/app-check).
+    "app-check": ("App Check Core", "AppCheck.build", "Apache-2.0", "LICENSE"),
     "firebase-ios-sdk": ("Firebase iOS SDK", "Firebase.build", "Apache-2.0", "LICENSE"),
     # D-196: Firebase Messaging links Google's data transport (its delivery
     # metrics, off: no BigQuery export) and Installations' Promises.
