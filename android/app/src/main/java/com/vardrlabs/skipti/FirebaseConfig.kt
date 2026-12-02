@@ -30,7 +30,8 @@ object FirebaseConfig {
             .setStorageBucket(STORAGE_BUCKET)
             .build()
 
-    /** Once, before any Firebase call. Idempotent. */
+    /** Once, before any Firebase call. Idempotent. D-273 review I2: this runs at every launch, account or not, so
+     *  App Check is NOT installed here; [AppCheckSetup.attach] installs it when an account attaches. */
     fun configure(context: Context) {
         if (FirebaseApp.getApps(context).isEmpty()) FirebaseApp.initializeApp(context, options)
     }

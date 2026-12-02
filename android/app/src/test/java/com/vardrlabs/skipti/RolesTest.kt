@@ -1108,7 +1108,8 @@ class RolesTest {
         assertTrue(gained >= 0)
         val bump = push.indexOf("if (gainedGroups.isNotEmpty()) withContext(Dispatchers.Main) { SyncStatus.changed() }")
         assertTrue("the push bumps the revision once a group is up", bump > gained)
-        assertTrue("before its records go up", bump < push.indexOf("for (chunk in pending.chunked(100))"))
+        // D-273: personal records go up first (plain batches), then each group's, counted.
+        assertTrue("before its records go up", bump < push.indexOf("for (chunk in personal.chunked(100))"))
         val people = java.io.File("src/main/java/com/vardrlabs/skipti/GroupScreens.kt").readText()
         assertTrue(
             "People reads the group again on every revision",

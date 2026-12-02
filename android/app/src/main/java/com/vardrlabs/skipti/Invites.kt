@@ -221,6 +221,10 @@ object CloudFunctions {
             throw Failure.Offline()
         }
         val body = JsonObject(mapOf("data" to data)).toString()
+        // D-273 (monitoring): the App Check token when one comes in time; the Function logs the verdict, refuses nothing.
+        // A Function call needs a signed-in account (above), so App Check attaches here at the latest (review I2).
+        AppCheckSetup.attach()
+        val appCheck = AppCheckSetup.token()
         val reply = try {
             withContext(Dispatchers.IO) {
                 val connection = URL(url(name)).openConnection() as HttpURLConnection
@@ -230,6 +234,7 @@ object CloudFunctions {
                 connection.readTimeout = 30_000
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.setRequestProperty("Authorization", "Bearer $token")
+                appCheck?.let { connection.setRequestProperty(AppCheckSetup.HEADER, it) }
                 connection.outputStream.use { it.write(body.toByteArray()) }
                 val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
                 stream?.bufferedReader()?.use { it.readText() } ?: ""

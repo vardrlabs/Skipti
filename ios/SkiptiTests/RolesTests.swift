@@ -869,7 +869,8 @@ final class RolesTests: XCTestCase {
         let bump = try XCTUnwrap(push.range(of: "if !gainedGroups.isEmpty { SyncStatus.shared.changed() }"),
                                  "the push bumps the revision once a group is up")
         XCTAssertTrue(bump.lowerBound > gained.upperBound)
-        let records = try XCTUnwrap(push.range(of: "for chunk in stride(from: 0, to: pending.count, by: 100)"))
+        // D-273: personal records go up first (plain batches), then each group's, counted.
+        let records = try XCTUnwrap(push.range(of: "for chunk in stride(from: 0, to: personal.count, by: 100)"))
         XCTAssertTrue(bump.upperBound < records.lowerBound, "before its records go up")
         let people = try s2Slice(try s2Source("GroupPicker.swift"), from: "struct PeopleScreen", to: "private func load() {")
         XCTAssertTrue(people.contains(".task(id: SyncStatus.shared.revision) { load() }"),

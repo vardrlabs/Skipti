@@ -149,6 +149,65 @@ service cloud.firestore {
         && (!('notice' in request.resource.data) || validNotice(request.resource.data.notice));
     }
 
+    // D-273 (decisions 270, 317, 405, 406): the per-group record cap. Every record a phone writes in a group is
+    // counted on the group's counter, groups/{g}/quota/records ({n, start, records}), in the same request: `records`
+    // lists the ids of the records written with it (1 to 100, distinct), `n` moves on by exactly that many, and `n`
+    // never passes recordCap() inside one window. A window starts at `start` (the server's time of the first write
+    // after the last window ended) and lasts at least a day: a new one (n back to the size of `records`, `start` the
+    // server's time) is taken only once a day has passed since the old `start`; until then the counter only climbs.
+    // So a group takes at most recordCap() phone-written records a day, however many members or phones write.
+    // 2,000: about forty times a busy group's day (a trip of 20 people adding a few dozen expenses, settlements and
+    // people a day), and room for a Splitwise import of 2,000 expenses in one go (a bigger one goes up over the
+    // following days: the records wait on the phone, never parked, and the group's page says so). The phones carry
+    // the same number (RecordCap.cap on both shells, read from this file by their tests). Records the Functions
+    // write (removals, profiles, aliases, held places) are not counted: the Admin SDK bypasses these rules, and each
+    // Function has its own daily limit (D-257).
+    function recordCap() {
+      return 2000;
+    }
+    // The version gate (decision 406). 0.5.1 phones write records with no counter. While this is false the rules
+    // take a group record without one (as before D-273), and a counter written with records must still be right;
+    // the founder turns it to true (one deploy of these rules) once every tester runs 0.5.2, and from then on a group
+    // record the counter does not list is refused: an older phone keeps it, parked on the phone ("One change could not
+    // sync. It is still on this phone."), and sends it once it is updated (D-273's one-time unpark).
+    function recordCapEnforced() {
+      return false;
+    }
+    function quotaPath(groupId) {
+      return /databases/$(database)/documents/groups/$(groupId)/quota/records;
+    }
+    // This record was counted in this request: the counter after it lists the record, and the request changed it
+    // (so a list left from an earlier write counts nothing; the counter's own rule checks every change).
+    function counted(groupId, recordId) {
+      return existsAfter(quotaPath(groupId))
+        && recordId in getAfter(quotaPath(groupId)).data.records
+        && (!exists(quotaPath(groupId)) || getAfter(quotaPath(groupId)).data != get(quotaPath(groupId)).data);
+    }
+    // The counter's next value: n climbs by the size of `records` within the window, or a new window opens once a
+    // day has passed. The first record listed is created in this same request (a counter is never moved without a
+    // record), and the records are distinct ids, so n is never behind the records it admits.
+    function validQuota(groupId) {
+      let q = request.resource.data;
+      return hasOnly(['n', 'start', 'records'])
+        && q.n is int && q.start is timestamp && q.records is list
+        && q.records.size() >= 1 && q.records.size() <= 100
+        && q.records.toSet().size() == q.records.size()
+        && q.records[0] is string && q.records[0].matches('^[0-9]{1,20}-[0-9]{1,10}-[0-9a-f]{32}$')
+        && existsAfter(/databases/$(database)/documents/groups/$(groupId)/records/$(q.records[0]))
+        && !exists(/databases/$(database)/documents/groups/$(groupId)/records/$(q.records[0]))
+        // Review M3: the LAST id too (a phone lists only records it creates in the request). The ones between are not
+        // checked (rules cannot loop): a member can still pad the list, at a cost of n, which only spends its own
+        // group's day faster; recorded for the security pass.
+        && q.records[q.records.size() - 1] is string
+        && q.records[q.records.size() - 1].matches('^[0-9]{1,20}-[0-9]{1,10}-[0-9a-f]{32}$')
+        && existsAfter(/databases/$(database)/documents/groups/$(groupId)/records/$(q.records[q.records.size() - 1]))
+        && !exists(/databases/$(database)/documents/groups/$(groupId)/records/$(q.records[q.records.size() - 1]))
+        && q.n <= recordCap()
+        && ((resource != null && q.start == resource.data.start && q.n == resource.data.n + q.records.size())
+          || (q.start == request.time && q.n == q.records.size()
+            && (resource == null || request.time >= resource.data.start + duration.value(1, 'd'))));
+    }
+
     // The account's own profile: only the account reads or writes it. Other
     // people find you only through the find-people Function (unit 7, D-197),
     // which alone writes `username`, `findable` and `emailHash`; the phone
@@ -242,7 +301,15 @@ service cloud.firestore {
       match /records/{recordId} {
         allow get, list: if isMember(groupId)
           || (signedIn() && formerAt(groupId) != null && resource.data.createdAt <= formerAt(groupId).at);
-        allow create: if isMember(groupId) && approved() && validRecord() && !deviceSignedOut();
+        allow create: if isMember(groupId) && approved() && validRecord() && !deviceSignedOut()
+          && (!recordCapEnforced() || counted(groupId, recordId));
+      }
+
+      // D-273: the group's record counter (above recordCap). Members read it (the phones' transaction reads it before
+      // writing) and move it only with records; nobody deletes it, and no other document lives here.
+      match /quota/{name} {
+        allow get: if isMember(groupId);
+        allow create, update: if name == 'records' && isMember(groupId) && approved() && validQuota(groupId);
       }
     }
 

@@ -24,6 +24,7 @@ import * as account from './account.js';
 import * as store from './account-store.js';
 import * as groups from './groups.js';
 import * as approvals from './approvals.js';
+import * as appCheck from './appcheck.js';
 
 initializeApp();
 // D-197: a runtime identity of their own (Cloud Datastore User, Firebase Cloud
@@ -49,7 +50,9 @@ setGlobalOptions({
 // one checks the caller's Firebase sign-in itself (`signedIn`), and the tests
 // prove every refusal. Declared so that every deploy sets it: D-195's first
 // deploy failed at the build, and the update that followed never set it.
-const CALLABLE = { invoker: 'public' };
+// D-273 (decision 405): App Check in monitoring mode: every callable logs the verdict (signedIn, below) and none
+// refuses a missing or invalid token until enforcement is switched on (appcheck.ENFORCE, pinned false by a test).
+const CALLABLE = { invoker: 'public', enforceAppCheck: appCheck.ENFORCE };
 
 const db = getFirestore();
 export const INVITE_DAYS = 7;
@@ -134,7 +137,9 @@ function text(value, max, field) {
   return trimmed;
 }
 
+// D-273: the first statement of every callable (directly, or through approvedCaller) logs the App Check verdict.
 function signedIn(request) {
+  logger.info('app check', appCheck.logFields(request));
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
   return uid;

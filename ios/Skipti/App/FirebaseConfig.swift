@@ -1,3 +1,4 @@
+import FirebaseAppCheck
 import FirebaseAuth
 import FirebaseCore
 import Foundation
@@ -28,9 +29,11 @@ enum FirebaseConfig {
     }
 
     /// Once, before any Firebase call. Idempotent: the hosted tests start the
-    /// app too.
-    static func configure() {
+    /// app too. D-273: App Check's provider factory first (it must be set before `FirebaseApp.configure`), so App
+    /// Check exists only once Firebase does, and Firebase only through `FirebaseGate`.
+    @MainActor static func configure() {
         guard FirebaseApp.app() == nil else { return }
+        AppCheck.setAppCheckProviderFactory(AppCheckSetup.factory())
         FirebaseApp.configure(options: options)
     }
 }

@@ -79,6 +79,9 @@
 		A10151 /* Phones.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10163 /* Phones.swift */; };
 		A10146 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = P10002 /* FirebaseFirestore */; };
 		A10148 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = P10003 /* FirebaseMessaging */; };
+		A11100 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = P11100 /* FirebaseAppCheck */; };
+		A11101 /* AppCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = B11100 /* AppCheck.swift */; };
+		A11102 /* D273Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B11101 /* D273Tests.swift */; };
 		A10142 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = P10001 /* FirebaseAuth */; };
 		A10133 /* GroupsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10148 /* GroupsScreen.swift */; };
 		A10134 /* OverviewScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10149 /* OverviewScreen.swift */; };
@@ -215,6 +218,8 @@
 		B10110 /* LucideIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LucideIcon.swift; sourceTree = "<group>"; };
 		B10111 /* HomeShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeShell.swift; sourceTree = "<group>"; };
 		B10155 /* FirebaseConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseConfig.swift; sourceTree = "<group>"; };
+		B11100 /* AppCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCheck.swift; sourceTree = "<group>"; };
+		B11101 /* D273Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = D273Tests.swift; sourceTree = "<group>"; };
 		B10156 /* Account.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account.swift; sourceTree = "<group>"; };
 		B10158 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		B10159 /* CloudProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudProfile.swift; sourceTree = "<group>"; };
@@ -323,6 +328,7 @@
 				A10142 /* FirebaseAuth in Frameworks */,
 				A10146 /* FirebaseFirestore in Frameworks */,
 				A10148 /* FirebaseMessaging in Frameworks */,
+				A11100 /* FirebaseAppCheck in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -395,6 +401,7 @@
 				B10110 /* LucideIcon.swift */,
 				B10111 /* HomeShell.swift */,
 				B10155 /* FirebaseConfig.swift */,
+				B11100 /* AppCheck.swift */,
 				B10156 /* Account.swift */,
 				B10158 /* CloudSync.swift */,
 				B10159 /* CloudProfile.swift */,
@@ -483,6 +490,7 @@
 				B10122 /* ExpenseEditingTests.swift */,
 				B10114 /* ProviderSignInTests.swift */,
 				B10157 /* AccountTests.swift */,
+				B11101 /* D273Tests.swift */,
 				B10169 /* RolesTests.swift */,
 				B10172 /* GroupListenersTests.swift */,
 				B10174 /* ProfileSyncTests.swift */,
@@ -564,6 +572,7 @@
 				P10001 /* FirebaseAuth */,
 				P10002 /* FirebaseFirestore */,
 				P10003 /* FirebaseMessaging */,
+				P11100 /* FirebaseAppCheck */,
 			);
 			name = Skipti;
 			productName = Skipti;
@@ -700,6 +709,7 @@
 				A10041 /* LucideIcon.swift in Sources */,
 				A10042 /* HomeShell.swift in Sources */,
 				A10140 /* FirebaseConfig.swift in Sources */,
+				A11101 /* AppCheck.swift in Sources */,
 				A10141 /* Account.swift in Sources */,
 				A10144 /* CloudSync.swift in Sources */,
 				A10145 /* CloudProfile.swift in Sources */,
@@ -786,6 +796,7 @@
 				A10107 /* ExpenseEditingTests.swift in Sources */,
 				A10045 /* ProviderSignInTests.swift in Sources */,
 				A10143 /* AccountTests.swift in Sources */,
+				A11102 /* D273Tests.swift in Sources */,
 				A10157 /* RolesTests.swift in Sources */,
 				A10160 /* GroupListenersTests.swift in Sources */,
 				A10162 /* ProfileSyncTests.swift in Sources */,
@@ -993,6 +1004,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = K10001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseMessaging;
+		};
+		P11100 /* FirebaseAppCheck */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = K10001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAppCheck;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

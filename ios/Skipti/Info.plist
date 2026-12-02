@@ -26,6 +26,9 @@
 	<false/>
 	<key>FirebaseMessagingAutoInitEnabled</key>
 	<false/>
+	<!-- D-273 (ADR-0044): App Check fetches a token only when the cloud is used, never on a timer of its own. -->
+	<key>FirebaseAppCheckTokenAutoRefreshEnabled</key>
+	<false/>
 	<!-- D-197: Find friends in contacts (the founder, 2026-10-02: match all
 	     contacts). Asked only when that button is tapped; emails are turned
 	     into fingerprints on the phone and the cloud keeps none. -->

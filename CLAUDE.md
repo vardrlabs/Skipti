@@ -644,15 +644,18 @@ every test passes.
 **The seven guarantees** (`GUARANTEES.md`; changing one is a fork, never a quiet
 edit — ADR-0013):
 1. No subscription, no ads, no telemetry, no analytics SDK. Ever.
-2. No cap, meter, cooldown or interstitial on logging an expense.
+2. No cap, meter, cooldown or interstitial on logging an expense. One limit applies to sharing: a group's copy in
+   SKIPTI's cloud takes up to 2,000 changes a day, and anything past that stays on your phone and goes up the next
+   day (amended 2026-12-02, ADR-0044, decision 413).
 3. No feature is gated behind payment.
 4. Data is exportable in full, in an open format, at any time, in one tap.
 5. Your own ledger is fully functional offline and with no account; an account
    is never created, implied or nudged for; sharing a group with other people's phones needs an account (decision 171); sync is on
    once you have an account and off in one tap.
 6. No third-party network origin except SKIPTI's cloud (Firebase), the sign-in
-   provider the user taps, and Apple's/Google's push service — no CDN, fonts,
-   crash reporter, analytics or attribution SDK (amended 2026-10-01, ADR-0040).
+   provider the user taps, Apple's/Google's push service and (with an account) Apple's/Google's app attestation
+   service for App Check — no CDN, fonts, crash reporter, analytics or attribution SDK (amended 2026-10-01,
+   ADR-0040; 2026-12-02, ADR-0044).
 7. Only you and your groups' members can read your data (Firestore security
    rules); NOT end-to-end encrypted: the host and the operator technically
    could (amended 2026-10-01, ADR-0040). Without an account nothing leaves the phone.
