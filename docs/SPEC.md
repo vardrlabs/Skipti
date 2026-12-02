@@ -208,13 +208,21 @@ These are load-bearing promises. They go in the README, the store listing, and
   ciphertext.
 - **A2:** The sync server holds ciphertext blobs, opaque group IDs, and wrapped
   key envelopes. No plaintext amount, merchant, note, or category ever reaches it.
-- **A5 and A6:** The local store is encrypted with a key held in the platform
-  keystore, released only on biometric or device credential, with an app-level
-  auto-lock. The screen blurs on backgrounding and screenshots are blocked on
-  ledger screens.
-- **A7:** Keys live in Secure Enclave and StrongBox where available. No cloud
-  backup of the vault, on either platform, and this is enforced with backup
-  exclusion flags rather than left to defaults.
+- **A5 and A6:** The local store is encrypted (SQLCipher) with a key held in
+  the platform keystore. With the app lock on, which is the default, the
+  keystore releases that key only after Face ID, Touch ID or the passcode on
+  iOS, or a strong biometric or the screen lock on Android 11 and later.
+  SKIPTI keeps the key in memory only while it is unlocked: when the lock
+  closes after its time in the background, SKIPTI zeroes that copy and stops
+  sync until the next unlock (D-269; the limits are in §3.7). The screen
+  blurs on backgrounding and screenshots are blocked on ledger screens.
+- **A7:** No cloud backup of the vault, on either platform, and this is
+  enforced with backup exclusion flags rather than left to defaults. On iOS
+  the vault key is a Keychain item that never leaves the device (the Secure
+  Enclave holds only elliptic-curve keys, so the vault key is not one of
+  them). On Android an Android Keystore key wraps the vault key, and with the
+  app lock on that key is held in StrongBox where the phone has it, else in
+  the Keystore's TEE (D-269; StrongBox is not yet proven on a real phone).
 - **A8:** There are no third-party SDKs. The dependency budget in §10.5 is a
   security control.
 
@@ -455,8 +463,8 @@ a migration.
 
 | Control | iOS | Android | Web |
 |---|---|---|---|
-| Encrypted store | SQLCipher, key in Keychain, `WhenUnlockedThisDeviceOnly` | SQLCipher, key in Keystore, `setUserAuthenticationRequired` | IndexedDB, records encrypted individually, key in memory only |
-| Biometric gate | Face ID / Touch ID via LocalAuthentication | BiometricPrompt, `BIOMETRIC_STRONG` | WebAuthn where available |
+| Encrypted store | SQLCipher, key in Keychain: `WhenUnlockedThisDeviceOnly` with the app lock off; with it on, `WhenPasscodeSetThisDeviceOnly` under a `.userPresence` access control (D-269) | SQLCipher, key wrapped by an AES-256-GCM Keystore key: with the app lock off that key needs no authentication; with it on, it is decrypt only, `setUserAuthenticationRequired(true)`, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG or AUTH_DEVICE_CREDENTIAL)`, `setInvalidatedByBiometricEnrollment(false)`, StrongBox where present, else TEE (D-269) | IndexedDB, records encrypted individually, key in memory only |
+| Biometric gate | Face ID, Touch ID or the passcode releases the key itself: one `LAContext` evaluation of `.deviceOwnerAuthentication`, then one Keychain read with that context | `BiometricPrompt` with a `CryptoObject`, `BIOMETRIC_STRONG or DEVICE_CREDENTIAL`: the cipher the prompt returns unwraps the key | WebAuthn where available |
 | Auto-lock | Default 2 min background, configurable, never "off" without a warning | Same | Tab close or 15 min idle |
 | Screenshot block | `isSecureTextEntry` overlay on ledger screens | `FLAG_SECURE` | Not possible, and say so |
 | Task switcher blur | Blur overlay on `willResignActive` | `FLAG_SECURE` covers it | Not applicable |
@@ -475,6 +483,37 @@ cover when not active; Android 13+: no Recents screenshot while the app lock is
 on). The auto-lock is built as the row says. The clipboard holds only the
 invite link: on iOS it is local-only and expires in 2 minutes (a link needs
 long enough to paste into a message), and on Android it is flagged sensitive.
+
+**As built (D-269, 2026-12-02; decisions 384 to 386 and 394 to 400):** the
+app lock holds the vault key back. With the lock on, one authentication at
+unlock releases the key from the platform keystore into one holder in memory,
+which every vault open reads; when the lock closes (its time in the
+background has passed, or at once with Immediately), SKIPTI zeroes the holder
+and brings the cloud listeners down, and the next unlock brings them back
+from the saved cursors. There is no idle lock while SKIPTI is on screen.
+Turning the lock on or off, and the one-time move of an existing install's
+key, each take one authentication and delete the old copy of the key only
+after the new one has read back; a cancelled or failed authentication leaves
+the ledger closed and never erases it. With the lock off the key is stored as
+it was before D-269. Until the person has answered a one-time notice on the
+lock screen, the key stays as before and the lock is a screen over the app:
+the notice says that unlocking links SKIPTI's key to the phone's passcode or
+screen lock, that removing it makes the ledger unopenable on that phone, and
+that an export or sync keeps a copy; its unlock both opens and links, and
+someone who wants no link links once, then turns the lock off. Turning the
+lock on from Off asks the same question first. The cost is real: if the
+passcode or screen lock is removed or reset while SKIPTI is locked or closed,
+the phone deletes (iOS) or invalidates (Android) the key, the ledger can never
+be opened on that phone again, and the cannot-open screen (D-127) names that
+cause; if SKIPTI holds the key at that moment, it puts the key back in its
+earlier storage. A phone with no passcode or screen lock, or an Android phone
+before Android 11, gets no lock and opens without asking. Out of scope
+(decision 384; A9 for a compromised phone): someone who reads the memory of
+an unlocked, running SKIPTI gets the key. Zeroing covers SKIPTI's own copy,
+not the copies the platform and SQLCipher make, and a phone that suspends
+SKIPTI in the background keeps the key in memory until SKIPTI runs again and
+closes the lock. Decisions 395, 397 and 398 are provisional until the founder
+decides, and Fable reviews the design before any release.
 
 Two positions worth defending. **Never block on root detection:** it is trivially
 bypassed by anyone who matters and it punishes power users who are often your
@@ -559,8 +598,9 @@ Google, then has no way to sign in and says so.
   window instead of permanent access.
 - **As built on iOS and Android (D-162, 2026-09-25; the founder asked for the
   choice best for speed and security):** both tokens live inside the SQLCipher
-  vault, whose key is held by the Keychain (`WhenUnlockedThisDeviceOnly`) or the
-  Keystore and never leaves the device, and the vault is excluded from every
+  vault, whose key is held by the Keychain (`WhenUnlockedThisDeviceOnly`, or
+  with the app lock on `WhenPasscodeSetThisDeviceOnly` under `.userPresence`,
+  D-269) or the Keystore and never leaves the device, and the vault is excluded from every
   backup (§3.7). A separate Keychain item would have the same protection class,
   so it adds nothing. An access token held only in memory would force a refresh
   on every launch, and because a replayed refresh token revokes the whole family
@@ -1439,7 +1479,8 @@ App Intents and a Shortcuts action, a Lock Screen widget for quick-add,
 `ILMessageFilter` never (see §7.5), and StoreKit never (no purchases at all).
 
 **Android:** Kotlin, Jetpack Compose, minSdk 26, targetSdk current. Keystore with
-StrongBox where available, BiometricPrompt with `BIOMETRIC_STRONG`, `FLAG_SECURE`
+StrongBox where available, BiometricPrompt with a `CryptoObject` and
+`BIOMETRIC_STRONG or DEVICE_CREDENTIAL` (the app lock needs Android 11, D-269), `FLAG_SECURE`
 on ledger screens, `allowBackup=false`, a Quick Settings tile, and the product
 flavour split from §7.2.
 

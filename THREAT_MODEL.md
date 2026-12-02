@@ -29,7 +29,7 @@ was never released publicly; it is in git history.
 | A3 | The cloud's operator (Vardr Labs) | Administrator of the Firebase project | **No for confidentiality.** See below |
 | A4 | Another SKIPTI user who is not in your group | A signed-in account of their own | Yes: the access rules |
 | A5 | A hostile group member | Legitimately reads and writes the group | Partially, see below |
-| A6 | Someone who picks up your unlocked phone | Physical access, device unlocked | Yes |
+| A6 | Someone who picks up your unlocked phone | Physical access, device unlocked | Yes, once SKIPTI's app lock has closed; see below |
 | A7 | Someone who steals your locked phone | Physical access, device locked, no biometrics | Yes |
 | A8 | Forensic extraction from a seized device | Chip-off, exploit chains, cloud backup subpoena | Best effort, honestly bounded |
 | A9 | Malicious third-party SDK in the app | Supply chain | Yes, bounded: the only third-party SDKs are Firebase's, named below |
@@ -62,8 +62,14 @@ was never released publicly; it is in git history.
   (0.5.1); a notification names its author as the cloud knows the account,
   never as the author's phone chose to write it.
 - **A6 and A7:** The phone's ledger is encrypted (SQLCipher) with a key held
-  in the platform keystore (Keychain, Android Keystore), with app-level
-  auto-lock and a privacy cover when SKIPTI leaves the screen.
+  in the platform keystore (Keychain, Android Keystore). With the app lock
+  on, which is the default, the keystore releases that key only after you
+  authenticate: Face ID, Touch ID or the passcode on iPhone, a strong
+  biometric or the screen lock on Android 11 and later. SKIPTI then keeps
+  the key in memory only while it is unlocked; when the lock closes, after
+  the time you chose in the background, it zeroes that copy and stops
+  syncing until you unlock again. A privacy cover hides SKIPTI when it
+  leaves the screen. The limits are in "Honest limit: the app lock" below.
 - **A8:** No cloud backup of the vault on either platform, enforced with
   backup exclusion flags rather than left to defaults. The cloud copy (with
   an account) is a separate matter: see A2/A3.
@@ -71,6 +77,36 @@ was never released publicly; it is in git history.
   Storage, Functions) and, on Android, Google's sign-in libraries. Never
   Analytics, Crashlytics, Performance, Remote Config or In-App Messaging.
   The dependency budget (SPEC §10.5) and CONTRIBUTING rule 4 still apply.
+
+## Honest limit: the app lock
+
+- **A removed screen lock can cost you the ledger on that phone.** The app
+  lock ties the key to the phone's own passcode or screen lock. If you
+  remove or reset it while SKIPTI is locked or closed, the phone deletes or
+  permanently invalidates the key, and the ledger on that phone can never be
+  opened again. Nothing is erased, but it cannot be read there. An export,
+  or sync with an account, keeps a copy elsewhere; with neither, the ledger
+  is gone. SKIPTI says this once, on the lock screen, before the first
+  unlock that links the key, and again when you turn the lock on from Off.
+  If SKIPTI is unlocked when the screen lock goes, it puts the key back in
+  its earlier storage, so the ledger stays readable.
+- **Until you answer that notice, the lock is a screen over the app.** An
+  install that has not yet unlocked through the notice keeps its key as it
+  was before, and the lock screen covers SKIPTI without holding the key
+  back. The notice's unlock is the way in, and it links the key; if you want
+  no link, you can turn the lock off afterwards with one more
+  authentication.
+- **No screen lock, no app lock.** On a phone with no passcode or screen
+  lock, or an Android phone older than Android 11, SKIPTI cannot lock and
+  opens without asking.
+- **A new fingerprint or face does not lock you out.** The passcode or
+  screen lock still releases the key after the phone's biometrics change.
+- **An unlocked, running SKIPTI holds the key in memory.** Someone who can
+  read the memory of the running app while it is unlocked can take the key.
+  SKIPTI zeroes its own copy when the lock closes, but the copies the
+  platform and the database library make cannot all be wiped, and a phone
+  that suspends SKIPTI in the background keeps the key in its memory until
+  SKIPTI runs again and the lock closes.
 
 ## Honest limit: the host and the operator can read cloud data
 
@@ -171,5 +207,7 @@ after the fact.
   people hurt when it is discovered, and it invites a false sense of safety.
 - Screenshots by a group member (A5).
 - Shoulder surfing.
+- Reading the memory of a running, unlocked SKIPTI (see "Honest limit: the
+  app lock").
 - Correlation of settle-up transfers by your bank or UPI provider. SKIPTI
   never sees them, but your bank does.
