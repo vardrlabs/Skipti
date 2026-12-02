@@ -2389,6 +2389,16 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   sensitive permission and the last email the server keeps for discovery, and closes 328's twin gap. Not built while
   you are away because it removes a feature you asked for. Overturn: keep contacts matching on Android only (iPhone
   accounts carry no email) or ask the iPhone for the email. Status: held.
+- **402 (mine; 270 and 317 HELD for your word on return):** App Check (270) with App Attest and Play Integrity makes
+  each signed-in phone contact Apple's and Google's attestation services, which guarantee 6 does not list ("no
+  third-party network origin except SKIPTI's cloud, the sign-in provider the user taps, and Apple's/Google's push
+  service"); changing a guarantee is a fork (ADR-0013), never a quiet edit, and 270's approval named the dependency, not
+  the guarantee. The per-group record cap (317) "goes with App Check", and a cap enforced in the rules would refuse every
+  record a 0.5.1 phone writes without the new counter, so it needs a release plan (a minimum app version or a grace
+  window) as well. My recommendation: amend guarantee 6 to name the platform attestation services beside the push
+  services (they run only with an account, like push), build App Check in monitoring mode first, and ship the cap one
+  release after every tester runs 0.5.2. Not built while you are away. Status: held. With 401, 274 (your console) and
+  Fable's G-31 and G-07, this is the whole remaining 0.5.2 security backlog.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
