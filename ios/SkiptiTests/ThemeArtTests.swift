@@ -1872,11 +1872,15 @@ final class ThemeArtTests: XCTestCase {
         }
         // D-249: 42, Your spending's total card kicker, its where card and its Expenses label.
         // D-265: 44, the Groups tab's section header (Pinned, All groups, a currency code, Settled), one call for all.
-        XCTAssertEqual(try count(".sectionLabel("), 44) // D-254: 43, the Sync card's label while not approved. // D-241: the currency list's Suggested label. D-223: Lately's label, inside its card. D-234: App icon's label went (its header row says it).
+        // D-267 (amended on purpose): 43, Add expense's "Split" label went (the add flow's section heads are the
+        // prototype's 15/600 words, decision 387 (4), as Android's SECTION_LABELS 57 to 56).
+        XCTAssertEqual(try count(".sectionLabel("), 43) // D-254: 43, the Sync card's label while not approved. // D-241: the currency list's Suggested label. D-223: Lately's label, inside its card. D-234: App icon's label went (its header row says it).
         // D-221: a block's currency when there are several. D-225 Task 6: 21, Add expense's split hint (A6, A8).
         // D-249: 23, the spending card's "This month" and the table's column heads.
         // D-265: 25, the Groups tab's section header's count ("Pinned  2").
-        XCTAssertEqual(try count(".microLabelFont("), 25) // D-254: 24, that card's value (Waiting, Off).
+        // D-267 (amended on purpose): 24, Add expense's footer ("Recorded in your ledger...") went with the old form, as
+        // on Android; the split hint stays.
+        XCTAssertEqual(try count(".microLabelFont("), 24) // D-254: 24, that card's value (Waiting, Off).
     }
 
     /// D-217: the Norse ornament's row holds its rune; Android's twin pins `ROW_HEIGHT`. D-226 (art.py section 46): 20
@@ -2139,7 +2143,8 @@ final class ThemeArtTests: XCTestCase {
         let tokens = try appSource("DesignTokens.swift")
         let style = try slice(tokens, from: "struct PrimaryButtonStyle: ButtonStyle {", to: "\n}\n")
         XCTAssertTrue(style.contains("var compact = false"))
-        XCTAssertTrue(style.contains("PrimaryButtonBody(configuration: configuration, tint: tint, compact: compact)"))
+        // D-267 (amended on purpose): a second line (`sub`, ActionWords) rides along; the compact rule is unchanged.
+        XCTAssertTrue(style.contains("PrimaryButtonBody(configuration: configuration, tint: tint, compact: compact, sub: sub)"))
         let body = try slice(tokens, from: "private struct PrimaryButtonBody: View {", to: "\n}\n")
         XCTAssertTrue(body.contains("private var maxWidth: CGFloat? { compact ? nil : .infinity }"), "no full width when compact")
         XCTAssertEqual(count(body, ".frame(maxWidth: maxWidth)"), 2, "both looks")
@@ -2147,8 +2152,12 @@ final class ThemeArtTests: XCTestCase {
         XCTAssertTrue(body.contains("private var labelSize: CGFloat { compact ? 15 : 17 }"))
         XCTAssertEqual(count(body, ".font(TypeRole.label(labelSize))"), 2)
         XCTAssertTrue(body.contains(".tracking(ButtonLook.tracking(labelSize))"))
-        XCTAssertEqual(count(body, ".padding(.vertical, compact ? 10 : 15)"), 2)
-        XCTAssertEqual(count(body, ".padding(.horizontal, compact ? 16 : 18)"), 2)
+        // D-267 (amended on purpose): both looks pad through `padV` / `padH`, the compact numbers unless a second line asks
+        // for ActionWords' 8 and 12.
+        XCTAssertEqual(count(body, ".padding(.vertical, padV)"), 2)
+        XCTAssertEqual(count(body, ".padding(.horizontal, padH)"), 2)
+        XCTAssertTrue(body.contains("private var padV: CGFloat { sub != nil ? ActionWords<EmptyView>.subPadV : (compact ? 10 : 15) }"))
+        XCTAssertTrue(body.contains("private var padH: CGFloat { sub != nil ? ActionWords<EmptyView>.subPadH : (compact ? 16 : 18) }"))
         XCTAssertTrue(body.contains("ButtonLook.of("), "the same filled and outlined looks")
         XCTAssertEqual(count(body, "ButtonLook.disabledAlpha"), 2, "the same disabled alpha")
         XCTAssertTrue(body.contains(".clipShape(ThemeArt.controlShape(AppearanceState.shared.theme))"), "the same shape")

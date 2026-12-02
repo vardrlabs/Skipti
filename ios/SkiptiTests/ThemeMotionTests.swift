@@ -633,7 +633,11 @@ final class ThemeMotionTests: XCTestCase {
         // "Edit" is gone (Q11 a, the progress pill took its place). D-223 (D21): Lately's "See all" sits on the card's
         // surface, so it takes `accent` like every in-card link, not the ground token.
         // D-245: the welcome's Skip, its back chevron (decision 198) and its "Welcome to" lead sit on the ground: 5.
-        XCTAssertEqual(try count("Tokens.groundAccent"), 5)
+        // D-267 (amended on purpose): 7, the add flow's section links (All categories, Change, Done) on the page ground
+        // (Android's `groundAccent` links) and its back chevron on the bar, as the welcome's.
+        // D-267 fix wave (review I2): 6, the add flow's back chevron takes the label colour, as Android's bar chevron and
+        // D-217's (its section links keep the ground accent).
+        XCTAssertEqual(try count("Tokens.groundAccent"), 6)
     }
 
     /// D-225 fix wave (decision 26, review I3, look F4): a section label names what follows and is not faint text, so
@@ -1085,7 +1089,9 @@ final class ThemeMotionTests: XCTestCase {
                                  // D-245: the welcome's step change and its progress (a moment) read the door.
                                  "Welcome.swift": 2,
                                  // D-265: the Groups tab's drop gap opening (a moment) reads the door.
-                                 "GroupsScreen.swift": 1],
+                                 "GroupsScreen.swift": 1,
+                                 // D-267: the add flow's pages, its amount's travel and its shake read the door once.
+                                 "AddExpenseScreen.swift": 1],
                        "every reader reads the door")
         let applier = try XCTUnwrap(try appSource("Appearance.swift").components(separatedBy: "struct AppearanceApplier: ViewModifier {").last)
         XCTAssertTrue(applier.contains("@Environment(\\.accessibilityReduceMotion) private var systemReduceMotion"))

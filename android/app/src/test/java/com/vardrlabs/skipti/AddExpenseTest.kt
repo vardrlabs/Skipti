@@ -64,27 +64,25 @@ class AddExpenseTest {
      *  `AddExpenseRows.groupRow`; Save stays the pinned action. */
     @Test
     fun add_expense_is_list_cards() {
+        // D-267 (decisions 357 to 360): the form is three pages and a finish now; amended on purpose. What stays: no
+        // Material field, dropdown, chip or checkbox; the choices are pushed pages (All categories' two steps, More, Pick a
+        // day); an item line's people are switch rows; every entry names its person to TalkBack; the Ledger's decision is
+        // `AddExpenseRows.ledgerRow`; the main action is pinned under the page (FormActionBar).
         val t = src("AddExpenseScreen.kt")
-        for (gone in listOf("OutlinedTextField", "ExposedDropdownMenuBox", "FilterChip", "Checkbox(", "fun ChoiceDropdown(", "FlowRow")) {
+        for (gone in listOf("OutlinedTextField", "ExposedDropdownMenuBox", "FilterChip", "Checkbox(", "fun ChoiceDropdown(")) {
             assertFalse("Add expense keeps $gone", gone in t)
         }
-        // D-249: four choice pages, and the Ledger row opens decision 193's rich page.
-        assertEquals("four choice pages", 4, Regex("""(?<!Ledger)ChoicePage\(""").findAll(t).count())
-        assertEquals("the Ledger page", 1, Regex("""LedgerChoicePage\(\s*LedgerOptions\.build\(""").findAll(t).count())
-        assertTrue("a row opening the Ledger page", Regex("""ListRow\(\s*AddSheetCopy\.LEDGER,""").containsMatchIn(t))
-        for (title in listOf("CategoryCopy.CATEGORY", "CategoryCopy.SUBCATEGORY", "AddSheetCopy.SPLIT_TYPE", "AddSheetCopy.PAID_BY")) {
+        assertEquals("three choice pages", 3, Regex("""(?<!Ledger)ChoicePage\(""").findAll(t).count())
+        for (title in listOf("CategoryCopy.CATEGORY", "CategoryCopy.SUBCATEGORY", "AddFlowCopy.MORE")) {
             assertTrue("a choice page titled $title", Regex("""ChoicePage\(\s*$title,""").containsMatchIn(t))
-            assertTrue("a row opening $title", Regex("""ListRow\(\s*$title,""").containsMatchIn(t))
         }
-        assertTrue("the member rows are switch rows", "trailing = RowTrailing.Toggle(id in participants)" in t)
+        assertTrue("Pick a day's page", "\"day\" -> DayPickerPage(" in t)
+        assertTrue("Who's in rows are switches", ".toggleable(value = on, role = Role.Switch, onValueChange = { onToggle() })" in t)
         assertTrue("an item line's people are switch rows", "trailing = RowTrailing.Toggle(id in line.who)" in t)
-        for (field in listOf(
-            "AddSheetCopy.WHAT_FOR", "\"Amount for \${name(id)}\"", "\"Percent for \${name(id)}\"", "\"Shares for \${name(id)}\"",
-            "\"Adjustment for \${name(id)}\"", "\"Line amount\"", "\"Tax\"", "\"Tip\"",
-        )) assertTrue("a field row for $field", Regex("""FieldRow\([^\n]*\n?[^\n]*${Regex.escape(field)}""").containsMatchIn(t))
-        assertTrue("the Ledger row's decision", "AddExpenseRows.ledgerRow(editingId != null, groups.size)" in t)
-        assertTrue("the split's label", "SectionLabel(AddSheetCopy.SPLIT, dark)" in t)
-        assertTrue("Save is still the pinned action", "actions = {\n            PrimaryAction(" in t)
+        for (field in listOf("\"Amount for \${spokenName(id)}\"", "\"Percent for \${spokenName(id)}\"", "\"Shares for \${spokenName(id)}\"",
+            "\"Adjustment for \${spokenName(id)}\"", "\"Line amount\"", "\"Tax\"", "\"Tip\"")) assertTrue("an entry for $field", field in t)
+        assertTrue("the Ledger row's decision", "AddExpenseRows.ledgerRow(editingMode, groups.size)" in t)
+        assertTrue("the action is pinned under the page", "if (step != null) FormActionBar {" in t)
     }
 
     /** D-253 (the store look, shot 4: Exact's rows read "1500", "1200", "900" with nobody named): the twin of iOS's
@@ -114,10 +112,14 @@ class AddExpenseTest {
             "if (value.isEmpty()) Text(prompt,", "semantics { contentDescription = spoken }",
             "textStyle = if (trails) style.copy(textAlign = TextAlign.End) else style",
         )) assertTrue("FieldRow: $s", s in row)
+        // D-267: the split's entries moved into Who's in: each row draws the person's name beside their entry, whatever is
+        // typed (PersonRow's name is its first Text, on the name alone), and the entry names them to TalkBack.
         val t = src("AddExpenseScreen.kt")
-        for ((kind, keyboard) in listOf("Amount" to "decimal", "Percent" to "number", "Shares" to "number", "Adjustment" to "decimal")) {
-            assertTrue(kind, Regex("""\"$kind for \$\{name\(id\)\}",\s*dark, style = numeric, keyboard = $keyboard, label = name\(id\)\)""").containsMatchIn(t))
+        for ((kind, decimal) in listOf("Amount" to "true", "Percent" to "false", "Shares" to "false", "Adjustment" to "true")) {
+            assertTrue(kind, Regex("""\"$kind for \$\{spokenName\(id\)\}", decimal = $decimal, dark = dark\)""").containsMatchIn(t))
         }
+        val person = t.substringAfter("private fun PersonRow(").substringBefore("\n}\n")
+        assertTrue("the name is drawn on the name alone", "Text(name, style = Type.name(dark), maxLines = 1, overflow = TextOverflow.Ellipsis)" in person)
     }
 
     /** The twin of iOS's currency pill guard (A22): the pill opens the whole currency list page at once (its "Common"
@@ -125,7 +127,9 @@ class AddExpenseTest {
     @Test
     fun the_currency_pill_opens_the_list() {
         val t = src("AddExpenseScreen.kt")
-        assertTrue(".clickable(role = Role.Button) { listingCurrencies = true }" in t)
+        // D-267: page 1's pill opens the list through its tap (amended on purpose).
+        assertTrue(".clickable(role = Role.Button, onClick = onCurrency)" in t)
+        assertTrue("onCurrency = { listingCurrencies = true }" in t)
         assertTrue("CurrencyListDialog(\n            selected = currency," in t)
         assertFalse("no chip row", "CurrencyChips(" in t)
         assertFalse("no toggle", "showCurrencies" in t)

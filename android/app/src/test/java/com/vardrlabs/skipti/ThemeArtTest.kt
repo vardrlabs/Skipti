@@ -1580,7 +1580,9 @@ class ThemeArtTest {
             // D-225 T5: About.kt 0 (its cards and licence panels are glass cards, Design 6).
             // D-225 T7: AddExpenseScreen.kt 0 (an item line is a list card, Design 11).
             // D-248 (U30.4): ExpenseListScreen.kt 0, the foot Undo row went (the Undo is the done toast), as iOS's.
-            "About.kt" to 0, "AddExpenseScreen.kt" to 0, "ExpenseDetailScreen.kt" to 3, "ExpenseListScreen.kt" to 0,
+            // D-267: AddExpenseScreen.kt 6: the note field (twice: fill and edge), a tile and its glyph, the new group's
+            // plus tile, and the result line take the panel shape.
+            "About.kt" to 0, "AddExpenseScreen.kt" to 6, "ExpenseDetailScreen.kt" to 3, "ExpenseListScreen.kt" to 0,
             "GroupScreens.kt" to 0, "GroupSettings.kt" to 2, "RemovalFlow.kt" to 2, "SettleAll.kt" to 1, "SettleScreenProof.kt" to 1,
             // D-268 (amended on purpose): OverviewTab.kt 2, the insight row's icon tile is a panel too.
             "OverviewTab.kt" to 2,
@@ -1901,12 +1903,14 @@ class ThemeArtTest {
     @Test
     fun the_add_expense_group_line_is_a_label_left_and_a_dim_name_right() {
         val add = src("AddExpenseScreen.kt")
-        // D-249: the Ledger row (Just me or the group's name).
-        val branch = add.substringAfter("if (justMe || shown != null) {").substringBefore("if (justMe) CardCaption(")
-        assertTrue("the branch is found", branch.length in 1..900)
-        assertFalse("no separator", "Separator" in branch)
-        assertTrue("the label is the row's title", "AddSheetCopy.LEDGER, dark," in branch)
-        assertTrue("the name is the row's value", "trailing = RowTrailing.Value(if (justMe) SpendingCopy.JUST_ME else shown?.group?.name ?: \"\", chevron = chooser)," in branch)
+        // D-267 (amended on purpose): page 2's Ledger is a section named "Ledger" with the chosen ledger as a row under it:
+        // its name in the name role, decision 193's meta under it (joined by the theme's separator), never a label and a
+        // value on one line.
+        val row = add.substringAfter("private fun LedgerRowView(").substringBefore("\n}\n")
+        assertTrue("the row is found", row.length in 1..2400)
+        assertTrue("the name", "Text(option.title.withRunes(), style = Type.name(dark, TypeScale.ledgerName.toInt())" in row)
+        assertTrue("the meta under it", "Text(Separator.annotated(option.parts), style = Type.bodyDim(dark).copy(fontSize = TypeScale.detail.sp)" in row)
+        assertTrue("the section's name", "AddFlowCopy.LEDGER, dark," in add)
         val value = src("ListRows.kt").substringAfter("is RowTrailing.Value -> Row(").substringBefore("is RowTrailing.Piece")
         assertTrue("right-aligned", "horizontalArrangement = Arrangement.End" in value)
         assertTrue("in textDim", "style = Type.bodyDim(dark)," in value)
@@ -2307,7 +2311,9 @@ class ThemeArtTest {
         // D-254: 56, the Sync card's "Sync" while the account is not approved, and People's "Invite" over its one line
         // (each the twin of an iOS section label).
         // D-265: 57, the Groups tab's section header (Pinned, All groups, a currency code, Settled), one call for all.
-        const val SECTION_LABELS = 57
+        // D-267: 56, Add expense's "Split" label went (the split is page 3, titled on the bar; page 2 and 3's section
+        // heads are the approved prototype's 15 / 600 words, not micro labels).
+        const val SECTION_LABELS = 56
         // D-225 T7 (A7): + the vault recovery screen's "Ledger unavailable" (iOS's micro label).
         // D-225 fix wave (M3): 25: Add expense's four hint kickers are one call over `AddSheetCopy.hint` (4 - 1).
         // D-249: 30, the spending card's "This month", the table's three column heads and the detail's "Only you. Nothing

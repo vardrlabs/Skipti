@@ -2247,6 +2247,84 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   size; (16) New group asks your name inline when none is saved; (17) a new expense posts no toast (the finish says
   it). Risk if wrong: small visible departures from the approved prototype. Overturn: each is a local change. Status: in
   D-267.
+- **388 (D-268, mine; the Android implementer's first concern):** the 8-bit floors (your standing rule) and the
+  approved sky's stars collide: measured over the brightest curtain pixel, the hero's words on the bare Aurora page
+  allow a star strength of only 0.19 even in the full text colour (0.07 for faint words), about a fifth of the
+  prototype's, which reads as no stars. Chosen: the stars keep the prototype's strength, and the hero's page-ground
+  words (date, kicker, amount, settled line) sit on a soft, borderless scrim of the night ground colour that moves with
+  the content, only as strong as the floors need (measured by `.drafts/052/u5/sky_floors.py` against the brightest sky
+  pixel under it, every theme set that draws the sky); the faint words keep their own colour where the scrim lets them.
+  Why: the floors are not negotiable, and ADR-0038 already says text sits on a surface, never on the glow; a scrim keeps
+  the sky as approved everywhere text is not. Risk if wrong: a faint dark halo behind the hero you did not draw.
+  Overturn: the implementer's first version (stars at 0.19, faint words in the full text colour), kept in commit
+  1642305d for comparison. Status: in D-268's Android task, then the iOS twin.
+- **389 (D-268, mine; the Android implementer's other calls, accepted):** the mixed state's two amounts are in the text
+  colour, each with its word under it ("You're owed" / "You owe"), because the green measures 4.333 against the light
+  curtains (under 4.5) and colour is never the only carrier; the insight rows keep their colours on glass. Amounts are
+  core's money strings at one size (no added sign, no small currency symbol: every money string comes from core);
+  Norse and Vardr Labs keep the hero card and its art, Aurora has none (as drawn); settled shows no rows and no Settle up
+  (as drawn); "Spent this month" hides when Spending on Home is off; a group with no name reads "A group"; the Settle up
+  chip's target is 48 on both phones; the calendar is Lucide's current drawing (copied verbatim, NOTICE), not the
+  prototype's older one; the scene keeps ticking while Balance is open, as the page art does. Status: in D-268.
+- **390 (D-267, mine; the iOS twin's calls, accepted):** iOS's three pages are one screen with the app's push drawn by
+  hand (not NavigationStack pushes), so page 1 to page 2 can be a cut under the travelling amount, an edit can open on
+  page 3 with Cancel on every page, and the travel draws over both pages; the screen owns its bar's Cancel; the title is
+  inline, as Android's step bar (Add or Edit expense leave the large-title list, amended); Back is Lucide's chevron in
+  the label colour (Corrected in D-267's fix wave: it was `groundAccent`, unlike Android's and D-217's bar chevron),
+  labelled "Back" for VoiceOver only; Who's in rows are one toggle element to VoiceOver; changing the
+  split kind starts its entries afresh, the same kind keeps them; the note's help and the result line break greedily;
+  a tap anywhere on a field takes the keyboard; recents are read with the ledger and again at each Next and Add another;
+  the page 1 amount scales like a large title; the finish line's figures are tabular through the type system; the day
+  picker's first weekday follows the phone's locale (Android's too). Twin differences recorded, not hidden: iOS 26
+  draws its own soft scroll edge where Android fills the bar's ground; the finish sits in the + sheet (iOS presents Add
+  as a sheet); at the largest sizes both phones shrink the card amount (to 0.3) and a two-line label (to 0.6), never cut
+  it (Corrected in D-267's fix wave: Android clipped them with no ellipsis, which the twin review found, and iOS's
+  re-look at AX5 cut "$1,234,567.89" at 0.5, so the twin floor went to 0.3); iOS's largest size (AX5) is beyond Android's 2.0 and can break a tile name mid-word there (compared at AX2
+  they match; still cut at AX5 only, recorded: an 11-digit card amount even at 0.3, page 1's amount once it loses
+  focus, page 2's "Add expense" label, tile names breaking mid-word); Add keeps a VoiceOver hint Android lacks (to be added on Android in the fix wave). Status: in D-267.
+- **391 (D-267, mine; the twin review's triage):** fixed in the wave: Android gets decision 387's held Add for a blank
+  Percent row and one share for anyone brought into Shares (tapped back in, made the payer, or after a ledger change, a
+  new group or a reload), with twin tests and sabotage; iOS's chevron in the label colour; Android auto-sizes the card
+  amount and two-line labels as iOS does; Android's step words ("1 of 3") capped at 20 as iOS's; a quick second tap on
+  Next cannot land on page 2's Add (both phones: a page change takes the next tap only after it settles); page 2 shows
+  why Add is held (the same problem line page 3 shows); both phones announce category tiles the same way (a button with
+  its selected state) and the same lines; Android gets iOS's VoiceOver-style hint on Add; Edit no longer computes an
+  unused time; the stale test name corrected. Recorded as departures from prototype version 6: the split's how-words
+  ("by shares", "by adjustment": the measured widths) and the finish without its fade-in (the done check is the one
+  moment, D-239). Status: in D-267's fix wave.
+- **392 (D-268, mine; the iOS twin's calls, accepted):** SwiftUI's blur radius was measured to draw a Gaussian sigma of
+  0.94 of the radius (0.931 to 0.946 for radii 6 to 24), so the scene asks for sigma / 0.94 on iOS (a test pins it),
+  while Android keeps its own conversion; the scene ends above the home indicator as Android's ends at the navigation
+  bar (the tab bar hid the dog otherwise); the large title's scrim is laid out from the top of the scroll content and
+  moves with it (UIKit draws the title, so the scrim cannot be its background; its offset measured 0 at the default and
+  largest sizes); from accessibility XL up, beyond Android's 200%, a row puts its amount under its words; the card hero
+  and the growing hero share one ground; the hero rows join `homeShape`. Found on the way, outside this unit and handed
+  to the fix wave: the EXISTING curtain blurs differ between the shells by about 1.5x (iOS `.blur(9/14)` draws sigma
+  about 8.5/13.2, Android's `BlurEffect(9/14 dp)` 5.39/8.27 dp at 2.625 density; Corrected by the twin review, which first read 5.7/8.6). Status: in D-268.
+- **393 (D-268, mine; the twin review's triage):** (1) Balance's night curtains get their own strength,
+  `auroraBalanceCurtains`, derived by porting the prototype's `curtains()` into `sky_floors.py` and matching its
+  top-band brightness at the same width (the review measured p95 luminance 0.143 in the prototype against 0.022 and
+  0.025 on the phones; it expects about 0.85 to 0.9); every other screen keeps today's page strength. (2) The scrim
+  stops reading as a plate: the stars are shaded down inside each word's zone only (a soft mask in the sky's own
+  drawing), and each text run gets its own small scrim only as strong as the curtains need there (none behind the glass
+  rows; Corrected in the wave: the chips do NOT blur their own ground on either phone, so each chip got its own lighter
+  scrim, 0.14, measured), values from `sky_floors.py`; the fallback is a per-run scrim
+  with pad 4, feather 16, 8 rings, corner 8. (3) One shared curtain-blur conversion per shell so the existing Aurora
+  page art and hero match across phones: Android radius = (sigma px - 0.5) / 0.57735, iOS radius = sigma / 0.94, from
+  twin constants (the Look Book's 9 and 14), parity-tested; every Aurora page and the Aurora hero change together, the
+  floors unaffected. (4) The review's Minors: Android's insight-row amount shrinks to 0.6 as iOS's; per-frame
+  allocations in both scene renderers moved out of the frame; dead `WhoOwes` and `OverviewCopy` across words removed on
+  both; the rest (M4, M5, M8, M9) fixed or recorded by the wave on evidence. For you: the approved prototype itself
+  breaks the floors under its own words (faint text about 2.2:1 over its curtain), which is why the phones cannot draw
+  it exactly. Status: in D-268's fix wave.
+- **394 (D-269, mine; the lock's first implementer's concerns, adopted for Tasks 2 and 3):** a launch-flag mirror counts
+  only when its vault file exists (iOS backs up UserDefaults but not the vault, so a restore can bring a mirror back
+  alone); the one-time migration seeds the mirrors on existing installs; a missing or stale mirror (a crash between the
+  vault write and the mirror write) fails CLOSED, never read as a first launch with no lock. Recorded with it, the
+  first task's calls: erases get their own key accessor (`VaultKeys.forErase`), because an erase must still remove the
+  platform item while the lock is closed; the key provider is keyed by vault path, so a hosted test reroutes only its own
+  temporary vault; iOS mirrors five flags (385's four plus the delete-owed mark its launch reads), Android four (it has
+  no signed-in mark: decision 117's Firebase gate is iOS's). Status: in D-269.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 

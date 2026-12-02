@@ -54,12 +54,8 @@ struct ExpenseDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { target in
             NavigationStack {
-                AddExpenseScreen(onSaved: { editing = nil; load() }, editing: target)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { editing = nil }.barButtonText().barTint()
-                        }
-                    }
+                // D-267: the screen owns its bar's Cancel (on every page of an edit).
+                AddExpenseScreen(onSaved: { editing = nil; load() }, onCancel: { editing = nil }, editing: target)
             }
         }
         // D-235 look F3: read again on every change sync brings (the list's signal), so an open expense shows a remote

@@ -97,8 +97,9 @@ class SkiptiBarTest {
         // D-217 Task 8: SheetBar's signature is multi-line too (a cancel label, a large title's bottom, the on-surface pill).
         assertTrue(src.contains("    doneEnabled: Boolean = true,\n    scroll: ScrollState? = null,\n    cancelLabel: String = BarDecisions.CANCEL_LABEL,"))
         // Three bars read the ground inside a derived state (the pushed one reads a scroll state or a lazy list's).
-        assertEquals("derived ground reads", 3, src.split("BarDecisions.barGroundShown(").size - 1)
-        assertEquals("derived states for the ground", 3, Regex("""val groundOn by remember\([^)]*\) \{\s*derivedStateOf""").findAll(src).count())
+        // D-267: four, the add flow's StepBar reads its page's scroll state the same way.
+        assertEquals("derived ground reads", 4, src.split("BarDecisions.barGroundShown(").size - 1)
+        assertEquals("derived states for the ground", 4, Regex("""val groundOn by remember\([^)]*\) \{\s*derivedStateOf""").findAll(src).count())
     }
 
     /** The content's top padding is one constant: the bar and 8 dp, not a sum written out in each place. */
@@ -304,8 +305,8 @@ class SkiptiBarTest {
         val src = source()
         val frame = src.substringAfter("private fun BarFrame(").substringBefore("\n}\n")
         assertTrue(frame.contains("Box(\n        Modifier\n            .fillMaxWidth()\n            .height(BarDecisions.BAR_HEIGHT.dp)\n            .semantics {\n                isTraversalGroup = true\n                traversalIndex = BarDecisions.BAR_TRAVERSAL_INDEX\n            },\n    ) {"))
-        // Every bar goes through BarFrame (the tab root's, the pushed one and the sheet's).
-        assertEquals(3, src.split("    BarFrame(").size - 1)
+        // Every bar goes through BarFrame (the tab root's, the pushed one and the sheet's; D-267: and the add flow's).
+        assertEquals(4, src.split("    BarFrame(").size - 1)
     }
 
     /** D-217 final fix (I6): the title is measured against the bar's controls, not a fixed reserve: at a large text

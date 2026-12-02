@@ -232,6 +232,52 @@ mod tests {
         assert_eq!(suggest("bpm monitor"), None);
     }
 
+    // D-267 fix wave (core Minor): words are Unicode words. The expected
+    // paths come from .drafts/052/u4/suggest_golden_fix.py (Python's
+    // str.isalnum and str.lower, no Rust shared).
+    #[test]
+    fn an_accented_note_is_read_word_by_word() {
+        let t = CategoryTree::with_defaults();
+        // An accented leaf name, upper case, then accented words before a
+        // merchant: each accented letter belongs to its word.
+        assert_eq!(
+            suggest("CAFÉS après ski"),
+            Some(id(&t, "Food & Drink", "Cafés"))
+        );
+        assert_eq!(
+            suggest("Déjà vu at Starbucks"),
+            Some(id(&t, "Food & Drink", "Cafés"))
+        );
+        // "café" is not the leaf "Cafés", and "uber" inside "àuber" is no word.
+        assert_eq!(suggest("café"), None);
+        assert_eq!(suggest("àuber"), None);
+    }
+
+    #[test]
+    fn a_stem_never_ends_inside_an_accented_word() {
+        let t = CategoryTree::with_defaults();
+        let table = MerchantTable {
+            version: 1,
+            entries: vec![MerchantEntry {
+                pattern: "caf*".into(),
+                parent_name: "Food & Drink".into(),
+                child_name: "Bars".into(),
+            }],
+        };
+        // "é" is a letter, so "caf" is not a whole word in "café".
+        assert_eq!(suggest_for_note(&t, &table, "café"), None);
+        assert_eq!(suggest_for_note(&t, &table, "Café au lait"), None);
+        // The stem on its own still matches (the table is read).
+        assert_eq!(
+            suggest_for_note(&t, &table, "caf run"),
+            Some(id(&t, "Food & Drink", "Bars"))
+        );
+        assert_eq!(
+            suggest_for_note(&t, &table, "the caf"),
+            Some(id(&t, "Food & Drink", "Bars"))
+        );
+    }
+
     #[test]
     fn a_category_name_in_the_note_suggests_that_category() {
         let t = CategoryTree::with_defaults();

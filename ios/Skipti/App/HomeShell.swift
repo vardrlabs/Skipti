@@ -190,17 +190,15 @@ struct HomeShell: View {
         .sheet(isPresented: $adding) {
             NavigationStack {
                 // D-249: the + over Your spending opens on Just me.
+                // D-267: a new expense ends on the finish (onAdded: Balance, under the sheet, reads it); Go to Balance is
+                // onSaved. The screen owns its bar's left control (Cancel on page 1, the back chevron after it).
                 AddExpenseScreen(onSaved: {
                     adding = false
                     selectedRaw = HomeTab.balance.rawValue
                     // Balance, under the sheet, reads the new expense.
                     SyncStatus.shared.changed()
-                }, startOnJustMe: SpendingPresence.shared.isShown(on: selection.wrappedValue))
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { adding = false }.barButtonText().barTint()
-                    }
-                }
+                }, onAdded: { SyncStatus.shared.changed() }, onCancel: { adding = false },
+                startOnJustMe: SpendingPresence.shared.isShown(on: selection.wrappedValue))
             }
         }
         // D-245 (U9): New group from the welcome's last screen, over Balance at its root.

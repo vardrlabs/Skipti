@@ -146,7 +146,9 @@ class ScreenBarsTest {
     /** (file, anchor) for each sheet iOS presents and Android now draws on the sheet bar (D-217 Task 8, rows 5 to 7, 28,
      *  31, 41 to 44). `SheetPage` is the bar's page (SheetBar, Cancel, the inline or large title, the pinned action). */
     private val sheets = listOf(
-        "AddExpenseScreen.kt" to "SheetPage(\n        title = if (editingId != null) \"Edit expense\" else \"Add expense\",\n        dark = dark,\n        onCancel = onBack,",
+        // D-267: Add expense's three pages draw the add flow's bar (SkiptiBar.kt's StepBar: Cancel or the back chevron,
+        // the page's title, "1 of 3"), amended on purpose.
+        "AddExpenseScreen.kt" to "StepBar(\n                    title = AddFlow.title(step, editingMode),",
         "GroupScreens.kt" to "SheetPage(\"New group\", dark, onCancel = onBack",
         "GroupScreens.kt" to "SheetPage(\n        \"Your name\", dark, onCancel = onBack",
         // D-224 T6: the add-person page sits in a Box with its own toast host, one indent deeper.
@@ -178,30 +180,47 @@ class ScreenBarsTest {
         assertEquals(2, Regex("""^\s+UsernameScreen\(""", RegexOption.MULTILINE).findAll(username).count())
     }
 
-    /** iOS: the add and edit form's bar says Cancel on both (HomeShell.swift:179-181, ExpenseListView.swift:198,
-     *  ExpenseDetailView.swift:57); its title is LARGE under the bar and Save is the pinned primary button. */
+    /** iOS: the add and edit form's bar says Cancel on both (HomeShell.swift, ExpenseListView.swift,
+     *  ExpenseDetailView.swift); since D-267 its title is INLINE on the add flow's bar (decision 390) and Save is the
+     *  pinned primary button. (D-267 fix wave: renamed from "...has a large title...", stale since the inline title.) */
     @Test
-    fun the_add_and_edit_form_says_cancel_on_both_and_has_a_large_title_and_a_pinned_save() {
+    fun the_add_and_edit_form_says_cancel_on_both_and_has_an_inline_title_and_a_pinned_save() {
+        // D-267 (decisions 357 to 360; amended on purpose): the form is three pages on the add flow's bar. Its titles are
+        // the step model's ("New expense" or "Edit expense", "Details", "Split", centred, no large title: the approved
+        // prototype); Cancel on page 1 and on every page of an edit, the bar's back chevron on a new expense's later
+        // pages (never a "Back" word); the main action pinned under the page.
         val t = src("AddExpenseScreen.kt")
-        assertFalse("\"Back\" in the form", t.contains("\"Back\""))
-        assertFalse("a TextButton in the form", t.contains("TextButton("))
+        val flow = src("AddFlow.kt")
+        for (file in listOf(t, flow)) {
+            assertFalse("\"Back\" in the form", file.contains("\"Back\""))
+            assertFalse("a TextButton in the form", file.contains("TextButton("))
+        }
         assertFalse("the old centred 17 title", t.contains("Type.label(dark, 17)"))
-        assertTrue(t.contains("largeTitle = true"))
-        assertTrue(t.contains("\"Edit expense\"") && t.contains("\"Add expense\""))
+        assertFalse("no large title", t.contains("largeTitle = true"))
+        assertEquals("Edit expense", AddFlow.title(AddStep.AMOUNT, editing = true))
+        assertEquals("New expense", AddFlow.title(AddStep.AMOUNT, editing = false))
+        assertEquals(LeftAction.CANCEL, AddFlow.left(AddStep.SPLIT, editing = true))
+        assertEquals(LeftAction.BACK, AddFlow.left(AddStep.SPLIT, editing = false))
+        assertTrue("onCancel = if (AddFlow.left(step, editingMode) == LeftAction.CANCEL) cancel else null," in t)
+        assertTrue("onBack = if (AddFlow.left(step, editingMode) == LeftAction.BACK) ({ back() }) else null," in t)
+        val bar = src("SkiptiBar.kt").substringAfter("fun StepBar(").substringBefore("\n}\n")
+        assertTrue("the Cancel pill", "BarPill(BarDecisions.CANCEL_LABEL, dark, true, false, onCancel)" in bar)
+        assertTrue("the back chevron", "BackButton(dark, onBack)" in bar)
+        assertTrue("the inline title", "InlineTitle(title, BarForm.SHEET, dark, 1f, heading = true)" in bar)
         // Cancel is the bar's default pill label, one word on new and edit alike.
         assertEquals("Cancel", BarDecisions.CANCEL_LABEL)
         assertTrue(src("SkiptiBar.kt").contains("cancelLabel: String = BarDecisions.CANCEL_LABEL"))
-        // Save is the pinned action (iOS formActionBar), saving through the one PrimaryAction.
-        val actions = t.indexOf("actions = {")
-        val save = t.indexOf("PrimaryAction(", actions)
-        val saveLabel = t.indexOf("editingId != null -> \"Save changes\"", actions)
-        assertTrue("Save is not inside actions", actions in 0 until save && save < saveLabel)
+        // Save is the pinned action (iOS formActionBar), saving through PrimaryAction.
+        val actions = t.indexOf("if (step != null) FormActionBar {")
+        val save = t.indexOf("PrimaryAction(AddFlow.addLabel(editingMode)", actions)
+        assertTrue("Save is not inside actions", actions in 0 until save)
+        assertEquals("Save changes", AddFlow.addLabel(editing = true))
         // Both routes hand the form a way out (a Cancel), so the bar is drawn.
         val root = src("AppRoot.kt")
         assertEquals(2, Regex("""AddExpenseScreen\(\s*vaultPath = vaultPath,[\s\S]{0,300}?onBack = """).findAll(root).count())
         // Only Add and Edit expense have a large sheet title.
         val largeUsers = mainFiles().filter { it.name != "SkiptiBar.kt" && it.readText().contains("largeTitle = true") }
-        assertEquals(listOf("AddExpenseScreen.kt"), largeUsers.map { it.name })
+        assertEquals("D-267: no sheet has a large title now", emptyList<String>(), largeUsers.map { it.name })
     }
 
     /** iOS: Add a person's leading pill reads "Done" (People.swift:907, `.cancellationAction`); it only closes. */
@@ -356,7 +375,9 @@ class ScreenBarsTest {
     fun a_sheet_has_the_side_padding_its_ios_twin_has() {
         val wide = "side = BarDecisions.PAGE_SIDE_WIDE.dp"
         val users = mainFiles().filter { it.name != "SkiptiBar.kt" && it.readText().contains("SheetPage(") }
-        assertEquals(listOf("AddExpenseScreen.kt", "GroupScreens.kt", "Invites.kt", "People.kt", "Push.kt", "UsernameStep.kt"), users.map { it.name }.sorted())
+        // D-267: Add expense left SheetPage for its own pages (FlowPage), drawn at the approved prototype's 20 a side.
+        assertEquals(listOf("GroupScreens.kt", "Invites.kt", "People.kt", "Push.kt", "UsernameStep.kt"), users.map { it.name }.sorted())
+        assertTrue("val side = BarDecisions.PAGE_SIDE_WIDE" in src("AddExpenseScreen.kt"))
         assertTrue(src("Invites.kt").contains("SheetPage(InviteCopy.JOIN_TITLE, dark, onCancel = exit, spacing = 12.dp, side = BarDecisions.PAGE_SIDE_WIDE.dp"))
         assertTrue(src("People.kt").contains(wide))
         assertTrue(src("UsernameStep.kt").contains(wide))

@@ -200,8 +200,9 @@ final class SpendingTests: XCTestCase {
         XCTAssertFalse(AddExpenseRows.showsSplit(justMe: true), "Just me hides the split")
         XCTAssertTrue(AddExpenseRows.showsSplit(justMe: false))
         let screen = (try? appSource("AddExpenseScreen.swift")) ?? ""
-        XCTAssertTrue(screen.contains("if AddExpenseRows.showsSplit(justMe: justMe) { splitSection }"))
-        XCTAssertTrue(screen.contains("private var splitSection: some View {\n                header(AddSheetCopy.split)"))
+        // D-267 (amended on purpose): Just me has no split page: page 2 offers Add expense alone and the form ends there.
+        XCTAssertTrue(screen.contains("if AddFlow.showsSplitButton(justMe: justMe) {"))
+        XCTAssertFalse(AddFlow.showsSplitButton(justMe: true))
     }
 
     /// Add expense with Just me writes a personal-scope Expense record: no group, you paid, shares [you: total], checked

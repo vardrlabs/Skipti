@@ -204,7 +204,8 @@ class HomeTabsTest {
         assertEquals("both cards' links", 2, target.findAll(groups).count())
         assertFalse("no link without a role", ".clickable { onPeople(" in groups)
         // Minor 9: the currency chip on Add expense is a button too. D-225 T7: it opens the currency list page.
-        assertTrue("the currency chip's role", ".clickable(role = Role.Button) { listingCurrencies = true }" in main("AddExpenseScreen.kt"))
+        // D-267 (amended on purpose): page 1's pill, a button that opens the list.
+        assertTrue("the currency chip's role", ".clickable(role = Role.Button, onClick = onCurrency)" in main("AddExpenseScreen.kt"))
     }
 
     /** D-223 follow-up (R1, decision 22): the photo card's inner gaps are iOS's `photoCard`'s (iOS is the scale: 190.67

@@ -1118,6 +1118,8 @@ internal fun HomeShell(
                 },
                 onBack = { route = null },
                 startOnJustMe = shown == "add/justme",
+                // D-267: a new expense saved: the finish shows (Go to Balance is onSaved); sync status reads again.
+                onAdded = { SyncStatus.changed() },
             )
             return@page
         }

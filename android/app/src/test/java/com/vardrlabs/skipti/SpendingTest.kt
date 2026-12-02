@@ -290,12 +290,14 @@ class SpendingTest {
         assertFalse("the shown group, as before", AddExpenseRows.startsOnJustMe(fromSpending = false, writableCount = 2))
         assertFalse("Just me hides the split", AddExpenseRows.showsSplit(justMe = true))
         assertTrue(AddExpenseRows.showsSplit(justMe = false))
+        // D-267 (amended on purpose): Just me has no split page: page 2 ends the form with Add expense alone (no Split
+        // button, no third page); a group's page 2 has Split beside Add.
         val screen = main("AddExpenseScreen.kt")
-        assertTrue("if (AddExpenseRows.showsSplit(justMe)) SplitSection(" in screen)
-        assertTrue("SplitSection draws the split", "private fun SplitSection(" in screen)
-        assertEquals("the split's label only inside it", 1, screen.split("SectionLabel(AddSheetCopy.SPLIT, dark)").size - 1)
-        assertTrue(screen.indexOf("private fun SplitSection(") < screen.indexOf("SectionLabel(AddSheetCopy.SPLIT, dark)"))
-        assertTrue("if (justMe) CardCaption(SpendingCopy.ONLY_YOU_NOTHING_TO_SPLIT, dark)" in screen)
+        assertFalse(AddFlow.showsSplitButton(justMe = true))
+        assertTrue(AddFlow.showsSplitButton(justMe = false))
+        assertEquals(null, AddFlow.forward(AddStep.DETAILS, justMe = true))
+        assertTrue("AddStep.DETAILS -> if (AddFlow.showsSplitButton(justMe)) {" in screen)
+        assertFalse("the old split section went", "private fun SplitSection(" in screen)
     }
 
     /** Add expense with Just me writes a personal-scope Expense record: no group, you paid, shares [you: total], checked

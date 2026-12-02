@@ -590,7 +590,8 @@ final class TypeThemeTests: XCTestCase {
             ("GroupsScreen.swift", ".navigationTitle(\"Groups\")"),
             ("ExpenseListView.swift", ".navigationTitle(\"Expenses\")"),
             ("SettleAll.swift", ".navigationTitle(\"Settle up\")"),
-            ("AddExpenseScreen.swift", ".navigationTitle(title)"),
+            // D-267 (amended on purpose): Add and Edit expense's pages carry an inline step title, as Android's StepBar
+            // (decision 387's bar), so ".navigationTitle(title)" is inline now.
         ]
         var failures: [String] = []
         var largeFound: [String: Int] = [:]
