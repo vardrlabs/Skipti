@@ -537,6 +537,15 @@ final class BalanceSkyTests: XCTestCase {
             BalanceStars.draw(&ctx, size, 5, still: true, strength: 1, zones: [CGRect(x: at.x - 10, y: at.y - 5, width: 20, height: 10)])
         }
         XCTAssertEqual(masked.pixel(Int(at.x), Int(at.y)).a, 0, "no star inside a word's zone")
+        // Half the feather out of a zone the star draws at about half its alpha (sabotage I09's first run: a field that
+        // skipped stars inside a core but drew the rest unshaded survived the check above).
+        let bare = try render(size) { ctx, size in BalanceStars.draw(&ctx, size, 5, still: true, strength: 1) }
+        let half = try render(size) { ctx, size in
+            BalanceStars.draw(&ctx, size, 5, still: true, strength: 1, zones: [CGRect(x: at.x - 40, y: at.y - 5, width: 28, height: 10)])
+        }
+        let full = bare.pixel(Int(at.x), Int(at.y)).a, shaded = half.pixel(Int(at.x), Int(at.y)).a
+        XCTAssertGreaterThan(full, 0.2, "the star is there unmasked")
+        XCTAssertTrue(shaded > 0.25 * full && shaded < 0.75 * full, "half a feather out: about half (\(shaded) of \(full))")
     }
 
     /// Decision 393: the rings make exactly the scrim's alpha at the core, rising by smoothstep; the scrim sits on each
