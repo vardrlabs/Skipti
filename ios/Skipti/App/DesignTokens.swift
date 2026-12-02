@@ -164,7 +164,8 @@ struct ActionWords<Label: View>: View {
     var body: some View {
         if let sub {
             VStack(spacing: 0) {
-                label.lineLimit(1)
+                // At the largest text sizes the label shrinks to its half of the row rather than being cut.
+                label.lineLimit(1).minimumScaleFactor(AddFlowLook.segmentMinScale)
                 Text(verbatim: sub)
                     .font(TypeRole.body(AddFlowLook.subSize))
                     .textCase(nil)

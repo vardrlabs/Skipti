@@ -465,6 +465,13 @@ struct AddExpenseScreen: View {
                 .accessibilityHidden(true)
         }
         .coordinateSpace(name: Self.space)
+        // The trip is over once the travel's time has run: the card's own amount shows again.
+        .task(id: trips) {
+            guard travelling else { return }
+            try? await Task.sleep(for: .milliseconds(AddFlowLook.amountTravelMs))
+            guard !Task.isCancelled else { return }
+            travelling = false
+        }
         .auroraBackground()
         .formActionBar {
             if let step { actions(step) }
@@ -554,9 +561,20 @@ struct AddExpenseScreen: View {
     /// Where the page is in the flow ("2 of 3"), dim, at the bar's end.
     private var stepWords: some View {
         Text(verbatim: AddFlow.stepLabel(step ?? .amount, justMe: justMe))
-            .font(TypeRole.body(AddFlowLook.helpSize, weight: 500))
+            .font(stepFont)
             .foregroundStyle(Tokens.textDim)
             .lineLimit(1)
+            // Its own width: the bar measured the item narrower than its words at the larger text sizes.
+            .fixedSize()
+    }
+
+    /// The step words' face: the body face at 13 / 500, scaled like the bar's own text and stopping at its cap (20), as
+    /// the bar's title and Cancel do (Android's StepBar text keeps the bar's 17 to 20 range too).
+    private var stepFont: Font {
+        let theme = AppearanceState.shared.theme
+        let base = TypeRole.base(TypeRole.face(.body, theme: theme), size: AddFlowLook.helpSize, weight: 500, tabular: false)
+        let traits = UITraitCollection(preferredContentSizeCategory: AppearanceState.shared.contentSizeCategory)
+        return Font(UIFontMetrics(forTextStyle: .body).scaledFont(for: base, maximumPointSize: TitleStyle.barButtonCap, compatibleWith: traits))
     }
 
     /// The form's main actions under it: Next; Split beside Add expense (Add alone for Just me); Add on page 3.
@@ -676,6 +694,8 @@ struct AddExpenseScreen: View {
                     .onSubmit { next() }
                     .focused($noteFocused)
                     .padding(14)
+                    .contentShape(Rectangle())
+                    .onTapGesture { noteFocused = true }
                     .background(Tokens.surface, in: shape)
                     .overlay(shape.stroke(shows ? Tokens.watch : Tokens.hairline, lineWidth: shows ? 2 : 1))
                     .animation(reduceMotion ? nil : Self.shakeAnimation) { $0.modifier(ShakeOffset(progress: Double(shakes))) }
@@ -687,11 +707,11 @@ struct AddExpenseScreen: View {
                         if !AddFlow.isBlank(typed) { nudged = false }
                     }
                 if let help = AddFlow.noteHelp(note, nudged: nudged, editing: editingMode) {
-                    Text(verbatim: help)
-                        .font(TypeRole.body(AddFlowLook.helpSize))
+                    // Broken greedily, as Android breaks it (iOS moves a word down to spare a one-word last line).
+                    GreedyText(help, font: TypeRole.bodyUIFont(AddFlowLook.helpSize, category: AppearanceState.shared.contentSizeCategory,
+                                                               theme: AppearanceState.shared.theme), alignment: .leading)
                         .foregroundStyle(shows ? Tokens.watch : Tokens.textDim)
                         .padding(.horizontal, 4)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -707,6 +727,7 @@ struct AddExpenseScreen: View {
                         .font(TypeRole.numeric(AddFlowLook.cardAmount, weight: 600))
                         .foregroundStyle(Tokens.text)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .opacity(shown == .details && travelling ? 0 : 1)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { frame in
                             if shown == .details { travelTo = frame }
@@ -1222,6 +1243,7 @@ struct AddExpenseScreen: View {
             ledgerCreated = Dictionary((try? LedgerStore.Sync.projectGroups(editing.store).groups.map { ($0.group.id, $0.created) }) ?? [],
                                        uniquingKeysWith: { a, _ in a })
             recentPool = (try? editing.store.projectedExpenses().expenses) ?? []
+            recents = AddFlow.recents(recentPool, tree: categoryTree, suggestion: suggestion)
             if !prefilled { applyPrefill(editing) }
             return
         }
@@ -1230,6 +1252,7 @@ struct AddExpenseScreen: View {
         myAvatar = (try? store.loadAvatar()) ?? .none
         // D-267: the projected expenses, for page 2's recent categories (core picks them).
         recentPool = (try? store.projectedExpenses().expenses) ?? []
+        recents = AddFlow.recents(recentPool, tree: categoryTree, suggestion: suggestion)
         do {
             // D-183: the form can file it under any group. D-210: not a
             // read-only copy, which takes nothing new.
@@ -1454,7 +1477,6 @@ struct AddExpenseScreen: View {
         categoryPicked = false
         categoryParent = nil
         suggestion = nil
-        recents = []
         if let named {
             payer = named.selfId
             participants = Set(named.group.members)
@@ -1483,6 +1505,7 @@ struct AddExpenseScreen: View {
         focusedOnce = false
         round += 1
         recentPool = (try? LedgerStore.defaultStore().projectedExpenses().expenses) ?? []
+        recents = AddFlow.recents(recentPool, tree: categoryTree, suggestion: nil)
     }
 
     /// D-249 (U10): a Just me expense, new or edited: you paid and the whole is yours, no group (the personal scope). The
@@ -1658,6 +1681,8 @@ private struct SectionHead: View {
                         Text(verbatim: link)
                             .font(TypeRole.body(TypeScale.detail))
                             .foregroundStyle(Tokens.groundAccent)
+                            .lineLimit(1)
+                            .minimumScaleFactor(AddFlowLook.segmentMinScale)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -1820,6 +1845,7 @@ private struct ShareField: View {
     let placeholder: String
     let spoken: String
     let keyboard: UIKeyboardType
+    @FocusState private var focused: Bool
 
     var body: some View {
         let shape = ThemeArt.controlShape(AppearanceState.shared.theme)
@@ -1831,12 +1857,16 @@ private struct ShareField: View {
         .tint(Tokens.accent)
         .multilineTextAlignment(.trailing)
         .keyboardType(keyboard)
+        .focused($focused)
         .accessibilityLabel(Text(verbatim: spoken))
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
         .frame(width: AddFlowLook.exactFieldWidth)
         .background(Tokens.surfaceRaised, in: shape)
         .overlay(shape.stroke(Tokens.hairline, lineWidth: 1))
+        // A tap anywhere on the field takes the keyboard, its padding included (as FieldRow's, and Android's field).
+        .contentShape(shape)
+        .onTapGesture { focused = true }
     }
 }
 
@@ -1854,8 +1884,9 @@ private struct ResultLine: View {
             }
         }()
         HStack(spacing: 12) {
-            Text(verbatim: result.label)
-                .font(TypeRole.body(AddFlowLook.resultSize))
+            // Broken greedily, as Android breaks it (core's longer problem lines take two).
+            GreedyText(result.label, font: TypeRole.bodyUIFont(AddFlowLook.resultSize, category: AppearanceState.shared.contentSizeCategory,
+                                                               theme: AppearanceState.shared.theme), alignment: .leading)
                 .foregroundStyle(result.amount == nil && result.tone == .warn ? colour : Tokens.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let amount = result.amount {
