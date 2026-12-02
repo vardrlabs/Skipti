@@ -1710,7 +1710,9 @@ final class ThemeMotionTests: XCTestCase {
         XCTAssertEqual(springs, ["AccountHubScreen.swift": 1, "HomeShell.swift": 2, "SkiptiTabBar.swift": 1],
                        "only the gated animations")
         let sites: [(String, String)] = [
-            ("OverviewScreen.swift", ".moneyChange(first.amountMinor)"), ("OverviewScreen.swift", ".moneyChange(p.netMinor)"),
+            // D-268 (amended on purpose): the growing hero's amounts roll through `bigAmount`, its rows' too.
+            ("OverviewScreen.swift", ".moneyChange(a.amountMinor)"), ("OverviewScreen.swift", ".moneyChange(row.minor)"),
+            ("OverviewScreen.swift", ".moneyChange(p.netMinor)"),
             ("OverviewScreen.swift", ".rowsMotion(homeShape)"), ("OverviewScreen.swift", ".rowsMotion(pageShape)"),
             ("OverviewScreen.swift", "id: \\.element.id) { i, e in"), ("HomeParts.swift", ".moneyChange(nets.first?.amountMinor ?? 0)"),
             ("HomeParts.swift", ".fillMotion(SettledMeter.fraction(basisPoints))"), ("Settled.swift", ".fillMotion(SettledMeter.fraction(b.basisPoints))"),

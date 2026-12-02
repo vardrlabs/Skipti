@@ -871,14 +871,26 @@ struct ArtCanvas<Symbols: View>: View {
     /// D-239 (decision 137): a moment drawn on the art's canvas (the settle burst) ticks under power saving too.
     let moment: Bool
     let symbols: Symbols
-    let draw: (inout GraphicsContext, CGSize, Double) -> Void
+    /// The draw at the engine time; its last argument says whether this is the still frame (D-268: Balance's star
+    /// field, whose still is every star at its base, not the formula at any one time). Android's twin passes
+    /// `!motion.tick` from the same MotionState its clock reads.
+    let draw: (inout GraphicsContext, CGSize, Double, Bool) -> Void
 
     init(still: Double, moment: Bool = false, @ViewBuilder symbols: () -> Symbols,
          draw: @escaping (inout GraphicsContext, CGSize, Double) -> Void) {
         self.still = still
         self.moment = moment
         self.symbols = symbols()
-        self.draw = draw
+        self.draw = { ctx, size, t, _ in draw(&ctx, size, t) }
+    }
+
+    /// D-268: a draw that also takes the still flag (true when the art does not tick: the designed still frame).
+    init(still: Double, moment: Bool = false, @ViewBuilder symbols: () -> Symbols,
+         drawStill: @escaping (inout GraphicsContext, CGSize, Double, Bool) -> Void) {
+        self.still = still
+        self.moment = moment
+        self.symbols = symbols()
+        self.draw = drawStill
     }
 
     @Environment(\.motionReduced) private var reduceMotion
@@ -899,7 +911,7 @@ struct ArtCanvas<Symbols: View>: View {
             : MotionClock.shouldTick(reduceMotion: reduceMotion, lowPower: PowerState.shared.lowPower, active: active)
         TimelineView(ArtSchedule(paused: !tick)) { timeline in
             Canvas { ctx, size in
-                draw(&ctx, size, Self.seconds(tick: tick, now: timeline.date.timeIntervalSinceReferenceDate, still: still))
+                draw(&ctx, size, Self.seconds(tick: tick, now: timeline.date.timeIntervalSinceReferenceDate, still: still), !tick)
             } symbols: {
                 symbols
             }
@@ -914,6 +926,11 @@ struct ArtCanvas<Symbols: View>: View {
 extension ArtCanvas where Symbols == EmptyView {
     init(still: Double, draw: @escaping (inout GraphicsContext, CGSize, Double) -> Void) {
         self.init(still: still, symbols: { EmptyView() }, draw: draw)
+    }
+
+    /// D-268: with the still flag (`drawStill`'s last argument).
+    init(still: Double, drawStill: @escaping (inout GraphicsContext, CGSize, Double, Bool) -> Void) {
+        self.init(still: still, symbols: { EmptyView() }, drawStill: drawStill)
     }
 }
 
@@ -1131,23 +1148,34 @@ enum ArtDraw {
     }
 }
 
+/// D-268 (decision 375): which sky an Aurora page draws: every page's own (`.page`: the curtains and the eight still
+/// stars), or Balance's (`.balance`: the same curtains and the 150 twinkling stars of `BalanceScene.stars`,
+/// `BalanceStars`). Norse and Vardr Labs draw their own ground either way. The twin of Android's `PageSky`.
+enum PageSky { case page, balance }
+
 /// The page ground per theme: Aurora's dawn (light) or night (dark) with the curtains, Norse's rising runes,
-/// Vardr Labs' still dot grid (D-213).
+/// Vardr Labs' still dot grid (D-213). D-268: `sky` is Balance's own sky in Aurora (`PageSky`).
 struct PageArt: View {
+    var sky: PageSky = .page
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let theme = AppearanceState.shared.theme
         let dark = scheme == .dark
+        // D-268 (decision 375): Balance's sky keeps the page's curtains and trades the eight still stars for its own field.
+        let balance = sky == .balance
         Group {
             switch Ground.of(theme) {
             case .curtains:
                 ZStack {
                     if dark { NightSky() } else { Dawn() }
-                    ArtCanvas(still: Curtains.still) { ctx, size, t in
+                    ArtCanvas(still: Curtains.still) { ctx, size, t, still in
                         ArtDraw.curtains(&ctx, size, t, night: dark,
                                          curtainStrength: Strength.of(dark ? "auroraDarkPageCurtains" : "auroraLightPageCurtains"),
-                                         starStrength: dark ? Strength.of("auroraDarkPageStars") : 0)
+                                         starStrength: dark && !balance ? Strength.of("auroraDarkPageStars") : 0)
+                        // D-268: Balance's star field over the curtains (night only), at the prototype's strength (decision
+                        // 388: iOS's glass always blurs the art behind it).
+                        if balance && dark { BalanceStars.draw(&ctx, size, t, still: still, strength: BalanceSky.starStrength) }
                     }
                 }
             case .runes:

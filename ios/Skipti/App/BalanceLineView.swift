@@ -119,6 +119,10 @@ struct BalanceLineView: View {
 /// layouts break, so clipping is never an option.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 16
+    /// D-268: the gap between wrapped lines; the same as `spacing` unless asked (the Balance hero's chips and amounts).
+    var lineSpacing: CGFloat?
+
+    private var lineGap: CGFloat { lineSpacing ?? spacing }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
@@ -127,7 +131,7 @@ struct FlowLayout: Layout {
             let size = subview.sizeThatFits(.unspecified)
             if x > 0, x + size.width > maxWidth {
                 x = 0
-                y += rowHeight + spacing
+                y += rowHeight + lineGap
                 rowHeight = 0
             }
             x += size.width + spacing
@@ -149,7 +153,7 @@ struct FlowLayout: Layout {
             let size = subview.sizeThatFits(.unspecified)
             if x > bounds.minX, x + size.width > bounds.maxX {
                 x = bounds.minX
-                y += rowHeight + spacing
+                y += rowHeight + lineGap
                 rowHeight = 0
             }
             subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: .unspecified)

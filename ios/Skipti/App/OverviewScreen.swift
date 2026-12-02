@@ -220,6 +220,8 @@ struct HomeRead {
     let progress: [String: [SettledProgressOut]]
     let feed: ActivityFeed.Loaded
     let order: [GroupOrderIn]
+    /// D-268 (decisions 372, 380): the hero's two group rows, core's, from the same overview and names.
+    let insights: OverviewInsightsOut
 }
 
 struct OpenedGroup: Hashable, Identifiable {
@@ -245,6 +247,8 @@ struct OverviewScreen: View {
     @AppStorage(GroupOrderPrefs.sortKey) private var storedSort = ""
     @AppStorage(DefaultCurrency.storageKey) private var currencyRaw: String?
     @State private var overview: OverviewOut?
+    /// D-268: the growing hero's group rows (core's), read with Home.
+    @State private var insights: OverviewInsightsOut?
     /// D-223: each group's settled blocks (the cards' meters) and Lately's read, both from `load()`.
     @State private var progress: [String: [SettledProgressOut]] = [:]
     @State private var lately = ActivityFeed.Loaded()
@@ -303,8 +307,9 @@ struct OverviewScreen: View {
     private var homeShape: [String] {
         let hero = loaded && error == nil && HomeHero.kind(groupCount: groups.count) == .noGroup ? "ask"
             : (overview?.totals.isEmpty == false ? "owes" : "settled")
-        return [hero, spendingOnHome ? "spending" : "none"] + groups.map(\.group.id) + lately.entries.map(\.id)
-            + Self.personKeys(overview?.people ?? [])
+        // D-268: + the growing hero's rows, by kind (a row appearing or leaving moves the page as a card does).
+        return [hero, spendingOnHome ? "spending" : "none"] + heroRows.map(\.kind.key) + groups.map(\.group.id)
+            + lately.entries.map(\.id) + Self.personKeys(overview?.people ?? [])
     }
 
     var body: some View {
@@ -317,9 +322,18 @@ struct OverviewScreen: View {
                     Button("Add your name") { askingName = true }.buttonStyle(PrimaryButtonStyle())
                 }
             } else {
+                // D-268 (decision 375): in Aurora Balance ends on its scene, the page's last child bleeding under the tab
+                // bar to the scroller's end; a page shorter than the screen still ends on it (the content fills the
+                // viewport and the scene sits at its foot). Decision 388: every word left on Balance's sky sits on its
+                // scrim (`skyScrim`: Aurora dark only), the stars at the prototype's strength around them.
+                GeometryReader { viewport in
+                let scene = BalanceSky.shows(AppearanceState.shared.theme) && loaded
                 ScrollView {
+                  VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 14) {
                         if TitleOrnament.shows(AppearanceState.shared.theme) { TitleOrnament(above: 16) }
+                        // Decision 388: the greeting and the hero are one block on one scrim (it moves with them).
+                        VStack(alignment: .leading, spacing: 14) {
                         // D-206 (the founder's item 5): a greeting by name and time of day.
                         HomeGreeting(store: store)
                         // C2: an account signed in before usernames were asked.
@@ -331,8 +345,11 @@ struct OverviewScreen: View {
                         if loaded && error == nil && HomeHero.kind(groupCount: groups.count) == .noGroup {
                             noGroupHero
                         } else if let overview {
-                            hero(overview)
+                            // D-268 (decision 364): the hero grows only as far as it has something to say.
+                            growingHero(overview)
                         }
+                        }
+                        .skyScrim()
                         // D-223 (Design 1, L52): "Your ledgers" and the grid; the old per-group scroller went (L55).
                         if !groups.isEmpty {
                             section(LedgerCopy.title)
@@ -374,10 +391,27 @@ struct OverviewScreen: View {
                     // rises in. (Amounts roll by themselves, MoneyChange.)
                     .rowsMotion(homeShape)
                     .reveals(error)
+                    // Decision 388: the large title on Balance's sky sits on its scrim too (UIKit draws the title, at the
+                    // content's top: the scrim rides with the content as the title does).
+                    .background(alignment: .topLeading) { LargeTitleScrim() }
+                    if scene {
+                        // D-268: the scene ends the page: at least the stack's 14 above it, and the rest of a short page.
+                        Spacer(minLength: 14)
+                        BalanceSceneView(width: viewport.size.width)
+                            .padding(.horizontal, -BalanceSky.side)
+                            // Its last points run under the tab bar to the scroller's end: the page's bottom padding and
+                            // the bar's room (`ShellBar.reserved`), not the home indicator's (Android's scene likewise
+                            // ends at the system navigation bar: the look's pairs measured it).
+                            .padding(.bottom, -(16 + ShellBar.reserved))
+                    }
+                  }
+                    // The content fills the viewport (less the page padding) when the scene ends it.
+                    .frame(minHeight: scene ? viewport.size.height - 2 * 16 : nil, alignment: .top)
                     .padding(16)
                     .shellScrollTop() // D-205
                 }
-                .auroraBackground()
+                .auroraBackground(sky: .balance)
+                }
             }
         }
         .navigationTitle("Balance")
@@ -466,7 +500,7 @@ struct OverviewScreen: View {
                 let feed = home.named.isEmpty ? ActivityFeed.Loaded() : try ActivityFeed.load(store, group: nil)
                 let order = GroupOrdering.read(store, named: home.named, overview: home.overview)
                 read = .success(HomeRead(named: home.named, overview: home.overview, progress: home.progress, feed: feed,
-                                         order: order))
+                                         order: order, insights: ffiOverviewInsights(overview: home.overview, named: home.named)))
             } catch {
                 read = .failure(error)
             }
@@ -477,6 +511,7 @@ struct OverviewScreen: View {
                     overview = home.overview
                     groups = home.named
                     orderInputs = home.order
+                    insights = home.insights
                     progress = home.progress
                     lately = home.feed
                     nowMs = RelativeWhen.nowMs
@@ -529,7 +564,8 @@ struct OverviewScreen: View {
         text.font(TypeRole.body(TypeScale.heroLine)).foregroundStyle(Tokens.onHero.opacity(0.82))
     }
 
-    /// The hero's card, shared by both heroes (D-249): the kicker, the content, the clipped art and Norse's glow.
+    /// The hero's card (D-249; D-268: the no-group hero's, and the growing hero's ground in Norse and Vardr Labs through
+    /// the same `HeroGround`): the kicker, the content, the clipped art and Norse's glow.
     private func heroCard<Content: View>(kicker: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(verbatim: kicker)
@@ -537,11 +573,8 @@ struct OverviewScreen: View {
                 .foregroundStyle(HeroKicker.usesSteel(AppearanceState.shared.theme) ? Tokens.accent : Tokens.onHero.opacity(0.82))
             content()
         }
-        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { HeroArt().clipShape(ThemeArt.cardShape(AppearanceState.shared.theme)) }
-        // D-243 (T7): Norse's edge glow, outside the clipped art.
-        .norseEdgeGlow()
+        .modifier(HeroGround(onSky: false))
     }
 
     private func heroLink(_ title: String, _ action: @escaping () -> Void) -> some View {
@@ -557,40 +590,130 @@ struct OverviewScreen: View {
         .buttonStyle(.plain)
     }
 
-    private func hero(_ o: OverviewOut) -> some View {
-        let first = o.totals.first
-        return heroCard(kicker: OverviewCopy.across) {
-            if let first {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: first.amountMinor > 0 ? OverviewCopy.getBack : OverviewCopy.owe)
-                        .font(TypeRole.body(TypeScale.heroLine)).foregroundStyle(Tokens.onHero.opacity(0.82))
-                    Text(verbatim: money(Int64(first.amountMinor.magnitude), first.currencyCode))
-                        .font(TypeRole.numeric(TypeScale.heroAmount, weight: 700, relativeTo: .largeTitle)).foregroundStyle(Tokens.onHero)
-                        .minimumScaleFactor(0.6).lineLimit(1)
-                        // D-250: the hero's amount rolls as an Add or a settle changes it (core's signed minor units).
-                        .moneyChange(first.amountMinor)
-                    // D-223 (Design 2, Q4 a): who it is, the first two people in the hero's currency, largest first.
-                    let who = WhoOwes.parts(o.people, currency: first.currencyCode, format: { money($0, $1) })
-                    if !who.isEmpty {
-                        Separator.text(who, size: TypeScale.heroLine)
-                            .font(TypeRole.body(TypeScale.heroLine)).foregroundStyle(Tokens.onHero.opacity(0.82))
-                            .lineLimit(2)
+    /// D-268 (decision 364, the approved prototype version 13): the hero grows only as far as it has something to say:
+    /// the state's kicker, the big amount (the mixed state's two, each with its word), the insight rows (each its own
+    /// frosted surface, keyed by kind so D-250's row motion moves them), then the chips ("N groups", Settle up). In Aurora
+    /// it stands on Balance's sky in the page's inks, on the greeting's scrim (decision 388); Norse and Vardr Labs keep
+    /// their hero card and its art (their own art, decision 364) with the on-hero inks. Android's twin is `GrowingHero`.
+    private func growingHero(_ o: OverviewOut) -> some View {
+        let theme = AppearanceState.shared.theme
+        let onSky = BalanceSky.shows(theme)
+        let strong = onSky ? Tokens.text : Tokens.onHero
+        let dim = onSky ? Tokens.textDim : Tokens.onHero.opacity(0.82)
+        // D-217: the kicker takes steel (the accent) in Vardr Labs' hero, as the Look Book's does.
+        let kickerInk = !onSky && HeroKicker.usesSteel(theme) ? Tokens.accent : dim
+        let state = BalanceHero.state(o.totals)
+        let rows = heroRows
+        return VStack(alignment: .leading, spacing: BalanceHero.gap) {
+            if let kicker = BalanceHero.kicker(state) {
+                Text(verbatim: kicker).font(TypeRole.body(TypeScale.heroLine, weight: 500)).foregroundStyle(kickerInk)
+            }
+            switch state {
+            case .owed, .owe:
+                bigAmount(BalanceHero.amounts(o.totals)[0], size: TypeScale.balanceAmount, ink: strong)
+            case .mixed:
+                FlowLayout(spacing: BalanceHero.twoGap, lineSpacing: BalanceHero.gap) {
+                    ForEach(BalanceHero.amounts(o.totals), id: \.currencyCode) { a in
+                        VStack(alignment: .leading, spacing: 0) {
+                            bigAmount(a, size: TypeScale.balanceAmounts, ink: strong)
+                            Text(verbatim: a.amountMinor > 0 ? BalanceHeroCopy.owedWord : BalanceHeroCopy.oweWord)
+                                .font(TypeRole.body(TypeScale.heroLine, weight: 500)).foregroundStyle(dim)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
-            } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: OverviewCopy.settled).font(TypeRole.display(28, weight: 700)).foregroundStyle(Tokens.onHero)
-                    Text(verbatim: OverviewCopy.settledDetail).font(TypeRole.body(TypeScale.heroLine)).foregroundStyle(Tokens.onHero.opacity(0.82))
+            case .settled:
+                Text(verbatim: OverviewCopy.settled).font(TypeRole.display(TypeScale.balanceSettled, weight: 700)).foregroundStyle(strong)
+                Text(verbatim: OverviewCopy.settledDetail).font(TypeRole.body(TypeScale.balanceLine, weight: 500)).foregroundStyle(dim)
+            }
+            if !rows.isEmpty {
+                VStack(spacing: BalanceHero.rowGap) {
+                    ForEach(rows, id: \.kind.key) { insightRow($0) }
+                }
+                .padding(.top, BalanceHero.rowsAbove)
+            }
+            FlowLayout(spacing: BalanceHero.chipGap, lineSpacing: 0) {
+                ForEach(BalanceHero.others(o.totals), id: \.currencyCode) { t in
+                    HeroChip(label: OverviewCopy.chip(t.amountMinor, money(Int64(t.amountMinor.magnitude), t.currencyCode)), onSky: onSky)
+                }
+                HeroChip(label: OverviewCopy.groups(groups.count), onSky: onSky)
+                // Decision 376: Settle up is a chip beside "N groups", still a real styled button (labelled, a 48 pt target).
+                if BalanceHero.settles(state) {
+                    Button(action: onSettle) { Text(verbatim: OverviewCopy.settleUp) }
+                        .buttonStyle(HeroChipButtonStyle(onSky: onSky))
+                        .accessibilityHint(Text(verbatim: BalanceHeroCopy.settleHint))
                 }
             }
-            FlowChips(items: o.totals.dropFirst().map {
-                OverviewCopy.chip($0.amountMinor, money(Int64($0.amountMinor.magnitude), $0.currencyCode))
-            } + [OverviewCopy.groups(groups.count)])
-            if first != nil {
-                Button(OverviewCopy.settleUp, action: onSettle)
-                    .buttonStyle(HeroButtonStyle())
-            }
+            .padding(.top, BalanceHero.chipsTop(state: state, rowsEmpty: rows.isEmpty))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(HeroGround(onSky: onSky))
+    }
+
+    /// D-268: the hero's rows from core's insights and the Spending card's own read and view (decisions 372, 373, 380).
+    private var heroRows: [BalanceHero.Row] {
+        guard let overview else { return [] }
+        return BalanceHero.rows(BalanceHero.state(overview.totals), insights: insights, spent: spending?.out.currencies.first,
+                                viewLabel: SpendingPrefs.view(spendingViewRaw).label, spendingOnHome: spendingOnHome)
+    }
+
+    /// D-268: a big amount: core's string of its size (the direction is the kicker's or the word's), rolling when it
+    /// changes (D-250), shrinking to fit (never cut), tracked as the prototype's -0.03 em.
+    private func bigAmount(_ a: CurrencyAmountOut, size: CGFloat, ink: Color) -> some View {
+        let drawn = TypeRole.numericUIFont(size, weight: 700, relativeTo: .largeTitle,
+                                           category: AppearanceState.shared.contentSizeCategory,
+                                           theme: AppearanceState.shared.theme).pointSize
+        return Text(verbatim: money(Int64(a.amountMinor.magnitude), a.currencyCode))
+            .font(TypeRole.numeric(size, weight: 700, relativeTo: .largeTitle))
+            .tracking(drawn * BalanceHero.amountTracking)
+            .foregroundStyle(ink)
+            .minimumScaleFactor(0.6).lineLimit(1)
+            .moneyChange(a.amountMinor)
+    }
+
+    /// D-268: one insight row, its own frosted surface (glassCard): the tile (the theme's panel shape) with its Lucide
+    /// glyph, the title and the group (or the spending view), the amount in its colour. A tap opens the group, or Your
+    /// spending. Android's twin is `InsightRow`.
+    private func insightRow(_ row: BalanceHero.Row) -> some View {
+        let theme = AppearanceState.shared.theme
+        let ink: Color, ground: Color, glyph: LucideGlyph
+        switch row.kind {
+        case .owedMost: (ink, ground, glyph) = (Tokens.owing, Tokens.owingSoft, .arrowUp)
+        case .oweMost: (ink, ground, glyph) = (Tokens.owed, Tokens.owedSoft, .arrowDown)
+        case .spent: (ink, ground, glyph) = (Tokens.text, Tokens.accentSoft, .calendar)
+        }
+        let tileInk = row.kind == .spent ? Tokens.accent : ink
+        let stacked = BalanceHero.stacksAmount(AppearanceState.shared.contentSizeCategory)
+        let amount = Text(verbatim: money(BalanceHero.shownMinor(row), row.currency))
+            .font(TypeRole.numeric(TypeScale.insightAmount, weight: 600)).foregroundStyle(ink)
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .moneyChange(row.minor)
+        return Button {
+            if let id = row.groupId { openedGroup = OpenedGroup(id: id) } else { openSpending = true }
+        } label: {
+            HStack(spacing: BalanceHero.rowSpacing) {
+                LucideIcon(glyph: glyph, size: BalanceHero.glyph)
+                    .foregroundStyle(tileInk)
+                    .frame(width: BalanceHero.tile, height: BalanceHero.tile)
+                    .background(ground, in: ThemeArt.panelShape(theme, radius: BalanceHero.tileRadius))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: row.title).font(TypeRole.body(TypeScale.insightTitle, weight: 500)).foregroundStyle(Tokens.textDim)
+                    Text(verbatim: row.value).font(TypeRole.name(TypeScale.insightName)).foregroundStyle(Tokens.text)
+                        .lineLimit(1).truncationMode(.tail)
+                    // iOS only, past Android's largest text: the amount under the words (`stacksAmount`).
+                    if stacked { amount }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !stacked { amount.layoutPriority(1) }
+            }
+            .padding(.horizontal, BalanceHero.rowPadX)
+            .padding(.vertical, BalanceHero.rowPadY)
+            .glassCard(radius: BalanceHero.rowRadius, padding: 0)
+            .contentShape(ThemeArt.cardShape(theme, radius: BalanceHero.rowRadius))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(Text(verbatim: row.groupId != nil ? BalanceHeroCopy.openGroup : BalanceHeroCopy.openSpending))
     }
 
     private func personRow(_ p: PersonNetOut) -> some View {
@@ -632,19 +755,25 @@ struct OverviewScreen: View {
     }
 
     private func section(_ text: String) -> some View {
-        Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).padding(.top, 4)
+        // Decision 388: Home's section labels sit on Balance's sky scrim (the label's own bounds, under its top padding).
+        Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).skyScrim().padding(.top, 4)
     }
 
     private func empty<A: View>(title: String, detail: String, @ViewBuilder action: () -> A) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if TitleOrnament.shows(AppearanceState.shared.theme) { TitleOrnament(above: 16) }
-            Text(verbatim: title).font(TypeRole.name(TypeScale.emptyTitle)).foregroundStyle(Tokens.text)
-            Text(verbatim: detail).font(TypeRole.body()).foregroundStyle(Tokens.textDim)
-            action()
+            // Decision 388: on Balance's sky the empty state's words sit on its scrim.
+            VStack(alignment: .leading, spacing: 12) {
+                Text(verbatim: title).font(TypeRole.name(TypeScale.emptyTitle)).foregroundStyle(Tokens.text)
+                Text(verbatim: detail).font(TypeRole.body()).foregroundStyle(Tokens.textDim)
+                action()
+            }
+            .skyScrim()
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .auroraBackground()
+        // D-268 (decision 375): Balance's root draws its own sky (Aurora: the 150 twinkling stars), the empty state too.
+        .auroraBackground(sky: .balance)
     }
 }
 
@@ -702,18 +831,102 @@ private struct HeroButtonBody: View {
     }
 }
 
-/// Chips that wrap onto the next line instead of clipping.
-private struct FlowChips: View {
-    let items: [String]
+/// The hero card's ground (D-249's, shared by both heroes since D-268): padding 20, the clipped art and Norse's edge glow.
+/// D-268: on Balance's sky (Aurora) the growing hero has none (the whole page is the hero's sky, as drawn).
+private struct HeroGround: ViewModifier {
+    let onSky: Bool
+
+    func body(content: Content) -> some View {
+        if onSky {
+            content
+        } else {
+            content
+                .padding(20)
+                .background { HeroArt().clipShape(ThemeArt.cardShape(AppearanceState.shared.theme)) }
+                // D-243 (T7): Norse's edge glow, outside the clipped art.
+                .norseEdgeGlow()
+        }
+    }
+}
+
+/// D-268: a hero chip's face: on Balance's sky (Aurora) the prototype's film and edge of text over the theme's pill
+/// shape, in the hero card the hero pill (D-220); its words at the hero chip size, centred in a `chipTarget` tall row.
+private struct HeroChipFace: View {
+    let label: Text
+    let onSky: Bool
+    var pressed = false
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        FlowLayout(spacing: 8) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                Text(verbatim: item)
-                    .font(TypeRole.label(13))
-                    .padding(.horizontal, 12).padding(.vertical, 6)
+        let theme = AppearanceState.shared.theme
+        let shape = ThemeArt.pillShape(theme)
+        let dark = scheme == .dark
+        Group {
+            if onSky {
+                label
+                    .font(TypeRole.label(TypeScale.heroChip))
+                    .foregroundStyle(Tokens.text)
+                    .padding(.horizontal, BalanceHero.chipPadX).padding(.vertical, BalanceHero.chipPadY)
+                    .background(shape.fill(Tokens.text.opacity(BalanceHero.chipFilm(dark: dark))))
+                    .overlay(shape.stroke(Tokens.text.opacity(BalanceHero.chipEdge(dark: dark)), lineWidth: 2).clipShape(shape))
+            } else {
+                label
+                    .font(TypeRole.label(TypeScale.heroChip))
+                    .padding(.horizontal, BalanceHero.chipPadX).padding(.vertical, BalanceHero.chipPadY)
                     .themePill(.hero)
             }
         }
+        .opacity(pressed ? 0.85 : 1)
+        .frame(minHeight: BalanceHero.chipTarget)
+        .contentShape(Rectangle())
+    }
+}
+
+/// D-268: a chip that only reads ("N groups", another currency's total).
+private struct HeroChip: View {
+    let label: String
+    let onSky: Bool
+
+    var body: some View { HeroChipFace(label: Text(verbatim: label), onSky: onSky) }
+}
+
+/// D-268 (decision 376): Settle up as a chip, still a real styled button: the chip's face, a little dimmer while pressed.
+private struct HeroChipButtonStyle: ButtonStyle {
+    let onSky: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        HeroChipFace(label: Text(verbatim: OverviewCopy.settleUp), onSky: onSky, pressed: configuration.isPressed)
+    }
+}
+
+/// Decision 388: the scrim behind UIKit's large title on Balance's sky. The title sits above the scroll content's top
+/// and moves with it until it folds into the bar (where it is on the bar's own ground), so the scrim is laid out from
+/// the content's top-left: the title's box (its words in UIKit's large-title font at the current text size, one line
+/// tall) `LargeTitleScrim.gap` above the content. Nothing where the scrim's alpha is 0. Decorative.
+struct LargeTitleScrim: View {
+    /// The title's words (Balance's own; the scrim is Balance's alone).
+    static let title = "Balance"
+    /// From the large title's box bottom to the scroll content's top, points: 0, measured on iOS 27 (iPhone 17) with the
+    /// box drawn as a frame (a look-only probe build): it encloses UIKit's title at the default size and at the largest.
+    static let gap: CGFloat = 0
+    /// The scroll content's page padding (the stack's 16), which this view's origin sits inside.
+    static let pagePadding: CGFloat = 16
+
+    static func size(theme: AppTheme, category: UIContentSizeCategory) -> CGSize {
+        let attributes = TitleStyle.attributes(large: true, theme: theme, category: category)
+        let font = TitleStyle.font(large: true, theme: theme, category: category)
+        let width = ceil((title as NSString).size(withAttributes: attributes).width)
+        return CGSize(width: width, height: ceil(font.lineHeight))
+    }
+
+    var body: some View {
+        let size = Self.size(theme: AppearanceState.shared.theme, category: AppearanceState.shared.contentSizeCategory)
+        Color.clear
+            .frame(width: size.width, height: size.height)
+            .skyScrim()
+            .offset(y: -(Self.pagePadding + Self.gap + size.height))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -1282,4 +1495,110 @@ enum BalanceHero {
     /// The hero chip's film and edge on Balance's sky: text at these alphas (the prototype's).
     static func chipFilm(dark: Bool) -> Double { dark ? 0.12 : 0.06 }
     static func chipEdge(dark: Bool) -> Double { dark ? 0.14 : 0.08 }
+}
+
+/// D-268: the growing hero's decisions, pure (the view draws them). Android's twin is `BalanceHero`'s functions.
+extension BalanceHero {
+    enum State: Equatable { case owed, owe, mixed, settled }
+
+    /// Owed when every total is yours to get back, owe when every one is yours to pay, mixed when both, settled when
+    /// core has no total (decision 381: a zero total is not one).
+    static func state(_ totals: [CurrencyAmountOut]) -> State {
+        if totals.isEmpty { return .settled }
+        if totals.allSatisfy({ $0.amountMinor > 0 }) { return .owed }
+        if totals.allSatisfy({ $0.amountMinor < 0 }) { return .owe }
+        return .mixed
+    }
+
+    static func kicker(_ state: State) -> String? {
+        switch state {
+        case .owed: return BalanceHeroCopy.owed
+        case .owe: return BalanceHeroCopy.owe
+        case .mixed: return BalanceHeroCopy.mixed
+        case .settled: return nil
+        }
+    }
+
+    /// The big amounts, in core's order: owed and owe draw core's first total; mixed the first total you get back and
+    /// the first you owe (the prototype's two); settled none.
+    static func amounts(_ totals: [CurrencyAmountOut]) -> [CurrencyAmountOut] {
+        switch state(totals) {
+        case .owed, .owe: return [totals[0]]
+        case .mixed:
+            let shown = [totals.firstIndex { $0.amountMinor > 0 }, totals.firstIndex { $0.amountMinor < 0 }].compactMap { $0 }
+            return shown.sorted().map { totals[$0] }
+        case .settled: return []
+        }
+    }
+
+    /// Every other total, a chip each (today's "You get back ..." / "You owe ..."), in core's order.
+    static func others(_ totals: [CurrencyAmountOut]) -> [CurrencyAmountOut] {
+        let shown = amounts(totals)
+        return totals.filter { t in !shown.contains(t) }
+    }
+
+    enum Kind: Equatable {
+        case owedMost, oweMost, spent
+        /// The row's motion key.
+        var key: String {
+            switch self {
+            case .owedMost: return "owed"
+            case .oweMost: return "owe"
+            case .spent: return "spent"
+            }
+        }
+    }
+
+    /// One insight row: its kind (its motion key), its two lines, the amount (core's minor units, signed as core gave
+    /// them) and its currency; `groupId` for a group's row (the tap opens it).
+    struct Row: Equatable {
+        let kind: Kind
+        let title: String
+        let value: String
+        let minor: Int64
+        let currency: String
+        let groupId: String?
+    }
+
+    /// The rows that have something to say, in the prototype's order. None when settled (one calm line). The group rows
+    /// are core's (decisions 372, 380); "Spent this month" is the Spending card's own read and view (decision 373), only
+    /// while the card is on Home and this month has something.
+    static func rows(_ state: State, insights: OverviewInsightsOut?, spent: CurrencySpendingOut?, viewLabel: String,
+                     spendingOnHome: Bool) -> [Row] {
+        if state == .settled { return [] }
+        var out: [Row] = []
+        if let g = insights?.owedMost {
+            out.append(Row(kind: .owedMost, title: BalanceHeroCopy.owesYouMost, value: g.groupName ?? BalanceHeroCopy.aGroup,
+                           minor: g.netMinor, currency: g.currencyCode, groupId: g.groupId))
+        }
+        if let g = insights?.oweMost {
+            out.append(Row(kind: .oweMost, title: BalanceHeroCopy.youOweMost, value: g.groupName ?? BalanceHeroCopy.aGroup,
+                           minor: g.netMinor, currency: g.currencyCode, groupId: g.groupId))
+        }
+        if spendingOnHome, let spent, spent.totalMinor != 0 {
+            out.append(Row(kind: .spent, title: BalanceHeroCopy.spent, value: viewLabel, minor: spent.totalMinor,
+                           currency: spent.currencyCode, groupId: nil))
+        }
+        return out
+    }
+
+    /// The amount a row draws: core's string of its size (the direction is the title's, the arrow's and the colour's;
+    /// no sign is added in the shell).
+    static func shownMinor(_ row: Row) -> Int64 { Int64(row.minor.magnitude) }
+
+    /// Settle up shows while there is something to settle (as the old hero button did).
+    static func settles(_ state: State) -> Bool { state != .settled }
+
+    /// iOS only: from accessibility text size XL up (about 235% of the body size; Android's largest text is 200%, where
+    /// the row keeps its line, as here below XL) an insight row puts its amount under its words, so the title is never
+    /// squeezed into a broken word beside it (seen at the largest size on the look).
+    static func stacksAmount(_ category: UIContentSizeCategory) -> Bool { category >= .accessibilityExtraLarge }
+
+    /// The chips' top padding inside the hero's stack, iOS only: Android's column keeps the (empty) rows column, so the
+    /// stack's gap falls on both sides of it; SwiftUI drops an absent view and its gap, so with no rows (not settled) the
+    /// chips take that gap back here. The distances then match: amount to chips 4 + 4 + 8, rows to chips 4 + 8, the
+    /// settled line to chips 4 + 8.
+    static func chipsTop(state: State, rowsEmpty: Bool) -> CGFloat {
+        state != .settled && rowsEmpty ? gap + chipsAbove : chipsAbove
+    }
 }

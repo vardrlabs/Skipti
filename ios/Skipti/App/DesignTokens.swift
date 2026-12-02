@@ -407,6 +407,11 @@ extension View {
         background { AuroraBackdrop() }
     }
 
+    /// D-268 (decision 375): the theme's ground with the given sky (Balance's own at its root: `PageSky.balance`).
+    func auroraBackground(sky: PageSky) -> some View {
+        background { PageArt(sky: sky) }
+    }
+
     /// D-176: a Form or List over the theme's ground (the glow, or the plain page colour): its grey grouped ground hidden,
     /// its rows left as the system's cards.
     func auroraFormBackground() -> some View {

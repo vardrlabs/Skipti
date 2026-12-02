@@ -201,7 +201,8 @@ final class HomePartsTests: XCTestCase {
         let body = try slice(try appSource("OverviewScreen.swift"), from: "struct OverviewScreen: View {",
                              to: "private func loadUsername()")
         var last = body.startIndex
-        for anchor in ["HomeGreeting(", "hero(overview)", "section(LedgerCopy.title)", "LedgerGrid(", "LatelyCard(",
+        // D-268 (amended on purpose): the growing hero in the old hero's place.
+        for anchor in ["HomeGreeting(", "growingHero(overview)", "section(LedgerCopy.title)", "LedgerGrid(", "LatelyCard(",
                        "section(OverviewCopy.people)"] {
             XCTAssertEqual(count(body, anchor), 1, "once: \(anchor)")
             guard let found = body.range(of: anchor, range: last..<body.endIndex) else {
@@ -221,18 +222,18 @@ final class HomePartsTests: XCTestCase {
         XCTAssertFalse(overview.contains("\"By group\""), "By group's copy")
     }
 
-    /// Design 2 (Q4 a): the who-owes line under the amount, at the hero line's size in the hero's dim, joined by the
-    /// theme's separator; Settle up stays.
+    /// Design 2's who-owes line under the amount is gone: D-268 (amended on purpose, decision 364) gives the hero its
+    /// insight rows instead (core's group rows and the month's spending, BalanceSkyTests), and Settle up stays, as a chip
+    /// (decision 376). The hero's dim in the card themes is unchanged. Android's twin is `the_hero_names_who_owes`.
     func testTheHeroNamesWhoOwes() throws {
-        let hero = try slice(try appSource("OverviewScreen.swift"), from: "private func hero(", to: "private func personRow(")
-        XCTAssertEqual(count(hero, "WhoOwes.parts("), 1)
-        XCTAssertTrue(hero.contains("Separator.text("), "joined by the theme's separator")
-        XCTAssertTrue(hero.contains("size: TypeScale.heroLine)"), "the separator at the line's size")
+        let source = try appSource("OverviewScreen.swift")
+        XCTAssertEqual(count(source, "private func hero("), 0, "the old hero is gone")
+        let hero = try slice(source, from: "private func growingHero(", to: "private var heroRows:")
+        XCTAssertEqual(count(hero, "WhoOwes.parts("), 0, "no who-owes line")
+        XCTAssertTrue(hero.contains("let rows = heroRows"), "the rows instead")
+        XCTAssertTrue(source.contains("return BalanceHero.rows(BalanceHero.state(overview.totals), insights: insights, spent: spending?.out.currencies.first,"))
         XCTAssertTrue(hero.contains("Tokens.onHero.opacity(0.82)"), "the hero's dim")
-        XCTAssertTrue(hero.contains("OverviewCopy.settleUp"), "Settle up stays")
-        let who = try slice(hero, from: "WhoOwes.parts(", to: "FlowChips(")
-        XCTAssertTrue(who.contains(".font(TypeRole.body(TypeScale.heroLine))"), "the line's size")
-        XCTAssertTrue(who.contains(".lineLimit(2)"), "at most two lines")
+        XCTAssertTrue(hero.contains("Button(action: onSettle) { Text(verbatim: OverviewCopy.settleUp) }"), "Settle up stays")
     }
 
     /// L52, L54: the Look Book's card: the tile and name in a row, the line, the small meter, on the glass card; the

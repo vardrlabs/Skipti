@@ -612,7 +612,9 @@ class TypeThemeTest {
     @Test
     fun money_shrinks_to_fit_as_ios_does() {
         val ios = java.io.File("../../ios/Skipti/App/OverviewScreen.swift").readText()
-        assertTrue(ios.contains("TypeRole.numeric(TypeScale.heroAmount, weight: 700, relativeTo: .largeTitle)).foregroundStyle(Tokens.onHero)\n                        .minimumScaleFactor(0.6).lineLimit(1)"))
+        // D-268 (amended on purpose): iOS's growing hero draws its amounts through `bigAmount` (its own size: balanceAmount,
+        // or the mixed state's balanceAmounts), shrinking to 60% as before.
+        assertTrue(ios.contains(".font(TypeRole.numeric(size, weight: 700, relativeTo: .largeTitle))\n            .tracking(drawn * BalanceHero.amountTracking)\n            .foregroundStyle(ink)\n            .minimumScaleFactor(0.6).lineLimit(1)"))
         assertTrue(ios.contains("TypeRole.numeric(TypeScale.statValue, weight: 600)).foregroundStyle(colour).lineLimit(1).minimumScaleFactor(0.6)"))
         assertEquals(0.6f, AMOUNT_MIN_SCALE, 0f)
         assertEquals(26.4f, amountMinSize(TypeScale.heroAmount), 0.0001f)

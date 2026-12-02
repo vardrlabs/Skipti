@@ -670,7 +670,8 @@ class HomePartsTest {
     /** F4: Home's two section labels take iOS's `section()` top padding (4). */
     @Test
     fun home_section_labels_take_ioss_top_padding() {
-        assertTrue("iOS's", "Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).padding(.top, 4)" in swift("OverviewScreen.swift"))
+        // D-268 (decision 388, amended on purpose): iOS's label carries Balance's sky scrim inside its top padding.
+        assertTrue("iOS's", "Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).skyScrim().padding(.top, 4)" in swift("OverviewScreen.swift"))
         val home = overviewScreen()
         // D-249: + Your spending's. D-268 (decision 388, amended on purpose): each on Balance's sky scrim.
         assertEquals("the three labels", 3, home.split("dark, Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))").size - 1)

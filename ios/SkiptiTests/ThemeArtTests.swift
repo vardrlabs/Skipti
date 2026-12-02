@@ -1432,7 +1432,8 @@ final class ThemeArtTests: XCTestCase {
             // D-225: About's panels are glass cards.
             // D-248 (U30.4): the Expenses list's Undo foot panel went (the delete's Undo is the toast).
             ("About.swift", 0), ("ExpenseDetailView.swift", 4), ("ExpenseListView.swift", 0), ("SettleScreen.swift", 1),
-            ("GroupSettings.swift", 2), ("RemovalFlow.swift", 2), ("SettleAll.swift", 1), ("OverviewScreen.swift", 1),
+            // D-268 (amended on purpose): OverviewScreen.swift 2, the growing hero's insight tile is a panel too.
+            ("GroupSettings.swift", 2), ("RemovalFlow.swift", 2), ("SettleAll.swift", 1), ("OverviewScreen.swift", 2),
         ]
         for site in sites {
             let text = try appSource(site.file)
