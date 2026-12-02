@@ -332,15 +332,24 @@ fun Modifier.skyScrim(dark: Boolean, chip: Boolean = false): Modifier = composed
     if (alpha <= 0.0) return@composed Modifier
     val colour = Tok.bg(dark)
     val rings = remember(alpha) { BalanceSky.scrimRings(alpha) }
-    // Decision 393: the run reports its zone, so the field shades the stars under it.
+    // Decision 393: the run reports its zone, so the field shades the stars under it. Behind a tab root's large title
+    // (the verify review's Minor 1) the scrim fades as the title folds and its zone goes once the title is under the bar,
+    // so nothing dark shows through the bar's glass.
     val zones = LocalWordZones.current
+    val fold = LocalLargeTitleFold.current
     val key = remember { Any() }
     if (zones != null) DisposableEffect(zones) { onDispose { zones.rects.remove(key) } }
     val report = if (zones == null) Modifier else Modifier.onGloballyPositioned { c ->
-        val r = Rect(c.positionInWindow(), c.size.toSize())
-        if (zones.rects[key] != r) zones.rects[key] = r
+        if (fold != null && fold() >= 1f) {
+            zones.rects.remove(key)
+        } else {
+            val r = Rect(c.positionInWindow(), c.size.toSize())
+            if (zones.rects[key] != r) zones.rects[key] = r
+        }
     }
     report.drawBehind {
+        val shown = if (fold == null) 1f else 1f - fold()
+        if (shown <= 0f) return@drawBehind
         val pad = BalanceSky.SCRIM_PAD.dp.toPx()
         val feather = BalanceSky.SCRIM_FEATHER.dp.toPx()
         val corner = BalanceSky.SCRIM_CORNER.dp.toPx()
@@ -350,7 +359,7 @@ fun Modifier.skyScrim(dark: Boolean, chip: Boolean = false): Modifier = composed
             val grow = pad + out
             drawRoundRect(
                 colour, topLeft = Offset(-grow, -grow), size = androidx.compose.ui.geometry.Size(size.width + 2 * grow, size.height + 2 * grow),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner + out), alpha = a.toFloat(),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner + out), alpha = a.toFloat() * shown,
             )
         }
     }

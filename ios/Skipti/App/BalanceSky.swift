@@ -139,10 +139,14 @@ struct SkyScrim: ViewModifier {
     var chip = false
     /// False draws nothing (a run that is not on Balance's sky: the hero inside its Norse or Vardr Labs card).
     var on = true
+    /// The share of the scrim drawn (the large title's, as it folds: `LargeTitleScrim`); at 0 neither the scrim nor the
+    /// zone (Android's `LocalLargeTitleFold`).
+    var fade: CGFloat = 1
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let alpha = on ? BalanceSky.scrimAlpha(AppearanceState.shared.theme, dark: scheme == .dark, chip: chip) : 0
+        let shown = Double(min(1, max(0, fade)))
+        let alpha = on && shown > 0 ? BalanceSky.scrimAlpha(AppearanceState.shared.theme, dark: scheme == .dark, chip: chip) : 0
         content.background {
             if alpha > 0 {
                 GeometryReader { g in
@@ -159,7 +163,7 @@ struct SkyScrim: ViewModifier {
                         let rect = CGRect(x: reach - grow, y: reach - grow,
                                           width: size.width - 2 * reach + 2 * grow, height: size.height - 2 * reach + 2 * grow)
                         ctx.fill(Path(roundedRect: rect, cornerRadius: BalanceSky.scrimCorner + out, style: .circular),
-                                 with: .color(colour.opacity(a)))
+                                 with: .color(colour.opacity(a * shown)))
                     }
                 }
                 .padding(-reach)
@@ -173,7 +177,9 @@ struct SkyScrim: ViewModifier {
 extension View {
     /// Decision 393: this word run on Balance's sky: its star zone and its own scrim (Aurora dark only); `chip` for a
     /// chip's words (the lighter scrim).
-    func skyScrim(chip: Bool = false, on: Bool = true) -> some View { modifier(SkyScrim(chip: chip, on: on)) }
+    func skyScrim(chip: Bool = false, on: Bool = true, fade: CGFloat = 1) -> some View {
+        modifier(SkyScrim(chip: chip, on: on, fade: fade))
+    }
 }
 
 /// D-268 (decisions 364, 374): the end-of-page scene, Aurora only, the page's last child: the screen's full `width`

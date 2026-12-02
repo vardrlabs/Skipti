@@ -918,6 +918,23 @@ struct LargeTitleScrim: View {
     static let gap: CGFloat = 0
     /// The scroll content's page padding (the stack's 16), which this view's origin sits inside.
     static let pagePadding: CGFloat = 16
+    /// D-268 fix wave (decision 393, the verify review's Minor 1): the inline bar's height under the status bar, points
+    /// (UIKit's compact navigation bar; Android's `BarDecisions.BAR_HEIGHT`).
+    static let barHeight: CGFloat = 44
+
+    /// How far the large title has folded, 0 to 1: the share of its box gone under the inline bar's lower edge (`under`:
+    /// how far the box's top is above that edge, negative while below; `height`: the box's). 1 once the title is under the
+    /// bar, where UIKit's inline title takes over; the scrim fades by it and its zone goes, so nothing dark shows through
+    /// the bar's glass. The twin of Android's `BarDecisions.largeTitleFold`.
+    static func fold(under: CGFloat, height: CGFloat) -> CGFloat { height <= 0 ? 1 : min(1, max(0, under / height)) }
+
+    /// The inline bar's lower edge in the window, points: the window's top safe area (the status bar) plus the bar.
+    @MainActor static var barBottom: CGFloat {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return (window?.safeAreaInsets.top ?? 0) + barHeight
+    }
+
+    @State private var folded: CGFloat = 0
 
     static func size(theme: AppTheme, category: UIContentSizeCategory) -> CGSize {
         let attributes = TitleStyle.attributes(large: true, theme: theme, category: category)
@@ -930,7 +947,15 @@ struct LargeTitleScrim: View {
         let size = Self.size(theme: AppearanceState.shared.theme, category: AppearanceState.shared.contentSizeCategory)
         Color.clear
             .frame(width: size.width, height: size.height)
-            .skyScrim()
+            .skyScrim(fade: 1 - folded)
+            // The box's top in the window, as the content (and UIKit's title with it) scrolls: the fold follows it.
+            .background {
+                GeometryReader { g in
+                    Color.clear.onChange(of: g.frame(in: .global).minY, initial: true) { _, top in
+                        folded = Self.fold(under: Self.barBottom - top, height: size.height)
+                    }
+                }
+            }
             .offset(y: -(Self.pagePadding + Self.gap + size.height))
             .allowsHitTesting(false)
             .accessibilityHidden(true)

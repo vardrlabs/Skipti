@@ -589,6 +589,28 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertGreaterThan(LargeTitleScrim.size(theme: .aurora, category: .accessibilityExtraExtraExtraLarge).height, size.height)
     }
 
+    /// Decision 393 fix (the verify review's Minor 1): the large title's scrim follows the title's fold: the share of its
+    /// box gone under the inline bar's lower edge (0 open, 1 folded, where UIKit's inline title takes over); the scrim
+    /// draws at (1 - fold), each ring at its alpha times what is shown, and at 0 neither scrim nor zone. Android's twin
+    /// test reads these lines and pins the same values.
+    func testTheTitleScrimFollowsTheTitlesFold() throws {
+        XCTAssertEqual(LargeTitleScrim.fold(under: -12, height: 40), 0, "still below the bar")
+        XCTAssertEqual(LargeTitleScrim.fold(under: 0, height: 40), 0, "at the bar's edge")
+        XCTAssertEqual(LargeTitleScrim.fold(under: 20, height: 40), 0.5, accuracy: 1e-9, "half under")
+        XCTAssertEqual(LargeTitleScrim.fold(under: 40, height: 40), 1, "all under")
+        XCTAssertEqual(LargeTitleScrim.fold(under: 90, height: 40), 1, "past it")
+        XCTAssertEqual(LargeTitleScrim.fold(under: 5, height: 0), 1, "no box yet")
+        XCTAssertEqual(LargeTitleScrim.barHeight, 44)
+        let o = try appSource("OverviewScreen.swift")
+        let title = try body(o, from: "struct LargeTitleScrim: View {", indent: "")
+        XCTAssertTrue(title.contains(".skyScrim(fade: 1 - folded)"))
+        XCTAssertTrue(title.contains("Color.clear.onChange(of: g.frame(in: .global).minY, initial: true) { _, top in"))
+        XCTAssertTrue(title.contains("folded = Self.fold(under: Self.barBottom - top, height: size.height)"))
+        let scrim = try body(try appSource("BalanceSky.swift"), from: "struct SkyScrim: ViewModifier {", indent: "")
+        XCTAssertTrue(scrim.contains("let alpha = on && shown > 0 ? BalanceSky.scrimAlpha("), "nothing, zone included, once folded")
+        XCTAssertTrue(scrim.contains("with: .color(colour.opacity(a * shown)))"), "each ring by what is shown")
+    }
+
     /// An insight row's words on its surface in every theme, and the tile's glyph on its soft ground at 3:1.
     func testAnInsightRowsWordsKeepTheirFloorsInEveryTheme() {
         for set in ThemeSet.allCases {

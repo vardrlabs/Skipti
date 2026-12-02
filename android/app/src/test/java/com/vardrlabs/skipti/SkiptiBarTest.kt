@@ -429,7 +429,10 @@ class SkiptiBarTest {
         assertEquals(276, BarDecisions.largeTitleBottomPx(positionY = 0, heightPx = 120, topPadPx = 156))
         assertEquals(306, BarDecisions.largeTitleBottomPx(positionY = 30, heightPx = 120, topPadPx = 156))
         val src = source()
-        assertEquals(2, src.split("titleBottom = BarDecisions.largeTitleBottomPx(it.positionInParent().y.roundToInt(), it.size.height, topPadPx)").size - 1)
+        // D-268 fix wave (decision 393 fold fix, amended on purpose): the tab root reads its title's place once into `y`
+        // (its fold needs the top too); the large sheet keeps the one-line form.
+        assertEquals(1, src.split("titleBottom = BarDecisions.largeTitleBottomPx(it.positionInParent().y.roundToInt(), it.size.height, topPadPx)").size - 1)
+        assertEquals(1, src.split("titleBottom = BarDecisions.largeTitleBottomPx(y, it.size.height, topPadPx)").size - 1)
         assertFalse(src.contains("it.positionInParent().y.roundToInt() + it.size.height + topPadPx"))
         assertTrue(src.contains("val largeBottom = remember { { titleBottom } }"))
         assertTrue(src.contains("largeTitleBottom = if (largeTitle) largeBottom else null"))

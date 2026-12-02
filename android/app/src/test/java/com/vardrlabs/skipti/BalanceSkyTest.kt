@@ -621,7 +621,42 @@ class BalanceSkyTest {
         assertEquals("the three section labels", 3, o.split("Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))").size - 1)
         val empty = o.substringAfter("private fun EmptyHome(").substringBefore("\n}\n")
         assertEquals("the empty state's two runs", 2, empty.split("modifier = Modifier.skyScrim(dark))").size - 1)
-        assertTrue("the scaffold draws it behind the title", "modifier = titleBehind\n                    .semantics { heading() }" in kt("SkiptiBar.kt"))
+        // (Decision 393 fold fix, amended on purpose: the title now sits inside the fold's provider, one level deeper.)
+        assertTrue("the scaffold draws it behind the title", "modifier = titleBehind\n                        .semantics { heading() }" in kt("SkiptiBar.kt"))
+    }
+
+    /** Decision 393 fix (the verify review's Minor 1): the large title's scrim follows the title's fold on both phones:
+     *  the fold is the share of the title's box gone under the bar's lower edge (0 open, 1 folded, where the inline title
+     *  takes over); the scrim draws at (1 - fold) and its zone goes once folded, so nothing dark shows through the bar's
+     *  glass. The twin of iOS's `LargeTitleScrim.fold(under:height:)`, read here. */
+    @Test
+    fun the_title_scrim_follows_the_titles_fold() {
+        assertEquals("still below the bar", 0f, BarDecisions.largeTitleFold(-12f, 40f), 0f)
+        assertEquals("at the bar's edge", 0f, BarDecisions.largeTitleFold(0f, 40f), 0f)
+        assertEquals("half under", 0.5f, BarDecisions.largeTitleFold(20f, 40f), 1e-6f)
+        assertEquals("all under", 1f, BarDecisions.largeTitleFold(40f, 40f), 0f)
+        assertEquals("past it", 1f, BarDecisions.largeTitleFold(90f, 40f), 0f)
+        assertEquals("no box yet", 1f, BarDecisions.largeTitleFold(5f, 0f), 0f)
+        // The scaffold hands the fold to what is behind its title, from the title's own box and the scroll.
+        val bar = kt("SkiptiBar.kt")
+        assertTrue("{ BarDecisions.largeTitleFold((barPx - (titleTop - scroll.value)).toFloat(), titleHeight.toFloat()) }" in bar)
+        assertTrue("CompositionLocalProvider(LocalLargeTitleFold provides fold) {" in bar)
+        assertTrue("titleTop = y + topPadPx" in bar && "titleHeight = it.size.height" in bar)
+        // The scrim fades by it and drops its zone once folded.
+        val scrim = kt("BalanceSky.kt").substringAfter("fun Modifier.skyScrim(dark: Boolean, chip: Boolean = false): Modifier = composed {").substringBefore("\n}\n")
+        assertTrue("val fold = LocalLargeTitleFold.current" in scrim)
+        assertTrue("if (fold != null && fold() >= 1f) {\n            zones.rects.remove(key)" in scrim)
+        assertTrue("val shown = if (fold == null) 1f else 1f - fold()" in scrim)
+        assertTrue("if (shown <= 0f) return@drawBehind" in scrim)
+        assertTrue("alpha = a.toFloat() * shown," in scrim)
+        // iOS's twin: the same fold, the same bar, each ring at its alpha times what is shown.
+        assertTrue("static func fold(under: CGFloat, height: CGFloat) -> CGFloat { height <= 0 ? 1 : min(1, max(0, under / height)) }" in swift)
+        assertTrue("static let barHeight: CGFloat = 44" in swift)
+        assertEquals(44, BarDecisions.BAR_HEIGHT)
+        assertTrue(".skyScrim(fade: 1 - folded)" in swift)
+        assertTrue("folded = Self.fold(under: Self.barBottom - top, height: size.height)" in swift)
+        val iosScrim = java.io.File("../../ios/Skipti/App/BalanceSky.swift").readText()
+        assertTrue("with: .color(colour.opacity(a * shown)))" in iosScrim)
     }
 
     /** An insight row's words on its surface, every theme: the title in textDim, the group in text, the amount in owing,
