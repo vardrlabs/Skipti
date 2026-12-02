@@ -2424,6 +2424,13 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   of the groups they share (guarantee 7). Mock-up first, then built in 0.5.2.
 - **410 (yours, pop-up):** 0.5.2 is finished by building the rest (403 to 406, 408, 409), then Fable's pass, the deploy
   day and the TestFlight and Play builds (your steps).
+- **411 (yours, pop-up, 2026-12-02; settles 408):** the Balance hero is redrawn as direction A, "Calm", of the canvas
+  https://claude.ai/artifact/7A5pgwtGqFWGAe31qQ1dtQ (artboard Main): no large "Balance" title (the inline bar title on
+  scroll stays), the date small above "Good morning, Sam", one big number with one line of context (the groups count
+  and this month's spend folded in), two side-by-side facts without icon tiles or borders (owes you most, you owe most:
+  decision 372's rows), Settle up as one filled pill with "See all N groups" beside it; one soft fade from the top of the
+  sky replaces the per-line scrim patches (floors still hold, re-measured). Norse and Vardr Labs get the same layout on
+  their own grounds. Built in D-272.
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
