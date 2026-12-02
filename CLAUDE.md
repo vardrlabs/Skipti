@@ -337,7 +337,7 @@ the repo is public (0.5.1), standard runners are free for public repositories, b
 - **Tools as of 2026-12-01 (checked at session 15's start):** macOS 27.2.1, Xcode 27.2 (27B52; the simulator
   runtimes are still iOS 27.0 and 26.5), Rust 1.98.0 (stable),
   Node 26.12.1 (Homebrew; includes the 2026-10-21 Node security release), Google Cloud SDK 591.0.0 (cask
-  `gcloud-cli`), gh 2.103.3, git 2.56, Homebrew Python 3.14.9; firebase-tools stays pinned at 15.31.0 in `firebase/`.
+  `gcloud-cli`), gh 2.103.3, git 2.56, Homebrew Python 3.14.9; firebase-tools stays pinned in `firebase/` (15.37.0 since D-270; 15.31.0 before).
   Checked after the upgrade: gcloud and Firebase CLI logins valid, the emulator suite 335/335, `cloud-audit.sh` passes.
 - **`python3` must be Homebrew's, not Apple's** (found 2026-10-25): the upgrade dropped the unversioned
   `/opt/homebrew/bin/python3` link, so `python3` fell through to Apple's `/usr/bin/python3` 3.9.6. Every gate leg,
