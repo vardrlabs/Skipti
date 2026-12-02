@@ -297,6 +297,11 @@ final class AddFlowTests: XCTestCase {
         XCTAssertEqual(AddFlow.recents(pool, tree: tree, suggestion: groceries), [newer, older], "newest first, the suggestion out")
         XCTAssertEqual(AddFlow.tiles(suggestion: groceries, recents: AddFlow.recents(pool, tree: tree, suggestion: groceries), picked: nil),
                        [groceries, newer, older].compactMap { $0 })
+        // The screen reads the recents with the ledger (a new expense, an edit) and again at each Next and Add another,
+        // so an edit's page 2 shows them beside its category, as Android's does.
+        let screen = try appSource("AddExpenseScreen.swift")
+        XCTAssertEqual(count(screen, "recents = AddFlow.recents(recentPool, tree: categoryTree, suggestion: suggestion)"), 3)
+        XCTAssertEqual(count(screen, "recents = AddFlow.recents(recentPool, tree: categoryTree, suggestion: nil)"), 1)
     }
 
     // MARK: - The split
@@ -570,6 +575,10 @@ final class AddFlowTests: XCTestCase {
         XCTAssertEqual(AddFlow.pageMove(from: .split, to: .split), .cut)
         XCTAssertTrue(t.contains(".opacity(shown == .details && travelling ? 0 : 1)"), "the card's amount waits while the copy travels")
         XCTAssertEqual(count(t, "trips += 1"), 1, "one Next is one trip")
+        // The trip ends once its time has run, so the card's own amount shows again (the look found it hidden for good).
+        let trip = try slice(t, from: "        .task(id: trips) {", to: "\n        }\n")
+        XCTAssertTrue(trip.contains("try? await Task.sleep(for: .milliseconds(AddFlowLook.amountTravelMs))"))
+        XCTAssertTrue(trip.contains("travelling = false"))
         // The curves are the table's.
         XCTAssertTrue(t.contains("return .timingCurve(e[0], e[1], e[2], e[3], duration: Double(AddFlowLook.amountTravelMs) / 1000)"))
         XCTAssertTrue(t.contains("return .timingCurve(e[0], e[1], e[2], e[3], duration: Double(AddFlowLook.shakeMs) / 1000)"))
