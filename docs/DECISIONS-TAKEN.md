@@ -2325,7 +2325,7 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   platform item while the lock is closed; the key provider is keyed by vault path, so a hosted test reroutes only its own
   temporary vault; iOS mirrors five flags (385's four plus the delete-owed mark its launch reads), Android four (it has
   no signed-in mark: decision 117's Firebase gate is iOS's). Status: in D-269.
-- **395 (D-269, mine, PROVISIONAL: yours on return; the Android implementer's first concern):** with the key-bound lock
+- **395 (D-269, mine, CONFIRMED by your 407: yours on return; the Android implementer's first concern):** with the key-bound lock
   on, removing or resetting the phone's screen lock while SKIPTI is locked or closed makes the ledger unopenable on that
   phone for good (Android invalidates authentication-bound keys; iOS deletes a passcode-only item). Nothing is erased,
   but the data cannot be read there again; with an account and sync on, the cloud copy and other phones still hold
@@ -2341,7 +2341,7 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   review; Android's launch decides from the bound record and the vault file's presence (394's mirror cannot change that
   answer); a bound key always locks whatever the setting says; time spent in the unlock prompt is not time away; no
   in-front idle lock. StrongBox is unproven (emulators have none): a real-device run is owed. Status: in D-269.
-- **397 (D-269, mine, PROVISIONAL: yours on return; the iOS implementer's first concern):** 395's sentence appeared only
+- **397 (D-269, mine, CONFIRMED by your 407: yours on return; the iOS implementer's first concern):** 395's sentence appeared only
   when someone turned the lock on from Off, but the lock is ON by default (two minutes), so every new install and every
   existing install with the lock on would bind the key without ever reading what a removed passcode costs. Chosen for
   now: the key is bound only after the person has seen that sentence once: a one-time notice at the first unlock after
@@ -2350,7 +2350,7 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   only copy of their ledger at a risk they were never told about (guarantee 4's spirit and "never auto-delete user
   data"). Risk if wrong: a person who never answers the notice keeps today's weaker lock. Overturn: bind on update
   silently (338 as first written), or make the key-bound lock opt-in only. Status: in D-269's fix wave.
-- **398 (D-269, mine, PROVISIONAL with 397: yours on return; the lock's twin review):** 397 is built as a notice ON
+- **398 (D-269, mine, CONFIRMED by your 407 with 397: yours on return; the lock's twin review):** 397 is built as a notice ON
   the lock screen, not after a key-less unlock: until the person has answered it once, the lock screen shows 395's
   sentence (in plain words, export and sync named) and its unlock button reads as binding the ledger to this phone's
   screen lock; that one authentication both opens and binds (the flag "notice answered" lives outside the vault, counts
@@ -2399,6 +2399,31 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   services (they run only with an account, like push), build App Check in monitoring mode first, and ship the cap one
   release after every tester runs 0.5.2. Not built while you are away. Status: held. With 401, 274 (your console) and
   Fable's G-31 and G-07, this is the whole remaining 0.5.2 security backlog.
+- **403 (yours, pop-up, 2026-12-02; settles 401):** find-by-email goes from both phones and the server, and contacts
+  matching goes with it ("this contact isn't important"): READ_CONTACTS and its disclosure leave both apps, and a
+  one-time server job on a deploy day deletes the stored email fingerprints. People are found by username or by phone
+  number (404).
+- **404 (yours, pop-up):** find by phone number, the second way to find people: a person adds their number in the app
+  and confirms a code texted by Firebase (phone verification), and only an APPROVED account can do it; someone who knows
+  the number can find them, as with a username. The number is kept only as a keyed fingerprint (decision 271's Secret
+  Manager key, retargeted from emails to phone numbers). The texts cost money per message after the free tier (your
+  billing); turning on the phone provider and creating the secret are your console steps.
+- **405 (yours, pop-up; settles 402's first half):** guarantee 6 is amended to name Apple's and Google's attestation
+  services beside the push services (used only with an account), recorded in an ADR; App Check is built in 0.5.2 in
+  monitoring mode, enforcement switched on later in the console by you.
+- **406 (yours, pop-up; settles 402's second half):** the per-group record cap ships in 0.5.2 with a version gate:
+  writes from phones older than 0.5.2 are refused once it is enforced, with an "update the app" message where the app
+  can show one.
+- **407 (yours, pop-up):** the key-bound lock is kept as built: 395, 397 and 398 are confirmed (no longer provisional).
+  Fable still reviews D-269 before the release.
+- **408 (yours, pop-up):** the Balance page "looks cluttered": you mark what to change; the redesign waits for your
+  marks.
+- **409 (yours, pop-ups):** Settle up hands off to UPI, Venmo, Cash App and PayPal.me, as SPEC 5.8 and ADR-0008 already
+  decided (SKIPTI records the settlement and opens the person's own app with the amount filled in; it never moves
+  money); Zelle is not included (no link carries an amount). Each person adds their own handles, readable only by members
+  of the groups they share (guarantee 7). Mock-up first, then built in 0.5.2.
+- **410 (yours, pop-up):** 0.5.2 is finished by building the rest (403 to 406, 408, 409), then Fable's pass, the deploy
+  day and the TestFlight and Play builds (your steps).
 - **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
   body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
   (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
