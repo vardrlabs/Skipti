@@ -12,20 +12,22 @@ Newest session log entries go at the bottom.
 
 ## NOW: 2026-12-01 (session 16, Opus controller: 0.5.2's second build session; opener `.drafts/stop/opus-opener-11.md`)
 
-**RESUME (2026-12-02, session 16, newest; read first):** main 8368703d, pushed, clean; no worktrees; no devices running.
-Merged this session, none deployed: D-266 (approval email + notifications step), D-267 (the add flow), D-268 (the Balance
-sky), D-269 (the key-bound lock), D-270 (Functions Framework 5.0.5 + firebase-tools 15.37.0), D-271 (the iOS test
-suite deletes its temporary vaults: 180 left per run before, 0 after). Decisions 366 to 400 (the
-"Session 16" block in DECISIONS-TAKEN). TELL THE FOUNDER ON RETURN: the provisional calls 395, 397, 398 (the lock's
-removed-screen-lock cost and the one-time notice on the lock screen); the Balance look items (soft scrim patches, the
-curtain hue green vs the prototype's grey-cyan, the prototype itself failing the floors under its words); decision 369
-(the notifications hint shortened because iOS Settings has no entry before the first ask); 380, 381, 396 (tar 7 in the
-CLI tree). Owed: Fable's review of D-269 before any release (BUILD-LOG section 4); real-device checks (Face ID,
-StrongBox, screen-lock removal); his deploy day (Functions before Hosting: D-264's admin page and privacy v5, D-266's
-privacy sentence, D-270's framework). NEXT (0.5.2 backlog, still open): find-by-email removed (343), the per-group
-record cap (317), keyed email fingerprints (271); App Check (270) and API key restrictions
-(274) need his console yes; G-31 and G-07 are Fable's. CodeQL #16 should close on GitHub's next analysis of main (check
-`gh api repos/vardrlabs/Skipti/code-scanning/alerts/16 --jq .state`): it read `fixed` on 2026-12-02 after D-269 merged.
+**RESUME (2026-12-02, session 16 CLOSED; read first):** main is clean and pushed (this commit); no worktrees; no device
+running; idle Gradle daemons stopped; poster caches cleared; the gate's shared build dirs kept (CLAUDE.md 4).
+Merged this session, NONE deployed: D-266 (approval email + notifications step), D-267 (the add flow), D-268 (the Balance
+sky), D-269 (the key-bound lock; CodeQL #16 now `fixed`), D-270 (Functions Framework 5.0.5 + firebase-tools 15.37.0),
+D-271 (the iOS test suite deletes its temporary vaults). Decisions 366 to 402 ("Session 16" block in DECISIONS-TAKEN).
+TELL THE FOUNDER ON RETURN, in this order: (1) HELD for his word: 401 (find-by-email removal also removes contacts
+matching and READ_CONTACTS; 271 then retires; recommendation: take 343 as written), 402 (App Check needs guarantee 6
+amended for Apple's and Google's attestation services; the record cap refuses 0.5.1 writes, so it needs a release
+plan); (2) PROVISIONAL calls: 395, 397, 398 (the lock: a removed screen lock strands the ledger on that phone; the
+one-time notice on the lock screen whose unlock binds); (3) look items: the Balance scrim patches (0.50, 0.02 over the
+floor), the curtain hue green vs the prototype's grey-cyan, the prototype itself failing the floors; 369 (the
+notifications hint shortened); 380, 381, 396 (tar 7 in the CLI tree accepted). Owed: Fable's review of D-269 before any
+release (BUILD-LOG section 4), Fable's G-31 and G-07; real-device checks (Face ID, StrongBox, screen-lock removal, the
+filled compose screen); his deploy day (Functions before Hosting: D-264's admin page and privacy v5 with D-266's
+sentence, D-270's framework; the sign-up alert policy `.drafts/052/u1/alert.md`); his console: 274; the CVEs (345) on or
+after 2026-12-15 and the CVP controls due that day. Lessons: memory `skipti-parallel-worktree-units`.
 
 **THE FOUNDER IS AWAY (decision 366):** no pop-ups; decide on evidence, record in DECISIONS-TAKEN ("Session 16"
 block), tell him when he is back. Deploys, console changes, anything public, money: queued for his yes in chat.
