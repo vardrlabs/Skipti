@@ -40,6 +40,11 @@ free; CodeQL green on main; not yet 12-15 (no CVE read).
   39 sabotage); Task 2 (Android key-bound) DONE (efad1ca8, 8b0f6f8e; JVM 1366/0, 69 sabotage; decision 395 PROVISIONAL:
   a removed screen lock makes the ledger unopenable on that phone, honest copy chosen, yours on return); Task 3 iOS twin
   running; then twin review, fix wave, gate, merge; Fable reviews before any release (the imported key, 395).
+- D-270 (worktree `.drafts/052/wt/d270`, branch `d270-firebase-upgrades`): Functions Framework 5.0.5 + firebase-tools
+  15.37.0 (decisions 346, 396: the CLI tree's tar 7 high accepted); reviewed (Approved, test fixes f7c1ef7f); full gate
+  24/24 on 09488bfa; records drafted in `.drafts/052/d270/record/`. HELD: the recorder needs D-269 (the lock) on main
+  first (D-numbers contiguous). After D-269 merges: merge main into d270, re-run the full gate on that tree, record with
+  `.drafts/052/d270/record_unit_wt.py --prev D-269`, merge, push. Not deployed.
 - U4 D-267 stop point RESOLVED (decision 367): "When?" sets the creation's existing `timestampMs`; Edit shows it read
   only (revisions refuse unknown fields). No wire change.
 
