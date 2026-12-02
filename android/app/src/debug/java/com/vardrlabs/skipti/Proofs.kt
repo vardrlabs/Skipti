@@ -204,10 +204,9 @@ object ProofLaunch {
         if (!ProofArgs.emulators(launchArgs, debuggable)) return
         com.google.firebase.auth.FirebaseAuth.getInstance().useEmulator("localhost", 9099)
         Cloud.emulator = true
-        // D-273: App Check's debug provider, against the emulators only (src/debug; release has no such library).
-        com.google.firebase.appcheck.FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-            com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory.getInstance(), false,
-        )
+        // D-273: App Check's debug provider, against the emulators only (src/debug; release has no such library). First,
+        // so the account's later attach keeps it (the first attach wins).
+        AppCheckSetup.attach(com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory.getInstance())
         // D-210: `--emulators --emulator-as <sub>` signs in as that
         // subject first (a look with several accounts); Debug builds only.
         ProofArgs.emulatorAs(launchArgs, debuggable)?.takeIf { EmulatorSignIn.firstThisProcess() }?.let { sub ->

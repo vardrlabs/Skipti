@@ -84,6 +84,8 @@ object Account {
         }
         val kept = keep(incoming, method, store) { signOut() }
         if (kept != Outcome.SignedIn) return kept
+        // D-273 review I2: the account attached, so App Check now (never on a launch with no account).
+        AppCheckSetup.attach()
         // D-254: ask for approval (the person's own name, this platform) and listen for the decision, before the cloud
         // starts: it starts only for an approved account (`CloudSync.ready`), at once when approval arrives.
         Approval.signedIn(incoming, store)

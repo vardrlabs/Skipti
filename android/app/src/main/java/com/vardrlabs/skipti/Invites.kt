@@ -222,6 +222,8 @@ object CloudFunctions {
         }
         val body = JsonObject(mapOf("data" to data)).toString()
         // D-273 (monitoring): the App Check token when one comes in time; the Function logs the verdict, refuses nothing.
+        // A Function call needs a signed-in account (above), so App Check attaches here at the latest (review I2).
+        AppCheckSetup.attach()
         val appCheck = AppCheckSetup.token()
         val reply = try {
             withContext(Dispatchers.IO) {

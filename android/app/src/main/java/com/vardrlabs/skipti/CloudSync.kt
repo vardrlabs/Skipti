@@ -50,6 +50,8 @@ object CloudSync {
             val context = VaultGate.appContextRef ?: return
             // D-235 (M1): a token delete that could not finish is tried again, unless push is about to want the token.
             if (Account.uid() == null) Push.settleOwed(LedgerStore(vaultPathOf(context)))
+            // D-273 review I2: App Check only once an account is signed in (a no-account launch installs nothing).
+            if (Account.uid() != null) AppCheckSetup.attach()
             // D-254: the account's approval is listened for, and asked for while it is not approved; the cloud work
             // below runs only once it is ([ready], [registerPhone]).
             Approval.front(Account.uid(), LedgerStore(vaultPathOf(context)))
@@ -2094,7 +2096,9 @@ object RecordCap {
      *  counter). Once per install of this build, every parked record of a group is unparked, so it goes up with the
      *  counter (decision 114's tries start again; a record refused for another reason parks again). Personal records
      *  stay as they are. Runs once (marked even when nothing was parked); true when it unparked a record now (the
-     *  group pages read again). */
+     *  group pages read again). Review M2: it cannot pick out the gate's refusals alone, because a parked entry keeps
+     *  no reason (only its tries and time, on both shells, written by builds that knew no gate). Unparking the rest too
+     *  is safe: the same rules judge each record again and a refused one parks again (at most four more sends). */
     const val UNPARK_KEY = "sync/migrations/unpark-groups-d273"
 
     fun unparkGroupsOnce(store: LedgerStore): Boolean {

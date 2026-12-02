@@ -30,12 +30,9 @@ object FirebaseConfig {
             .setStorageBucket(STORAGE_BUCKET)
             .build()
 
-    /** Once, before any Firebase call. Idempotent. D-273: App Check (Play Integrity, refresh off) with it, before
-     *  anything can use the cloud. */
+    /** Once, before any Firebase call. Idempotent. D-273 review I2: this runs at every launch, account or not, so
+     *  App Check is NOT installed here; [AppCheckSetup.attach] installs it when an account attaches. */
     fun configure(context: Context) {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            val app = FirebaseApp.initializeApp(context, options)
-            AppCheckSetup.install(app)
-        }
+        if (FirebaseApp.getApps(context).isEmpty()) FirebaseApp.initializeApp(context, options)
     }
 }

@@ -200,18 +200,36 @@ class D273Test {
     // ---- App Check (monitoring) ----
 
     @Test
-    fun app_check_is_play_integrity_installed_with_firebase_and_refresh_off() {
+    fun app_check_is_play_integrity_installed_only_when_an_account_attaches_with_refresh_off() {
+        // Review I2: configure runs at every launch, account or not, so it installs no App Check.
         val config = main("FirebaseConfig.kt")
         val configure = config.substringAfter("fun configure(context: Context) {").substringBefore("\n    }\n")
-        val init = configure.indexOf("FirebaseApp.initializeApp(context, options)")
-        val install = configure.indexOf("AppCheckSetup.install(app)")
-        assertTrue(init >= 0 && install > init)
+        assertTrue("FirebaseApp.initializeApp(context, options)" in configure)
+        assertFalse("AppCheck" in configure.substringAfter("FirebaseApp.initializeApp"))
+        assertFalse("installAppCheckProviderFactory" in config)
         val check = main("AppCheck.kt")
-        assertTrue("installAppCheckProviderFactory(PlayIntegrityAppCheckProviderFactory.getInstance(), false)" in check)
+        assertTrue("fun attach(factory: AppCheckProviderFactory = PlayIntegrityAppCheckProviderFactory.getInstance()) {" in check)
+        assertTrue(".installAppCheckProviderFactory(factory, false)" in check)
+        assertTrue("if (!installed.compareAndSet(false, true)) return" in check)
+        assertTrue("suspend fun token(): String? = if (!isAttached) null else try {" in check)
+        // Every install goes through attach, and attach is called only where an account is attached.
+        val sites = File("src/main/java").walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .flatMap { f -> Regex("AppCheckSetup\\.attach\\(").findAll(f.readText()).map { f.name } }.toList().sorted()
+        assertEquals(listOf("Account.kt", "CloudSync.kt", "Invites.kt"), sites)
+        File("src/main/java").walkTopDown().filter { it.isFile && it.extension == "kt" && it.name != "AppCheck.kt" }.forEach {
+            assertFalse("${it.name} installs a provider itself", "installAppCheckProviderFactory" in it.readText())
+        }
+        val signIn = main("Account.kt").substringAfter("suspend fun signIn(").substringBefore("\n    }\n")
+        assertTrue("after the vault keeps the account", signIn.indexOf("AppCheckSetup.attach()") > signIn.indexOf("if (kept != Outcome.SignedIn) return kept"))
+        val active = main("CloudSync.kt").substringAfter("fun appIsActive(active: Boolean) {").substringBefore("\n    }\n")
+        assertTrue("if (Account.uid() != null) AppCheckSetup.attach()" in active)
+        val call = main("Invites.kt").substringAfter("suspend fun callJson(").substringBefore("\n    }\n")
+        assertTrue("after the signed-in check", call.indexOf("AppCheckSetup.attach()") > call.indexOf("?: throw Failure.SignedOut()"))
         assertEquals("X-Firebase-AppCheck", AppCheckSetup.HEADER)
-        val invites = main("Invites.kt")
-        assertTrue("val appCheck = AppCheckSetup.token()" in invites)
-        assertTrue("appCheck?.let { connection.setRequestProperty(AppCheckSetup.HEADER, it) }" in invites)
+        assertTrue("appCheck?.let { connection.setRequestProperty(AppCheckSetup.HEADER, it) }" in call)
+        // Nothing attached in a JVM test process: no provider, no token, no call.
+        assertFalse(AppCheckSetup.isAttached)
+        assertEquals(null, runBlocking { AppCheckSetup.token() })
     }
 
     @Test
@@ -228,6 +246,9 @@ class D273Test {
             .substringAfter("object ProofLaunch {").substringBefore("DebugAppCheckProviderFactory")
         assertTrue("after the emulator gate", "if (!ProofArgs.emulators(launchArgs, debuggable)) return" in launch)
         assertTrue("Cloud.emulator = true" in launch)
+        assertTrue("through attach, so the account's later attach keeps it",
+            "AppCheckSetup.attach(com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory.getInstance())" in
+                File("src/debug/java/com/vardrlabs/skipti/Proofs.kt").readText())
         val gradle = File("build.gradle.kts").readText()
         assertTrue("debugImplementation(\"com.google.firebase:firebase-appcheck-debug\")" in gradle)
         assertTrue("implementation(\"com.google.firebase:firebase-appcheck-playintegrity\")" in gradle)
