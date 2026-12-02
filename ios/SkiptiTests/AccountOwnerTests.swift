@@ -248,7 +248,8 @@ final class AccountOwnerTests: XCTestCase {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let view = try String(contentsOf: app.appendingPathComponent("Skipti/App/VaultRecoveryView.swift"), encoding: .utf8)
         let body = try XCTUnwrap(view.components(separatedBy: "struct VaultRecoveryView: View {").last)
-        let retry = try XCTUnwrap(body.range(of: "Button(VaultRecoveryCopy.tryAgain) { onRetry() }\n                        .buttonStyle(PrimaryButtonStyle())"))
+        // Verification (3): the primary Try again sits in the retryLeads branch (the key-gone cause has a secondary one).
+        let retry = try XCTUnwrap(body.range(of: "Button(VaultRecoveryCopy.tryAgain) { onRetry() }\n                            .buttonStyle(PrimaryButtonStyle())"))
         let fresh = try XCTUnwrap(body.range(of: "Button(VaultRecoveryCopy.startFresh) { confirming = true }\n                        .buttonStyle(SecondaryButtonStyle())"))
         XCTAssertLessThan(retry.lowerBound, fresh.lowerBound, "Try again comes first")
         XCTAssertEqual(body.components(separatedBy: "onReset()").count - 1, 1, "one erase")
@@ -260,8 +261,9 @@ final class AccountOwnerTests: XCTestCase {
         // disabled (dimmed, deaf to taps) while an attempt works.
         XCTAssertTrue(body.contains("if let note = VaultRecovery.shown(note, confirming: confirming) {"))
         XCTAssertFalse(body.contains("if let note {"))
-        XCTAssertEqual(body.components(separatedBy: "Button(VaultRecoveryCopy.").count - 1, 4, "four buttons")
-        XCTAssertEqual(body.components(separatedBy: "                        .disabled(busy)\n").count - 1, 4, "each one waits")
+        // Verification (3): four buttons, Try again drawn in two styles (primary, or secondary for the key-gone cause).
+        XCTAssertEqual(body.components(separatedBy: "Button(VaultRecoveryCopy.").count - 1, 5, "four buttons, Try again in two styles")
+        XCTAssertEqual(body.components(separatedBy: ".disabled(busy)\n").count - 1, 5, "each one waits")
 
         let shell = try String(contentsOf: app.appendingPathComponent("Skipti/App/SkiptiApp.swift"), encoding: .utf8)
         let reset = try XCTUnwrap(shell.components(separatedBy: "    private func resetVault() {").last?.components(separatedBy: "\n    }\n").first)

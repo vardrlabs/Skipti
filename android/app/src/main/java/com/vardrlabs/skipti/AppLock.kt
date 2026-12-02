@@ -302,7 +302,8 @@ object AppLock {
     val away: Boolean get() = life.backgroundedAtMs != null
     private var prompting = false
     /** D-269 fix wave (M5): the activity paused while an unlock prompt was up (the screen lock's own page can cover
-     *  SKIPTI). The resume that follows is that page going, not a new front: counting it re-asked after every cancel. */
+     *  SKIPTI). The resume that follows is that page going, not a new front: counting it re-asked after every cancel.
+     *  A real stop clears it ([wentToBackground]), so a trip home during the prompt still asks on the return. */
     private var pausedWhilePrompting = false
 
     /** D-269: the activity is between onResume and onPause. An unlock brings the cloud back at once only then (onResume
@@ -450,6 +451,9 @@ object AppLock {
         nowMs: Long = System.currentTimeMillis(),
         elapsedMs: Long = SystemClock.elapsedRealtime(),
     ) {
+        // Verification (2): a real stop is SKIPTI leaving, not the screen lock's own page covering it, so the return is
+        // a front again and the lock screen asks (as iOS's does); only a pause with no stop is that page.
+        if (!changingConfigurations) pausedWhilePrompting = false
         if (prompting && locked) return
         moved(AppLockRules.stopped(life, changingConfigurations, nowMs, elapsedMs))
         if (!changingConfigurations) scheduleClose()

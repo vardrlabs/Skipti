@@ -97,13 +97,22 @@ final class KeyBoundLockTests: XCTestCase {
             if !lossyPlain { plainKey = key }
         }
         func deletePlain() throws { log.append("deletePlain"); plainKey = nil }
-        func isBound() -> Bool { boundKey != nil }
+        /// Verification (5): the marker a store writes first, and a delete that throws (the marker stays).
+        var marker = false
+        var failDeleteBound = false
+        func isBound() -> Bool { boundKey != nil || marker }
         func storeBound(_ key: Data) throws {
             log.append("storeBound")
+            marker = true
             if failStoreBound { throw StoreError.Keystore("keychain refused") }
             boundKey = key
         }
-        func deleteBound() throws { log.append("deleteBound"); boundKey = nil }
+        func deleteBound() throws {
+            log.append("deleteBound")
+            if failDeleteBound { throw StoreError.Keystore("the delete failed") }
+            boundKey = nil
+            marker = false
+        }
         @MainActor func release(_ purpose: LockPurpose) async -> LockRelease {
             log.append("release:\(purpose)")
             onRelease()
@@ -307,6 +316,57 @@ final class KeyBoundLockTests: XCTestCase {
             XCTAssertEqual(keys.plainKey, key, "\(answer): the old item is untouched")
             XCTAssertNil(keys.boundKey, "\(answer): no bound leftover")
         }
+    }
+
+    /// Verification (5): a bound leftover whose delete threw keeps the marker, so the C1 fallback holds the old key (every
+    /// open reads it) instead of opening onto an empty holder (NOT_HELD) and the recovery screen while the old item
+    /// reads. The same for a dead item settled without a passcode.
+    @MainActor
+    func testABoundLeftoverThatCannotBeDeletedNeverStrandsTheOpen() async throws {
+        let keys = FakeKeys(plain: key)
+        keys.failStoreBound = true
+        keys.failDeleteBound = true
+        let holder = KeyHolder()
+        let outcome = await KeyLock(keys: keys, holder: holder).unlock(lockOn: true)
+        XCTAssertEqual(outcome, .opened)
+        XCTAssertTrue(keys.isBound(), "the marker stays")
+        XCTAssertEqual(try holder.read(), key, "the open reads the old key from the holder")
+        XCTAssertEqual(keys.plainKey, key)
+        let dead = FakeKeys(plain: key, bound: other)
+        dead.script = [.invalidated]
+        dead.screenLock = false
+        dead.failDeleteBound = true
+        let holder2 = KeyHolder()
+        let opened = await KeyLock(keys: dead, holder: holder2).unlock(lockOn: true)
+        XCTAssertEqual(opened, .opened)
+        XCTAssertEqual(try holder2.read(), key)
+        // Negative: with the leftover deleted nothing is held.
+        let clean = FakeKeys(plain: key)
+        clean.failStoreBound = true
+        let holder3 = KeyHolder()
+        _ = await KeyLock(keys: clean, holder: holder3).unlock(lockOn: true)
+        XCTAssertFalse(holder3.isHeld)
+    }
+
+    /// Verification (3, 4): the key-gone screen says trying again will not open it, so Try again is not its primary
+    /// action (twin of Android's), and its paragraph speaks with no first person.
+    @MainActor
+    func testTheKeyGoneScreenDoesNotLeadWithTryAgain() throws {
+        XCTAssertFalse(VaultRecovery.retryLeads(AppLockCopy.keyGone))
+        XCTAssertTrue(VaultRecovery.retryLeads(VaultRecoveryCopy.wrongKey))
+        let view = try source("VaultRecoveryView.swift")
+        inOrder(view, ["if VaultRecovery.retryLeads(reason) {", "Button(VaultRecoveryCopy.tryAgain) { onRetry() }",
+                       ".buttonStyle(PrimaryButtonStyle())", "} else {", "Button(VaultRecoveryCopy.tryAgain) { onRetry() }",
+                       ".buttonStyle(SecondaryButtonStyle())", "Button(VaultRecoveryCopy.startFresh)"])
+        let firstPerson = try NSRegularExpression(pattern: "\\b(us|we|our)\\b", options: .caseInsensitive)
+        for line in [VaultRecoveryCopy.explainKeyGone, AppLockCopy.notice, AppLockCopy.keyGone, AppLockCopy.unlockBind] {
+            XCTAssertNil(firstPerson.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)), "no first person: \(line)")
+        }
+        XCTAssertTrue(VaultRecoveryCopy.explainKeyGone.contains("not Vardr Labs"))
+        // Android's twin rule.
+        let kotlin = try String(contentsOf: repo().appendingPathComponent("android/app/src/main/java/com/vardrlabs/skipti/AccountOwner.kt"),
+                                encoding: .utf8)
+        XCTAssertTrue(kotlin.contains("fun retryLeads(reason: String): Boolean = reason != AppLockCopy.KEY_GONE"))
     }
 
     /// `FakeKeys` whose passcode is there for the first question and gone after it.

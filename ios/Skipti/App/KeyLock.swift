@@ -162,7 +162,7 @@ final class KeyLock {
         if lockOn, keys.canLock() {
             return await bind(plain, purpose: .unlock, opensAnyway: true) { try? self.keys.deletePlain() }
         }
-        return .opened
+        return fromToday(plain, .opened)
     }
 
     /// The App lock page turned the lock on (after its confirmation): the key is bound, the one authentication reads it
@@ -311,7 +311,7 @@ final class KeyLock {
             try keys.storeBound(plain)
         } catch {
             try? keys.deleteBound()
-            return opensAnyway ? await gate(purpose) : .failed(.notProtected)
+            return opensAnyway ? fromToday(plain, await gate(purpose)) : .failed(.notProtected)
         }
         switch await keys.release(purpose) {
         case .key(var read):
@@ -319,7 +319,7 @@ final class KeyLock {
             guard Self.same(read, plain), (try? holder.put(read)) != nil else {
                 try? keys.deleteBound()
                 // The person authenticated (the item released a key); the old item still holds the right one.
-                return opensAnyway ? .opened : .failed(.notProtected)
+                return opensAnyway ? fromToday(plain, .opened) : .failed(.notProtected)
             }
             // The key is bound and read back: the notice is answered, and what follows (the setting, the old item's
             // delete) failing leaves an older state the next unlock settles, never a lost key.
@@ -331,7 +331,7 @@ final class KeyLock {
             return .refused
         case .invalidated, .broken:
             try? keys.deleteBound()
-            return opensAnyway ? await gate(purpose) : .failed(.notProtected)
+            return opensAnyway ? fromToday(plain, await gate(purpose)) : .failed(.notProtected)
         }
     }
 
@@ -343,6 +343,15 @@ final class KeyLock {
         case .refused: return .refused
         case .unavailable: return keys.canLock() ? .failed(.notProtected) : .opened
         }
+    }
+
+    /// Verification (5): the lock opens with the key in today's storage. A bound leftover whose delete threw (the marker
+    /// stays set while the item's state is unknown) still reads as bound, so every open would ask the empty holder
+    /// (NOT_HELD) and land on the recovery screen, with its erase, while the old item reads. The old key is held
+    /// instead, so the opens read it until the next unlock settles the leftover. Android's twin is `fromToday`.
+    private func fromToday(_ plain: Data, _ outcome: LockOutcome) -> LockOutcome {
+        guard outcome == .opened, keys.isBound() else { return outcome }
+        return (try? holder.put(plain)) != nil ? outcome : .failed(.keyUnreadable)
     }
 
     private func plainOrNil() -> Data? { (try? keys.plain()) ?? nil }

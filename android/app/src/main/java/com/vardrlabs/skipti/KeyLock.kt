@@ -200,7 +200,7 @@ class KeyLock(
             if (lockOn && keys.canLock()) {
                 bind(plain, Purpose.UNLOCK, opensAnyway = true) { keys.deletePlain() }
             } else {
-                LockOutcome.Opened
+                fromToday(plain, LockOutcome.Opened)
             }
         } finally {
             KeyHolder.wipe(plain)
@@ -366,7 +366,7 @@ class KeyLock(
             keys.storeBound(plain)
         } catch (_: Exception) {
             runCatching { keys.deleteBound() }
-            return if (opensAnyway) gate(purpose) else LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
+            return if (opensAnyway) fromToday(plain, gate(purpose)) else LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
         }
         val r = try {
             keys.release(purpose)
@@ -380,7 +380,7 @@ class KeyLock(
                 if (!held) {
                     runCatching { keys.deleteBound() }
                     // The person authenticated (the record released a key); the old record still holds the right one.
-                    if (opensAnyway) LockOutcome.Opened else LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
+                    if (opensAnyway) fromToday(plain, LockOutcome.Opened) else LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
                 } else {
                     // The key is bound and read back: the notice is answered, and what follows (the setting, the old
                     // record's delete) failing leaves an older state the next unlock settles, never a lost key.
@@ -397,7 +397,7 @@ class KeyLock(
             }
             Release.Invalidated, Release.Broken -> {
                 runCatching { keys.deleteBound() }
-                if (opensAnyway) gate(purpose) else LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
+                if (opensAnyway) fromToday(plain, gate(purpose)) else LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED)
             }
         }
     }
@@ -409,6 +409,15 @@ class KeyLock(
         Confirm.PASSED -> LockOutcome.Opened
         Confirm.REFUSED -> LockOutcome.Refused
         Confirm.UNAVAILABLE -> if (keys.canLock()) LockOutcome.Failed(LockOutcome.Why.NOT_PROTECTED) else LockOutcome.Opened
+    }
+
+    /** Verification (5): the lock opens with the key in today's storage. A bound leftover whose delete failed (a
+     *  prefs commit that did not land) still reads as bound, so every open would ask the empty holder (NOT_HELD) and
+     *  land on the recovery screen, with its erase, while the old record reads. The old key is held instead, so the
+     *  opens read it until the next unlock settles the leftover. */
+    private fun fromToday(plain: ByteArray, outcome: LockOutcome): LockOutcome {
+        if (outcome != LockOutcome.Opened || !keys.isBound()) return outcome
+        return if (runCatching { holder.put(plain) }.isSuccess) outcome else LockOutcome.Failed(LockOutcome.Why.KEY_UNREADABLE)
     }
 
     private fun plainOrNull(): ByteArray? = try {
@@ -501,9 +510,11 @@ object BoundRecord {
  * D-269 fix wave (C1, I1): the key [AndroidLockKeys.confirm] asks with. A fresh AES-256-GCM key GENERATED in the
  * Keystore under the bound key's authentication rules (every use needs the person: `setUserAuthenticationRequired`,
  * `setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`), used for ONE encryption that the
- * Keystore performs only after the system prompt authenticated it, then deleted. So the fallback's authentication is
- * enforced by the Keystore (a callback faked by a hook cannot make the operation succeed), and the one system prompt in
- * the app keeps its `CryptoObject` (CodeQL #16). It protects nothing by itself: the vault key stays in today's storage on
+ * Keystore performs only after the system prompt authenticated it, then deleted. The prompt's result counts only when it
+ * hands back the very cipher built over this Keystore key ([AndroidLockKeys] `authenticate`, `=== cipher`), so the
+ * fallback's authentication rests on the Keystore performing that operation: a hooked callback can still claim a
+ * success, but it cannot make this cipher's operation succeed without a real authentication, and a substituted
+ * software cipher is refused. The one system prompt in the app keeps its `CryptoObject` (CodeQL #16). It protects nothing by itself: the vault key stays in today's storage on
  * exactly these paths (a bind that could not be stored, a ledger with no key), which is what C1 asks for. Fable reviews
  * it (the review called this shape a presence key; here it is never on the normal path).
  */
@@ -681,8 +692,8 @@ class AndroidLockKeys(private val context: Context, private val plainKeys: Skipt
         .apply { if (strongBox) setIsStrongBoxBacked(true) }
         .build()
 
-    /** The system prompt with the cipher as its `CryptoObject`: the authenticated cipher, or null when it ended
-     *  without one. A face or finger that does not match is not terminal (the prompt says so and stays); only an error
+    /** The system prompt with the cipher as its `CryptoObject`: that same cipher once authenticated, or null when it
+     *  ended without one or the result carried any other cipher. A face or finger that does not match is not terminal (the prompt says so and stays); only an error
      *  ends it. */
     private suspend fun authenticate(cipher: Cipher, purpose: Purpose): Cipher? = suspendCancellableCoroutine { cont ->
         val prompt = BiometricPrompt.Builder(context)
@@ -697,7 +708,9 @@ class AndroidLockKeys(private val context: Context, private val plainKeys: Skipt
             context.mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    if (cont.isActive) cont.resume(result.cryptoObject?.cipher)
+                    // Verification (1): only the cipher built here over the Keystore key counts. A result carrying any
+                    // other cipher (a hooked callback handing back a software one) is no authentication.
+                    if (cont.isActive) cont.resume(result.cryptoObject?.cipher?.takeIf { it === cipher })
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {

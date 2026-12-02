@@ -98,13 +98,22 @@ class KeyBoundLockTest {
             if (!lossyPlain) plainKey = key.copyOf()
         }
         override fun deletePlain() { log += "deletePlain"; plainKey = null }
-        override fun isBound(): Boolean = boundKey != null
+        /** Verification (5): what a store leaves before it fails (the record's slot written), and a delete that fails. */
+        var marker = false
+        var failDeleteBound = false
+        override fun isBound(): Boolean = boundKey != null || marker
         override fun storeBound(key: ByteArray) {
             log += "storeBound"
+            marker = true
             if (failStoreBound) throw IllegalStateException("keystore refused")
             boundKey = key.copyOf()
         }
-        override fun deleteBound() { log += "deleteBound"; boundKey = null }
+        override fun deleteBound() {
+            log += "deleteBound"
+            if (failDeleteBound) throw IllegalStateException("the delete did not land")
+            boundKey = null
+            marker = false
+        }
         override suspend fun release(purpose: Purpose): Release {
             log += "release:$purpose"
             onRelease()
@@ -532,6 +541,19 @@ class KeyBoundLockTest {
         AppLock.resumed = false
         AppLock.resumed = true
         assertEquals("a later return is", before + 1, AppLock.fronts)
+        // Verification (2): a trip home during the prompt (a pause AND a real stop) is a front on the return, so the lock
+        // screen asks again instead of leaving "Not unlocked" with no prompt.
+        val home = FakeKeys(boundKey = key).apply {
+            script += Release.Refused
+            onRelease = {
+                AppLock.resumed = false
+                AppLock.wentToBackground(changingConfigurations = false, nowMs = 0, elapsedMs = 0)
+            }
+        }
+        assertFalse(AppLock.unlockWith(home))
+        AppLock.cameToFrontWith(available = true, nowMs = 1)
+        AppLock.resumed = true
+        assertEquals("the return from home asks again", before + 2, AppLock.fronts)
     }
 
     /** Decision 398: the lock screen shows the notice (and its Unlock binds) while the next unlock would bind and the
@@ -617,6 +639,50 @@ class KeyBoundLockTest {
         assertTrue("check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, choice.stored).commit())" in src("AppLock.kt"))
         // The erase forgets the notice with the ledger.
         assertTrue(".remove(AppLock.NOTICE_KEY).commit()" in src("VaultKeys.kt"))
+    }
+
+    /** Verification (5): a bound leftover whose delete fails still reads as bound, so the C1 fallback holds the old key
+     *  (every open then reads it) instead of opening onto an empty holder and the recovery screen while the old record
+     *  reads. The same for a dead record settled without a screen lock. */
+    @Test
+    fun a_bound_leftover_that_cannot_be_deleted_never_strands_the_open() = runBlocking {
+        val keys = FakeKeys(plainKey = key).apply { failStoreBound = true; failDeleteBound = true }
+        val h = holder()
+        assertEquals(LockOutcome.Opened, KeyLock(keys, h).unlock(lockOn = true))
+        assertTrue("the leftover still reads as bound", keys.isBound())
+        assertArrayEquals("the open reads the old key from the holder", key, h.read())
+        assertArrayEquals("the old record untouched", key, keys.plainKey)
+        val dead = FakeKeys(plainKey = key, boundKey = other).apply {
+            script += Release.Invalidated
+            screenLock = false
+            failDeleteBound = true
+        }
+        val h2 = holder()
+        assertEquals(LockOutcome.Opened, KeyLock(dead, h2).unlock(lockOn = true))
+        assertArrayEquals(key, h2.read())
+        // Negative: with the leftover deleted nothing is held (the key opens from today's storage as before).
+        val clean = FakeKeys(plainKey = key).apply { failStoreBound = true }
+        val h3 = holder()
+        assertEquals(LockOutcome.Opened, KeyLock(clean, h3).unlock(lockOn = true))
+        assertFalse(h3.isHeld)
+    }
+
+    /** Verification (3, 4): the key-gone screen says trying again will not open it, so Try again is not its primary
+     *  action (twin of iOS's), and its paragraph speaks with no first person. */
+    @Test
+    fun the_key_gone_screen_does_not_lead_with_try_again() {
+        assertFalse(VaultRecovery.retryLeads(AppLockCopy.KEY_GONE))
+        assertTrue(VaultRecovery.retryLeads(VaultRecoveryCopy.WRONG_KEY))
+        assertTrue(VaultRecovery.retryLeads("anything else"))
+        val screen = src("AccountOwner.kt").substringAfter("fun VaultRecoveryScreen(").substringBefore("\n}\n")
+        assertTrue(
+            "if (VaultRecovery.retryLeads(reason)) {\n                    PrimaryAction(VaultRecoveryCopy.TRY_AGAIN, dark, enabled = !busy) { onRetry() }\n" +
+                "                } else {\n                    SecondaryAction(VaultRecoveryCopy.TRY_AGAIN, dark, enabled = !busy) { onRetry() }" in screen,
+        )
+        for (line in listOf(VaultRecoveryCopy.EXPLAIN_KEY_GONE, AppLockCopy.NOTICE, AppLockCopy.KEY_GONE, AppLockCopy.UNLOCK_BIND)) {
+            assertFalse("no first person: $line", Regex("\\b(us|we|our)\\b", RegexOption.IGNORE_CASE).containsMatchIn(line))
+        }
+        assertTrue("not Vardr Labs" in VaultRecoveryCopy.EXPLAIN_KEY_GONE)
     }
 
     // ---- The launch, before the vault opens ----
@@ -986,13 +1052,15 @@ class KeyBoundLockTest {
             "require(key.size == KeyHolder.KEY_LENGTH) { KeyHolder.WRONG_LENGTH }",
             "if (key.size == KeyHolder.KEY_LENGTH) Release.Key(key) else Release.Broken",
             "BiometricPrompt.CryptoObject(cipher)",
-            "cont.resume(result.cryptoObject?.cipher)",
+            // Verification (1): only the cipher built over the Keystore key counts as an authentication.
+            "if (cont.isActive) cont.resume(result.cryptoObject?.cipher?.takeIf { it === cipher })",
             "val key = authenticated.doFinal(record.sealed)",
             "catch (_: KeyPermanentlyInvalidatedException) {",
             "KeyHolder.wipe(wrapping)",
         )) assertTrue("AndroidLockKeys: $needle", needle in keys)
         assertFalse("decrypt is the bound key's only purpose", "PURPOSE_ENCRYPT" in keys)
         assertFalse("no StrongBox gate on a later API", "SDK_INT >= 31" in keys)
+        assertFalse("never whatever cipher the result carries", "cont.resume(result.cryptoObject?.cipher)" in keys)
         // C1/I1 (the fix wave's call, for Fable): the key-less fallback's authentication is enforced by the Keystore: a
         // key made for it under the bound key's authentication rules, one authenticated operation, then deleted.
         val confirm = src("KeyLock.kt").substringAfter("internal object ConfirmKey {").substringBefore("\n}\n")

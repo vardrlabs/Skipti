@@ -361,8 +361,8 @@ object VaultRecoveryCopy {
     // D-269 fix wave (I4, decision 395): when the key went with the screen lock, trying again cannot bring it back, so the
     // paragraph says so in place of its try-again-first sentence. The same words on both phones; Task 4 owns them.
     const val EXPLAIN_KEY_GONE =
-        "Your entries are encrypted with a key held by this device. Without that key nobody can read them: not us, " +
-            "not anyone with the file. That is the guarantee working. This key cannot come back on this phone, so trying " +
+        "Your entries are encrypted with a key held by this device. Without that key nobody can read them: not Vardr " +
+            "Labs, not anyone with the file. That is the guarantee working. This key cannot come back on this phone, so trying " +
             "again will not open it. Starting fresh erases this ledger for good, and an export or a synced copy can fill " +
             "the new one."
     const val TRY_AGAIN = "Try again"
@@ -457,6 +457,10 @@ object VaultRecovery {
     fun noteShown(step: Step, note: Note?): Note? =
         if (step == Step.CONFIRM && note == Note.RETRY_FAILED) null else note
 
+    /** Verification (3): Try again is the screen's primary action, except when the key went with the screen lock: the
+     *  paragraph says trying again will not open it, so neither button leads there (Start fresh still only asks). */
+    fun retryLeads(reason: String): Boolean = reason != AppLockCopy.KEY_GONE
+
     /** One attempt at a time: a tap while a retry or an erase runs does nothing (iOS's busy flag). */
     class Busy {
         var working by mutableStateOf(false)
@@ -512,7 +516,11 @@ fun VaultRecoveryScreen(reason: String, note: VaultRecovery.Note?, busy: Boolean
                 SecondaryAction(VaultRecoveryCopy.CANCEL, dark, enabled = !busy) { step = VaultRecovery.Step.EXPLAIN }
             } else {
                 // A9: trying again is the first thing offered; starting fresh is the last resort and only asks.
-                PrimaryAction(VaultRecoveryCopy.TRY_AGAIN, dark, enabled = !busy) { onRetry() }
+                if (VaultRecovery.retryLeads(reason)) {
+                    PrimaryAction(VaultRecoveryCopy.TRY_AGAIN, dark, enabled = !busy) { onRetry() }
+                } else {
+                    SecondaryAction(VaultRecoveryCopy.TRY_AGAIN, dark, enabled = !busy) { onRetry() }
+                }
                 SecondaryAction(VaultRecoveryCopy.START_FRESH, dark, enabled = !busy) { step = VaultRecovery.Step.CONFIRM }
             }
         }

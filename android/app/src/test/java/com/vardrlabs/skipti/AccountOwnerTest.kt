@@ -283,7 +283,8 @@ class AccountOwnerTest {
         val src = File("src/main/java/com/vardrlabs/skipti/AccountOwner.kt").readText()
         val screen = src.substringAfter("fun VaultRecoveryScreen(").substringBefore("\n}\n")
         assertEquals("onErase is called once", 1, screen.split("onErase()").size - 1)
-        assertEquals("onRetry is called once", 1, screen.split("onRetry()").size - 1)
+        // Verification (3): one Try again per branch (primary, or secondary for the key-gone cause).
+        assertEquals("onRetry is called by Try again alone", 2, screen.split("onRetry()").size - 1)
         val confirm = screen.substringAfter("if (step == VaultRecovery.Step.CONFIRM) {").substringBefore("} else {")
         assertTrue("from the erase button of the confirm step", "PrimaryAction(VaultRecoveryCopy.ERASE, dark, enabled = !busy, tint = Tok.owed(dark)) { onErase() }" in confirm)
         assertTrue("Cancel goes back", "SecondaryAction(VaultRecoveryCopy.CANCEL, dark, enabled = !busy) { step = VaultRecovery.Step.EXPLAIN }" in confirm)

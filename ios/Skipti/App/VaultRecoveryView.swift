@@ -12,8 +12,8 @@ enum VaultRecoveryCopy {
     // D-269 fix wave (I4, decision 395): when the key went with the passcode, trying again cannot bring it back, so the
     // paragraph says so in place of its try-again-first sentence. The same words on both phones; Task 4 owns them.
     static let explainKeyGone =
-        "Your entries are encrypted with a key held by this device. Without that key nobody can read them: not us, "
-        + "not anyone with the file. That is the guarantee working. This key cannot come back on this phone, so trying "
+        "Your entries are encrypted with a key held by this device. Without that key nobody can read them: not Vardr "
+        + "Labs, not anyone with the file. That is the guarantee working. This key cannot come back on this phone, so trying "
         + "again will not open it. Starting fresh erases this ledger for good, and an export or a synced copy can fill "
         + "the new one."
     static let tryAgain = "Try again"
@@ -57,6 +57,11 @@ enum VaultRecovery {
         var reason: String
         var note: Note?
     }
+
+    /// Verification (3): Try again is the screen's primary action, except when the key went with the passcode: the
+    /// paragraph says trying again will not open it, so neither button leads there (Start fresh still only asks).
+    /// Android's twin is `VaultRecovery.retryLeads`.
+    static func retryLeads(_ reason: String) -> Bool { reason != AppLockCopy.keyGone }
 
     /// D-225 fix wave (the controller's A9 decision): what the screen shows of the last attempt. The retry line is
     /// about trying again, so it hides while the erase is asked; a failed erase's line shows where it happened.
@@ -229,10 +234,17 @@ struct VaultRecoveryView: View {
                         .disabled(busy)
                 } else {
                     // A9: trying again is the first thing offered; starting fresh is the last resort and only asks.
-                    Button(VaultRecoveryCopy.tryAgain) { onRetry() }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .accessibilityHint("Opens the ledger again.")
-                        .disabled(busy)
+                    if VaultRecovery.retryLeads(reason) {
+                        Button(VaultRecoveryCopy.tryAgain) { onRetry() }
+                            .buttonStyle(PrimaryButtonStyle())
+                            .accessibilityHint("Opens the ledger again.")
+                            .disabled(busy)
+                    } else {
+                        Button(VaultRecoveryCopy.tryAgain) { onRetry() }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .accessibilityHint("Opens the ledger again.")
+                            .disabled(busy)
+                    }
 
                     Button(VaultRecoveryCopy.startFresh) { confirming = true }
                         .buttonStyle(SecondaryButtonStyle())
