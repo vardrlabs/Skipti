@@ -429,7 +429,10 @@ class SkiptiBarTest {
         assertEquals(276, BarDecisions.largeTitleBottomPx(positionY = 0, heightPx = 120, topPadPx = 156))
         assertEquals(306, BarDecisions.largeTitleBottomPx(positionY = 30, heightPx = 120, topPadPx = 156))
         val src = source()
-        assertEquals(2, src.split("titleBottom = BarDecisions.largeTitleBottomPx(it.positionInParent().y.roundToInt(), it.size.height, topPadPx)").size - 1)
+        // D-268 fix wave (decision 393 fold fix, amended on purpose): the tab root reads its title's place once into `y`
+        // (its fold needs the top too); the large sheet keeps the one-line form.
+        assertEquals(1, src.split("titleBottom = BarDecisions.largeTitleBottomPx(it.positionInParent().y.roundToInt(), it.size.height, topPadPx)").size - 1)
+        assertEquals(1, src.split("titleBottom = BarDecisions.largeTitleBottomPx(y, it.size.height, topPadPx)").size - 1)
         assertFalse(src.contains("it.positionInParent().y.roundToInt() + it.size.height + topPadPx"))
         assertTrue(src.contains("val largeBottom = remember { { titleBottom } }"))
         assertTrue(src.contains("largeTitleBottom = if (largeTitle) largeBottom else null"))
@@ -855,7 +858,8 @@ class SkiptiBarTest {
         assertTrue(bar.contains("Box(Modifier.fillMaxSize().onSizeChanged { viewportPx = it.height })"))
         assertTrue(bar.contains("contentTop = it.positionInParent().y.roundToInt()"))
         assertTrue(bar.contains("LocalTabRootFillPx provides fillPx"))
-        assertTrue(bar.contains("fun Modifier.fillRemainingHeight(): Modifier"))
+        // D-268 fix wave (decision 393, M4, amended on purpose): the hiding is the default; Balance's page column opts out.
+        assertTrue(bar.contains("fun Modifier.fillRemainingHeight(hideUnmeasured: Boolean = true): Modifier"))
         assertTrue(bar.contains(".heightIn(min = height)"))
         assertTrue(bar.contains("alpha = if (px >= 0) 1f else 0f"))
     }

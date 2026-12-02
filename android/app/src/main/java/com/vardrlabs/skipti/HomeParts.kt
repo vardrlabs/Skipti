@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import uniffi.skipti_core.CurrencyAmountOut
 import uniffi.skipti_core.NamedGroupWire
-import uniffi.skipti_core.PersonNetOut
 import uniffi.skipti_core.LocaleTag
 import uniffi.skipti_core.SettledProgressOut
 import java.time.ZoneId
@@ -46,26 +45,6 @@ import java.time.ZoneId
  * pure and tested on the JVM; the twin of iOS's HomeParts.swift (HomePartsTest pins the same golden tables, retyped
  * from .drafts/d223/art.out, and compares the words with the Swift file's). Every amount string comes from core.
  */
-
-/** The hero's who-owes line (Q4 a, LB 93): the first two people of the overview in the hero's currency, in core's
- *  order (largest first). A positive net is money coming to you. */
-object WhoOwes {
-    const val LIMIT = 2
-
-    /** The line's parts, at most [LIMIT]; empty with no hero currency or nobody in it (the line is not drawn).
-     *  [format] is core's money format of a magnitude in a currency. */
-    fun parts(people: List<PersonNetOut>, currency: String?, format: (Long, String) -> String): List<String> {
-        if (currency == null) return emptyList()
-        val out = mutableListOf<String>()
-        for (p in people) {
-            if (p.currencyCode != currency || p.netMinor == 0L) continue
-            val amount = format(Math.abs(p.netMinor), p.currencyCode)
-            out += if (p.netMinor > 0) OverviewCopy.owesYou(p.name, amount) else OverviewCopy.youOwe(p.name, amount, first = out.isEmpty())
-            if (out.size == LIMIT) break
-        }
-        return out
-    }
-}
 
 /** When a change happened, in the words Lately and Recent activity print (one rule on both phones; art.out 35; DECIDED
  *  for the founder: the two system relative formatters word the same moment differently). A change a week old or more
@@ -217,15 +196,6 @@ object LatelyCopy {
 object EmptyCopy {
     const val EXPENSES_TITLE = "Nothing here yet"
     const val EXPENSES_DETAIL = "Add your first expense, or import from another app."
-}
-
-/** The who-owes line's parts; iOS's twins are `OverviewCopy.owesYou(_:_:)` and `.youOwe(_:_:first:)`. */
-fun OverviewCopy.owesYou(name: String, amount: String): String {
-    return "$name owes you $amount"
-}
-
-fun OverviewCopy.youOwe(name: String, amount: String, first: Boolean): String {
-    return if (first) "You owe $name $amount" else "you owe $name $amount"
 }
 
 // ---- D-223 Task 4: the views (the twins of iOS's LedgerGrid, LedgerCard, LatelyCard, LatelyRow and EmptyState) ----

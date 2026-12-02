@@ -732,6 +732,11 @@ RustBuffer uniffi_skipti_core_fn_func_ffi_group_stats(RustBuffer expenses, RustB
 RustBuffer uniffi_skipti_core_fn_func_ffi_overview(RustBuffer groups, RustBuffer expenses, RustBuffer settlements, RustBuffer redistributions, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_OVERVIEW_INSIGHTS
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_OVERVIEW_INSIGHTS
+RustBuffer uniffi_skipti_core_fn_func_ffi_overview_insights(RustBuffer overview, RustBuffer named, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_SPENDING
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_FN_FUNC_FFI_SPENDING
 RustBuffer uniffi_skipti_core_fn_func_ffi_spending(RustBuffer expenses, RustBuffer groups, uint64_t from_ms, uint64_t until_ms, RustBuffer view, RustCallStatus *_Nonnull out_status
@@ -1467,6 +1472,12 @@ uint16_t uniffi_skipti_core_checksum_func_ffi_group_stats(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_OVERVIEW
 #define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_OVERVIEW
 uint16_t uniffi_skipti_core_checksum_func_ffi_overview(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_OVERVIEW_INSIGHTS
+#define UNIFFI_FFIDEF_UNIFFI_SKIPTI_CORE_CHECKSUM_FUNC_FFI_OVERVIEW_INSIGHTS
+uint16_t uniffi_skipti_core_checksum_func_ffi_overview_insights(void
     
 );
 #endif

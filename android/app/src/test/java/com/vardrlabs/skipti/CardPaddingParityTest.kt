@@ -95,6 +95,12 @@ class CardPaddingParityTest {
             Site("Spending.kt", ".selectable(selected = isChosen, role = Role.RadioButton, onClick = {", Side.AFTER),
         ),
         Pair(
+            // D-268 (Task 4): iOS's twin is written; the awaiting entry below became this pair.
+            "the Balance hero's insight row (D-268)",
+            Site("OverviewScreen.swift", "private func insightRow(_ row: BalanceHero.Row) -> some View {", Side.AFTER),
+            Site("OverviewTab.kt", "val tileInk = if (row.kind == BalanceHero.Kind.SPENT) Tok.accent else ink", Side.AFTER),
+        ),
+        Pair(
             "the welcome's emoji choices (D-245 W4)",
             Site("Welcome.swift", "EmojiChoices(chosen: stage.staged ?? saved, open: moreOpen, onMore: { moreOpen = true }) { e in", Side.AFTER),
             Site("Welcome.kt", "EmojiChoices(s.stage.staged ?: s.saved, s.moreOpen, dark, onMore = { s.moreOpen = true }) { e ->", Side.BEFORE),
@@ -108,10 +114,38 @@ class CardPaddingParityTest {
         Site("People.swift", "content().font(TypeRole.body()).padding(12)", Side.AFTER),
     )
 
+    /** D-268: Android cards whose iOS twin is not written yet (the Balance hero's insight row: Task 4 writes iOS's twin
+     *  after Android's), each with the iOS anchor its twin will carry (a `func` in OverviewScreen.swift). Claimed only
+     *  while iOS lacks that anchor: once iOS draws it, [the_awaiting_twins_expire] fails until a Pair replaces the entry,
+     *  so the exemption cannot outlive the twin. */
+    // D-268 (Task 4): the insight row's iOS twin landed (`func insightRow(`), so its entry is a pair above; none awaits.
+    private val awaitingIosTwin = emptyList<kotlin.Pair<Site, String>>()
+
+    /** The first `glassCard(` after an awaiting site's anchor (its padded call), in its file. */
+    private fun awaitingCall(site: Site): Int {
+        val src = text(site.file, swift = false)
+        val at = src.indexOf(site.anchor)
+        assertTrue("${site.file}: anchor not found: ${site.anchor}", at >= 0)
+        val m = kotlinPadded.find(src, at)
+        assertTrue("${site.file}: no padded glass card after '${site.anchor}'", m != null && m.range.first - at <= 1200)
+        return m!!.range.first
+    }
+
+    @Test
+    fun the_awaiting_twins_expire() {
+        val overview = ios.resolve("OverviewScreen.swift").readText()
+        for ((site, iosAnchor) in awaitingIosTwin) {
+            assertTrue("iOS now draws '$iosAnchor': pair ${site.anchor} in `pairs` and drop it here", iosAnchor !in overview)
+            awaitingCall(site)
+        }
+    }
+
     // `.padding(N)` written just before the card adds to its padding (People's recent row: `.padding(10)` on 0).
-    private val swiftCall = Regex("""(?:\.padding\((\d+)\)\s*)?\.glassCard\((?:padding: (\d+))?\)""")
-    private val swiftPadded = Regex("""\.glassCard\(padding: (\d+)\)""")
-    private val kotlinCall = Regex("""\.glassCard\(dark(?:, padding = (\d+))?\)""")
+    // D-268: a card may also ask for its radius first (the insight row's `radius: BalanceHero.rowRadius`, Android's
+    // `radius = BalanceHero.ROW_RADIUS`); the padding is still what is compared.
+    private val swiftCall = Regex("""(?:\.padding\((\d+)\)\s*)?\.glassCard\((?:radius: [^,()]+, )?(?:padding: (\d+))?\)""")
+    private val swiftPadded = Regex("""\.glassCard\((?:radius: [^,()]+, )?padding: (\d+)\)""")
+    private val kotlinCall = Regex("""\.glassCard\(dark(?:, radius = [^,()]+)?(?:, padding = (\d+))?\)""")
     private val kotlinPadded = Regex("""glassCard\([^)]*padding =""")
 
     private fun text(file: String, swift: Boolean) = (if (swift) ios else android).resolve(file).readText()
@@ -155,7 +189,8 @@ class CardPaddingParityTest {
     fun the_ios_reader_reads_the_swift_values() {
         assertEquals(
             // D-245: + the welcome's emoji choices, 10. D-249: + Your spending's expenses and the Ledger page's rows, 14 each.
-            listOf(14, 14, 14, 14, 14, 14, 12, 14, 10, 14, 12, 0, 14, 14, 10),
+            // D-268: + the Balance hero's insight row, 0 (its own 13 x 11 inside), before the welcome's.
+            listOf(14, 14, 14, 14, 14, 14, 12, 14, 10, 14, 12, 0, 14, 14, 0, 10),
             pairs.map { iosPadding(it.ios) },
         )
     }
@@ -175,7 +210,8 @@ class CardPaddingParityTest {
         }
         assertEquals("iOS cards with their own padding and no Android pair", emptyList<String>(), unclaimedIos)
 
-        val claimedAndroid = pairs.map { it.android }.map { it.file to call(it, swift = false).range.first }.toSet()
+        val claimedAndroid = (pairs.map { it.android }.map { it.file to call(it, swift = false).range.first } +
+            awaitingIosTwin.map { (site, _) -> site.file to awaitingCall(site) - 1 }).toSet()
         val unclaimedAndroid = AppSources.listFiles { f -> f.name.endsWith(".kt") }!!.flatMap { f ->
             val src = f.readText()
             kotlinPadded.findAll(src)

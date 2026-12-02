@@ -29,7 +29,22 @@ free; CodeQL green on main; not yet 12-15 (no CVE read).
 - U5 D-268: plan `.drafts/052/u5/plan.md` (decisions 372 to 376, 380, 381); core insights DONE + Approved (f64c7a40 in
   `.drafts/052/wt/d268`); art tables, Android and iOS twin built; twin review Needs fixes (decision 393: curtains about
   7x dimmer than the prototype, the scrim reads as a plate, curtain blur 1.6x apart); fix wave running (phase A Android).
-- Lock (D-269 planned): `.drafts/052/lock/plan.md`, decisions 384 to 386.
+- U5 D-268 MERGED c678fd10, pushed: the Balance sky, the growing hero and the scene on both phones (core insights,
+  shared art tables, Android, iOS twin, twin review 3 I / 9 m, fix wave in two phases + the folded-title fix, verify
+  Approved); full gate 24/24 on b346b550 (11m59s; cargo 479, iOS 1142, JVM 1346, all fresh); 200 sabotage rows;
+  decisions 372 to 376, 380 to 383, 388, 389, 392, 393. For the founder (BUILD-LOG section 4): soft scrim patches (0.50 is
+  0.02 over the floor), curtain hue green vs the prototype's grey-cyan, the prototype itself fails the floors under its
+  words, a matched Less-motion brightness pair, zero totals show settled (381). NOT deployed. Worktree removed.
+- Lock D-269 (worktree `.drafts/052/wt/d269`, branch `d269-key-lock`): plan `.drafts/052/lock/plan.md`, decisions 384 to
+  386 and 394; Task 1 (seam, KeyHolder, mirrors, no behaviour change) DONE + Approved (a65e15d5; iOS 1133/0, JVM 1337/0,
+  39 sabotage); Task 2 (Android key-bound) DONE (efad1ca8, 8b0f6f8e; JVM 1366/0, 69 sabotage; decision 395 PROVISIONAL:
+  a removed screen lock makes the ledger unopenable on that phone, honest copy chosen, yours on return); Task 3 iOS twin
+  running; then twin review, fix wave, gate, merge; Fable reviews before any release (the imported key, 395).
+- D-270 (worktree `.drafts/052/wt/d270`, branch `d270-firebase-upgrades`): Functions Framework 5.0.5 + firebase-tools
+  15.37.0 (decisions 346, 396: the CLI tree's tar 7 high accepted); reviewed (Approved, test fixes f7c1ef7f); full gate
+  24/24 on 09488bfa; records drafted in `.drafts/052/d270/record/`. HELD: the recorder needs D-269 (the lock) on main
+  first (D-numbers contiguous). After D-269 merges: merge main into d270, re-run the full gate on that tree, record with
+  `.drafts/052/d270/record_unit_wt.py --prev D-269`, merge, push. Not deployed.
 - U4 D-267 stop point RESOLVED (decision 367): "When?" sets the creation's existing `timestampMs`; Edit shows it read
   only (revisions refuse unknown fields). No wire change.
 

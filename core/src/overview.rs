@@ -6,7 +6,7 @@
 
 use crate::ffi::{
     balance_line, narrow_sum, parse_participant, CoreError, ExpenseInput, MemberWire,
-    RedistributionInput, SettlementInput,
+    NamedGroupWire, RedistributionInput, SettlementInput,
 };
 
 /// One group as the Balance tab sees it: its id, your id in it, and the
@@ -351,6 +351,173 @@ pub fn ffi_overview(
     redistributions: Vec<RedistributionInput>,
 ) -> Result<OverviewOut, CoreError> {
     overview(&groups, &expenses, &settlements, &redistributions)
+}
+
+// ---------------------------------------------------------------------------
+// D-268: the Balance hero's rows (decision 372).
+// ---------------------------------------------------------------------------
+
+/// One of the Balance hero's group rows: a group and your net in it, in one
+/// currency.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GroupInsightOut {
+    pub group_id: String,
+    /// The group's name as `named` gives it; None when `named` does not list
+    /// the group.
+    pub group_name: Option<String>,
+    pub currency_code: String,
+    /// Your net in this group in `currency_code`: positive = money comes to
+    /// you.
+    pub net_minor: i64,
+}
+
+/// The Balance hero's two group rows. A row with nothing to say is None.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OverviewInsightsOut {
+    /// "Owes you the most": in the currency of the largest positive total
+    /// (else the first currency with a group owing you), the group with the
+    /// largest positive net.
+    pub owed_most: Option<GroupInsightOut>,
+    /// "You owe the most": in the currency of the most negative total (else
+    /// the first currency with a group you owe), the group with the most
+    /// negative net.
+    pub owe_most: Option<GroupInsightOut>,
+}
+
+/// Which of the two rows is being picked.
+#[derive(Clone, Copy)]
+enum Side {
+    Owed,
+    Owe,
+}
+
+impl Side {
+    /// `amount` signed so this side's direction is positive (i128, so
+    /// i64::MIN turns over safely).
+    fn toward(self, amount: i64) -> i128 {
+        match self {
+            Side::Owed => amount as i128,
+            Side::Owe => -(amount as i128),
+        }
+    }
+}
+
+/// The tie order between two groups with the same net: a named group before
+/// an unnamed one, then the name with case ignored, then the id.
+fn tie_key<'a>(name: &Option<String>, id: &'a str) -> (bool, String, &'a str) {
+    (
+        name.is_none(),
+        name.as_deref().map(str::to_lowercase).unwrap_or_default(),
+        id,
+    )
+}
+
+/// The group with the largest net in `side`'s direction in currency `code`;
+/// ties by `tie_key`. An overflowed group, or one whose net there runs the
+/// other way, is never picked.
+fn best_in(
+    overview: &OverviewOut,
+    named: &[NamedGroupWire],
+    side: Side,
+    code: &str,
+) -> Option<GroupInsightOut> {
+    let mut best: Option<(i128, GroupInsightOut)> = None;
+    for g in &overview.groups {
+        // D-259: an overflowed group adds nothing to the totals and is never
+        // a row (core already gives it no nets; this holds whatever a shell
+        // passes back).
+        if g.overflowed {
+            continue;
+        }
+        let Some(net) = g
+            .nets
+            .iter()
+            .find(|n| n.currency_code == code)
+            .map(|n| n.amount_minor)
+        else {
+            continue;
+        };
+        let toward = side.toward(net);
+        if toward <= 0 {
+            continue;
+        }
+        let row = GroupInsightOut {
+            group_id: g.group_id.clone(),
+            group_name: named
+                .iter()
+                .find(|n| n.group.id == g.group_id)
+                .map(|n| n.group.name.clone()),
+            currency_code: code.to_string(),
+            net_minor: net,
+        };
+        let better = match &best {
+            None => true,
+            Some((t, b)) => {
+                toward.cmp(t).then_with(|| {
+                    tie_key(&b.group_name, &b.group_id)
+                        .cmp(&tie_key(&row.group_name, &row.group_id))
+                }) == std::cmp::Ordering::Greater
+            }
+        };
+        if better {
+            best = Some((toward, row));
+        }
+    }
+    best.map(|(_, row)| row)
+}
+
+fn pick(overview: &OverviewOut, named: &[NamedGroupWire], side: Side) -> Option<GroupInsightOut> {
+    // Currencies are never converted: the row works in the currency of the
+    // largest total in this side's direction (ties by code, as `totals` is
+    // sorted).
+    let primary = overview
+        .totals
+        .iter()
+        .filter(|t| side.toward(t.amount_minor) > 0)
+        .min_by(|a, b| {
+            side.toward(b.amount_minor)
+                .cmp(&side.toward(a.amount_minor))
+                .then_with(|| a.currency_code.cmp(&b.currency_code))
+        });
+    match primary {
+        Some(total) => best_in(overview, named, side, &total.currency_code),
+        // Decision 380: no total runs this way, so the first currency in
+        // the totals' order (largest first, ties by code) with a group that
+        // does.
+        None => {
+            let mut totals = overview.totals.clone();
+            sort_amounts(&mut totals);
+            totals
+                .iter()
+                .find_map(|t| best_in(overview, named, side, &t.currency_code))
+        }
+    }
+}
+
+/// The Balance hero's "Owes you the most" and "You owe the most" rows
+/// (D-268, decisions 372 and 380), from `overview`'s own result. Each row
+/// names a group and your net there in one currency: the currency of the
+/// largest total in its direction, then the group with the largest net in
+/// that direction in it. When no total runs its way, the first currency in
+/// the totals' order that has a group running its way, and the largest such
+/// group there. Ties by group name (case ignored; a group `named` does not
+/// list after the named ones), then by id. An overflowed group is never a
+/// row. Pure: no money is added here, only compared.
+pub fn overview_insights(overview: &OverviewOut, named: &[NamedGroupWire]) -> OverviewInsightsOut {
+    OverviewInsightsOut {
+        owed_most: pick(overview, named, Side::Owed),
+        owe_most: pick(overview, named, Side::Owe),
+    }
+}
+
+/// The Balance hero's two group rows (D-268), over the `OverviewOut` that
+/// `ffi_overview` returned and the groups it was given (for their names).
+#[uniffi::export]
+pub fn ffi_overview_insights(
+    overview: OverviewOut,
+    named: Vec<NamedGroupWire>,
+) -> OverviewInsightsOut {
+    overview_insights(&overview, &named)
 }
 
 // ---------------------------------------------------------------------------
@@ -1996,5 +2163,336 @@ mod tests {
         // Nothing at all is not an error.
         let none = spending(&[], &[], OCT_FROM, OCT_UNTIL, SpendingView::All).unwrap();
         assert!(none.currencies.is_empty() && none.rows.is_empty());
+    }
+
+    // ---- D-268: the Balance hero's rows (decision 372) ----
+    // Goldens: .drafts/052/u5/insights_golden.py (the rule in Python, not
+    // core); its output is .drafts/052/u5/insights_golden.out.
+
+    /// One group of an insights world: (id byte, name or None for a group
+    /// `named` does not list, your nets per currency).
+    type Spec<'a> = (u8, Option<&'a str>, &'a [(&'a str, i64)]);
+
+    /// Each group is you (1) and Sam (2). A net of +X: you paid X, all on
+    /// Sam; -X: Sam paid X, all on you. The overview is core's own.
+    fn insights_of(spec: &[Spec]) -> OverviewInsightsOut {
+        let (you, sam) = (pid(1), pid(2));
+        let mut groups = Vec::new();
+        let mut expenses = Vec::new();
+        let mut named = Vec::new();
+        for (byte, name, nets) in spec {
+            let gid = pid(*byte);
+            groups.push(OverviewGroupIn {
+                group_id: gid.clone(),
+                viewer: you.clone(),
+                members: vec![member(&you, "Prithvi"), member(&sam, "Sam")],
+                removed: vec![],
+            });
+            for (code, net) in *nets {
+                expenses.push(if *net > 0 {
+                    exp(&you, *net, code, &gid, &[(&sam, *net)])
+                } else {
+                    exp(&sam, -*net, code, &gid, &[(&you, -*net)])
+                });
+            }
+            if let Some(name) = name {
+                named.push(NamedGroupWire {
+                    group: crate::ffi::GroupWire {
+                        id: gid.clone(),
+                        name: name.to_string(),
+                        settlement_currency: "USD".into(),
+                        members: vec![you.clone(), sam.clone()],
+                    },
+                    self_id: you.clone(),
+                    members: vec![member(&you, "Prithvi"), member(&sam, "Sam")],
+                });
+            }
+        }
+        let out = overview(&groups, &expenses, &[], &[]).unwrap();
+        let insights = overview_insights(&out, &named);
+        // The export is the pure function.
+        assert_eq!(ffi_overview_insights(out, named), insights);
+        insights
+    }
+
+    fn row(byte: u8, name: Option<&str>, code: &str, net: i64) -> Option<GroupInsightOut> {
+        Some(GroupInsightOut {
+            group_id: pid(byte),
+            group_name: name.map(str::to_string),
+            currency_code: code.into(),
+            net_minor: net,
+        })
+    }
+
+    #[test]
+    fn owed_only_and_owe_only_each_name_one_row() {
+        let owed = insights_of(&[
+            (0x10, Some("Flat"), &[("USD", 4_500)]),
+            (0x11, Some("Goa"), &[("USD", 3_000)]),
+        ]);
+        assert_eq!(owed.owed_most, row(0x10, Some("Flat"), "USD", 4_500));
+        assert_eq!(owed.owe_most, None);
+        let owe = insights_of(&[
+            (0x20, Some("Climbing gym"), &[("USD", -6_420)]),
+            (0x21, Some("Book club"), &[("USD", -2_000)]),
+        ]);
+        assert_eq!(owe.owed_most, None);
+        assert_eq!(owe.owe_most, row(0x20, Some("Climbing gym"), "USD", -6_420));
+    }
+
+    /// The approved prototype's mixed state: +$388.50 and -EUR 310.40 in
+    /// total; the dollar row is Brooklyn apartment's +$412.00, the euro row
+    /// Lisbon trip's -EUR 310.40 (Lunch with Luna's -$23.50 is in a currency
+    /// whose total is positive, so it is not "You owe the most").
+    #[test]
+    fn the_prototypes_mixed_state_gives_a_dollar_row_and_a_euro_row() {
+        let out = insights_of(&[
+            (0x30, Some("Brooklyn apartment"), &[("USD", 41_200)]),
+            (0x31, Some("Lunch with Luna"), &[("USD", -2_350)]),
+            (0x32, Some("Lisbon trip"), &[("EUR", -31_040)]),
+        ]);
+        assert_eq!(
+            out.owed_most,
+            row(0x30, Some("Brooklyn apartment"), "USD", 41_200)
+        );
+        assert_eq!(out.owe_most, row(0x32, Some("Lisbon trip"), "EUR", -31_040));
+    }
+
+    #[test]
+    fn the_currency_is_the_largest_total_in_the_rows_direction() {
+        // USD's -9,000 leads by size; EUR's +2,500 is the only positive total.
+        let out = insights_of(&[
+            (0x40, Some("Rent"), &[("USD", -9_000)]),
+            (0x41, Some("Porto"), &[("EUR", 2_000)]),
+            (0x42, Some("Madrid"), &[("EUR", 500)]),
+        ]);
+        assert_eq!(out.owed_most, row(0x41, Some("Porto"), "EUR", 2_000));
+        assert_eq!(out.owe_most, row(0x40, Some("Rent"), "USD", -9_000));
+        // The group owing you most overall (Berlin, +EUR 90.00) sits in a
+        // currency whose total is negative: the currency comes first.
+        let out = insights_of(&[
+            (0x50, Some("Berlin"), &[("EUR", 9_000)]),
+            (0x51, Some("Vienna"), &[("EUR", -20_000)]),
+            (0x52, Some("Austin"), &[("USD", 5_000)]),
+        ]);
+        assert_eq!(out.owed_most, row(0x52, Some("Austin"), "USD", 5_000));
+        assert_eq!(out.owe_most, row(0x51, Some("Vienna"), "EUR", -20_000));
+        // Two totals each way: the larger total, not the larger group.
+        let out = insights_of(&[
+            (0x80, Some("Paris"), &[("EUR", 2_500)]),
+            (0x81, Some("Denver"), &[("USD", 6_000)]),
+            (0x82, Some("Nice"), &[("EUR", 4_000)]),
+            (0x83, Some("Oslo"), &[("NOK", -300)]),
+            (0x84, Some("Bergen"), &[("NOK", -350)]),
+            (0x85, Some("Stockholm"), &[("SEK", -600)]),
+        ]);
+        assert_eq!(out.owed_most, row(0x82, Some("Nice"), "EUR", 4_000));
+        assert_eq!(out.owe_most, row(0x84, Some("Bergen"), "NOK", -350));
+    }
+
+    #[test]
+    fn equal_totals_take_the_currency_first_by_code() {
+        let out = insights_of(&[
+            (0x91, Some("Aarhus"), &[("DKK", 1_000)]),
+            (0x90, Some("Zurich"), &[("CHF", 1_000)]),
+        ]);
+        assert_eq!(out.owed_most, row(0x90, Some("Zurich"), "CHF", 1_000));
+        assert_eq!(out.owe_most, None);
+    }
+
+    /// Equal nets: the name with case ignored, then the id. The raw names
+    /// would order "Apple" < "Banana" < "apple", and the ids alone would pick
+    /// Banana (0x0a) and Madrid (0x0d).
+    #[test]
+    fn ties_go_to_the_name_case_ignored_then_the_id() {
+        let out = insights_of(&[
+            (0x0a, Some("Banana"), &[("USD", 3_000)]),
+            (0x0c, Some("Apple"), &[("USD", 3_000)]),
+            (0x0b, Some("apple"), &[("USD", 3_000)]),
+            (0x0d, Some("Madrid"), &[("EUR", -1_000)]),
+            (0x0f, Some("Lisbon"), &[("EUR", -1_000)]),
+            (0x0e, Some("lisbon"), &[("EUR", -1_000)]),
+        ]);
+        assert_eq!(out.owed_most, row(0x0b, Some("apple"), "USD", 3_000));
+        assert_eq!(out.owe_most, row(0x0e, Some("lisbon"), "EUR", -1_000));
+    }
+
+    /// A group `named` does not list has no name and loses a tie to one it
+    /// does, whatever the ids; alone it is still a row, unnamed.
+    #[test]
+    fn a_group_without_a_name_is_a_row_but_loses_a_tie() {
+        let out = insights_of(&[
+            (0x01, None, &[("USD", 700)]),
+            (0x02, Some("Zed"), &[("USD", 700)]),
+        ]);
+        assert_eq!(out.owed_most, row(0x02, Some("Zed"), "USD", 700));
+        let out = insights_of(&[(0x01, None, &[("USD", -700)])]);
+        assert_eq!(out.owe_most, row(0x01, None, "USD", -700));
+    }
+
+    /// D-259: an overflowed group is never a row. Core gives it no nets, so
+    /// a shell passing core's result back cannot name it; the guard also
+    /// holds for a result that carries nets for it (Trip's would win both).
+    #[test]
+    fn an_overflowed_group_is_never_a_row() {
+        let net = |code: &str, amount: i64| CurrencyAmountOut {
+            currency_code: code.into(),
+            amount_minor: amount,
+        };
+        let group = |byte: u8, nets: Vec<CurrencyAmountOut>, overflowed: bool| GroupNetOut {
+            group_id: pid(byte),
+            nets,
+            overflowed,
+        };
+        let out = OverviewOut {
+            // Trip adds nothing: Flat -45.00 + Goa +30.00, Rome +EUR 20.00.
+            totals: vec![net("EUR", 2_000), net("USD", -1_500)],
+            groups: vec![
+                group(0xb0, vec![net("USD", -4_500)], false),
+                group(0xa0, vec![net("EUR", 99_999), net("USD", -99_999)], true),
+                group(0xc0, vec![net("USD", 3_000)], false),
+                group(0xd0, vec![net("EUR", 2_000)], false),
+            ],
+            people: vec![],
+        };
+        let insights = overview_insights(&out, &[]);
+        assert_eq!(insights.owed_most, row(0xd0, None, "EUR", 2_000));
+        assert_eq!(insights.owe_most, row(0xb0, None, "USD", -4_500));
+
+        // End to end: D-259's flood (9,224 maximum expenses on you in Trip).
+        let max = crate::straumr::check::MAX_AMOUNT_MINOR;
+        let trip = trip_group();
+        let (mut groups, mut expenses) = honest();
+        groups.insert(1, trip.clone());
+        expenses.extend(repeat(9_224, max, &pid(9), &pid(1), &trip.group_id));
+        let out = overview(&groups, &expenses, &[], &[]).unwrap();
+        assert!(out.groups[1].overflowed);
+        let insights = overview_insights(&out, &[]);
+        // USD: Flat -45.00 + Goa +30.00 = -15.00; no total is positive, so
+        // decision 380 falls back to USD's group owing you: Goa.
+        assert_eq!(insights.owed_most, row(0xc0, None, "USD", 3_000));
+        assert_eq!(insights.owe_most, row(0xb0, None, "USD", -4_500));
+    }
+
+    /// A row never names a group whose net runs the other way, even when the
+    /// totals a shell passes back disagree with the groups.
+    #[test]
+    fn a_row_never_names_a_group_running_the_other_way() {
+        let out = OverviewOut {
+            totals: vec![CurrencyAmountOut {
+                currency_code: "USD".into(),
+                amount_minor: 100,
+            }],
+            groups: vec![GroupNetOut {
+                group_id: pid(0x10),
+                nets: vec![CurrencyAmountOut {
+                    currency_code: "USD".into(),
+                    amount_minor: -100,
+                }],
+                overflowed: false,
+            }],
+            people: vec![],
+        };
+        let insights = overview_insights(&out, &[]);
+        assert_eq!(insights.owed_most, None);
+        // No negative total: decision 380's fallback finds USD's group you
+        // owe, which is a true row.
+        assert_eq!(insights.owe_most, row(0x10, None, "USD", -100));
+    }
+
+    #[test]
+    fn nothing_owed_either_way_gives_no_rows() {
+        let settled = insights_of(&[(0x60, Some("Flat"), &[]), (0x61, Some("Goa"), &[])]);
+        assert_eq!(
+            settled,
+            OverviewInsightsOut {
+                owed_most: None,
+                owe_most: None
+            }
+        );
+        // Settled up in the ledger itself: Sam paid back what you lent.
+        let (you, sam, gid) = (pid(1), pid(2), pid(0x62));
+        let groups = vec![OverviewGroupIn {
+            group_id: gid.clone(),
+            viewer: you.clone(),
+            members: vec![member(&you, "Prithvi"), member(&sam, "Sam")],
+            removed: vec![],
+        }];
+        let expenses = vec![
+            exp(&you, 2_000, "USD", &gid, &[(&sam, 2_000)]),
+            exp(&sam, 2_000, "USD", &gid, &[(&you, 2_000)]),
+        ];
+        let out = overview(&groups, &expenses, &[], &[]).unwrap();
+        assert!(out.totals.is_empty());
+        assert_eq!(
+            overview_insights(&out, &[]),
+            OverviewInsightsOut {
+                owed_most: None,
+                owe_most: None
+            }
+        );
+        // No groups at all.
+        let empty = overview(&[], &[], &[], &[]).unwrap();
+        assert_eq!(
+            overview_insights(&empty, &[]),
+            OverviewInsightsOut {
+                owed_most: None,
+                owe_most: None
+            }
+        );
+    }
+
+    /// Decision 380: when no total runs a row's way, the first currency in
+    /// the totals' order with a group running that way names it.
+    #[test]
+    fn with_no_total_its_way_a_row_falls_back_to_the_first_currency_with_a_group() {
+        // You owe 15.00 in all, yet Goa owes you 30.00: both rows are true.
+        let out = insights_of(&[
+            (0xb0, Some("Flat"), &[("USD", -4_500)]),
+            (0xc0, Some("Goa"), &[("USD", 3_000)]),
+        ]);
+        assert_eq!(out.owed_most, row(0xc0, Some("Goa"), "USD", 3_000));
+        assert_eq!(out.owe_most, row(0xb0, Some("Flat"), "USD", -4_500));
+        // Every total negative (USD -80.00, EUR -30.00, JPY -100): USD has no
+        // group owing you, EUR is next and has Dublin; JPY's larger Kyoto
+        // (+4,000) comes later in the totals' order.
+        let out = insights_of(&[
+            (0xe0, Some("Austin"), &[("USD", -8_000)]),
+            (0xe1, Some("Cork"), &[("EUR", -5_000)]),
+            (0xe2, Some("Dublin"), &[("EUR", 2_000)]),
+            (0xe3, Some("Kyoto"), &[("JPY", 4_000)]),
+            (0xe4, Some("Nara"), &[("JPY", -4_100)]),
+        ]);
+        assert_eq!(out.owed_most, row(0xe2, Some("Dublin"), "EUR", 2_000));
+        assert_eq!(out.owe_most, row(0xe0, Some("Austin"), "USD", -8_000));
+    }
+
+    /// The fallback reads only the totals: a currency whose total is zero is
+    /// not among them, so its groups make no row (the hero reads settled).
+    #[test]
+    fn the_fallback_never_reaches_a_currency_whose_total_is_zero() {
+        let out = insights_of(&[
+            (0xf0, Some("Flat"), &[("USD", -3_000)]),
+            (0xf1, Some("Goa"), &[("USD", 3_000)]),
+        ]);
+        assert_eq!(
+            out,
+            OverviewInsightsOut {
+                owed_most: None,
+                owe_most: None
+            }
+        );
+    }
+
+    /// One group with nets in two currencies: the totals tie at 40.00 (EUR
+    /// first by code), and both rows name the same group.
+    #[test]
+    fn a_group_with_nets_in_two_currencies_can_name_both_rows() {
+        let out = insights_of(&[
+            (0x70, Some("Tokyo"), &[("USD", 3_000), ("EUR", -4_000)]),
+            (0x71, Some("Osaka"), &[("USD", 1_000)]),
+        ]);
+        assert_eq!(out.owed_most, row(0x70, Some("Tokyo"), "USD", 3_000));
+        assert_eq!(out.owe_most, row(0x70, Some("Tokyo"), "EUR", -4_000));
     }
 }

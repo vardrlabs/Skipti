@@ -716,6 +716,8 @@ struct YouHero: View {
 /// clock and the name on this phone (Greeting). Nothing leaves the phone.
 struct HomeGreeting: View {
     let store: LedgerStore
+    /// D-268 (decision 393): on Balance's sky each line is a star zone on its own scrim (Android's `run`).
+    var skyRuns = false
     @AppStorage(LedgerStore.profileRevisionKey) private var revision = 0
     @State private var name: String?
     @State private var now = Date()
@@ -729,11 +731,13 @@ struct HomeGreeting: View {
             Text(verbatim: now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
                 .microLabelFont(TypeScale.dateLine)
                 .foregroundStyle(Tokens.textDim)
+                .skyScrim(on: skyRuns)
             Text(verbatim: Greeting.line(hour: Calendar.current.component(.hour, from: now), name: name))
                 .font(TypeRole.display(Self.greetingSize, weight: 700))
                 .tracking(Self.greetingTracking(AppearanceState.shared.theme))
                 .foregroundStyle(Tokens.text)
                 .accessibilityAddTraits(.isHeader)
+                .skyScrim(on: skyRuns)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

@@ -53,6 +53,8 @@
 		A10301 /* VaultKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10301 /* VaultKeys.swift */; };
 		A10302 /* LaunchMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10302 /* LaunchMirror.swift */; };
 		A10304 /* KeyLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10304 /* KeyLock.swift */; };
+		A10280 /* BalanceScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10280 /* BalanceScene.swift */; };
+		A10282 /* BalanceSky.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10282 /* BalanceSky.swift */; };
 		A10269 /* AddFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10269 /* AddFlow.swift */; };
 		A10267 /* GroupOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10267 /* GroupOrder.swift */; };
 		A10265 /* Approval.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10265 /* Approval.swift */; };
@@ -93,6 +95,8 @@
 		A10162 /* ProfileSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10174 /* ProfileSyncTests.swift */; };
 		A10223 /* SettingsSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10223 /* SettingsSyncTests.swift */; };
 		A10268 /* GroupOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10268 /* GroupOrderTests.swift */; };
+		A10281 /* BalanceSceneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10281 /* BalanceSceneTests.swift */; };
+		A10283 /* BalanceSkyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10283 /* BalanceSkyTests.swift */; };
 		A10046 /* GroupStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10115 /* GroupStore.swift */; };
 		A10047 /* GroupSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10116 /* GroupSheets.swift */; };
 		A10048 /* GroupPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10117 /* GroupPicker.swift */; };
@@ -219,6 +223,8 @@
 		B10301 /* VaultKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultKeys.swift; sourceTree = "<group>"; };
 		B10302 /* LaunchMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchMirror.swift; sourceTree = "<group>"; };
 		B10304 /* KeyLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyLock.swift; sourceTree = "<group>"; };
+		B10280 /* BalanceScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceScene.swift; sourceTree = "<group>"; };
+		B10282 /* BalanceSky.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceSky.swift; sourceTree = "<group>"; };
 		B10269 /* AddFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddFlow.swift; sourceTree = "<group>"; };
 		B10267 /* GroupOrder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupOrder.swift; sourceTree = "<group>"; };
 		B10265 /* Approval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Approval.swift; sourceTree = "<group>"; };
@@ -256,6 +262,8 @@
 		B10174 /* ProfileSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileSyncTests.swift; sourceTree = "<group>"; };
 		B10223 /* SettingsSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSyncTests.swift; sourceTree = "<group>"; };
 		B10268 /* GroupOrderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupOrderTests.swift; sourceTree = "<group>"; };
+		B10281 /* BalanceSceneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceSceneTests.swift; sourceTree = "<group>"; };
+		B10283 /* BalanceSkyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceSkyTests.swift; sourceTree = "<group>"; };
 		B10115 /* GroupStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupStore.swift; sourceTree = "<group>"; };
 		B10116 /* GroupSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupSheets.swift; sourceTree = "<group>"; };
 		B10117 /* GroupPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupPicker.swift; sourceTree = "<group>"; };
@@ -394,6 +402,8 @@
 				B10301 /* VaultKeys.swift */,
 				B10302 /* LaunchMirror.swift */,
 				B10304 /* KeyLock.swift */,
+				B10280 /* BalanceScene.swift */,
+				B10282 /* BalanceSky.swift */,
 				B10269 /* AddFlow.swift */,
 				B10267 /* GroupOrder.swift */,
 				B10265 /* Approval.swift */,
@@ -475,6 +485,8 @@
 				B10174 /* ProfileSyncTests.swift */,
 				B10223 /* SettingsSyncTests.swift */,
 				B10268 /* GroupOrderTests.swift */,
+				B10281 /* BalanceSceneTests.swift */,
+				B10283 /* BalanceSkyTests.swift */,
 				B10034 /* VaultGateTests.swift */,
 				B10037 /* LedgerPortTests.swift */,
 				B10082 /* ImportReviewTests.swift */,
@@ -694,6 +706,8 @@
 				A10301 /* VaultKeys.swift in Sources */,
 				A10302 /* LaunchMirror.swift in Sources */,
 				A10304 /* KeyLock.swift in Sources */,
+				A10280 /* BalanceScene.swift in Sources */,
+				A10282 /* BalanceSky.swift in Sources */,
 				A10269 /* AddFlow.swift in Sources */,
 				A10267 /* GroupOrder.swift in Sources */,
 				A10265 /* Approval.swift in Sources */,
@@ -773,6 +787,8 @@
 				A10162 /* ProfileSyncTests.swift in Sources */,
 				A10223 /* SettingsSyncTests.swift in Sources */,
 				A10268 /* GroupOrderTests.swift in Sources */,
+				A10281 /* BalanceSceneTests.swift in Sources */,
+				A10283 /* BalanceSkyTests.swift in Sources */,
 				A10032 /* VaultGateTests.swift in Sources */,
 				A10035 /* LedgerPortTests.swift in Sources */,
 				A10082 /* ImportReviewTests.swift in Sources */,

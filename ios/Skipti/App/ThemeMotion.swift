@@ -70,6 +70,9 @@ enum Strength {
         // D-243 (.drafts/d214/motion.py section 6): the hero runes' rest, the page's rest share of its flare (0.142 / 0.19)
         // times the hero's flare (0.20), over the rune peak 0.18.
         "norseHeroRunes": 0.83,
+        // D-268 fix wave (decision 393, .drafts/052/u5/sky_floors.py --393): Balance's night curtains, matched to the
+        // approved prototype's top band (p95 luminance 0.1056 against its 0.1036 at 402 x 874; 0.70 gives 0.1032).
+        "auroraBalanceCurtains": 0.71,
     ]
 
     static func of(_ key: String) -> Double { metrics[key]! }
@@ -108,6 +111,13 @@ enum Curtains {
     static let keys: [[Double]] = [[-0.12, 0, -16, 1, 1], [0.06, 0.02, 6, 1.05, 1.15], [0.14, -0.02, -8, 0.95, 1]]
     /// The still frame's time.
     static let still: Double = 0
+
+    /// D-268 fix wave (decision 393, I3): the curtains' blur as a Gaussian standard deviation, points: the Look Book's
+    /// CSS (`.drafts/d214/curtains-demo.html`: `blur(9px)` night, `blur(14px)` dawn; CSS blur is a standard deviation).
+    /// Each shell turns it into its own API's radius (`ArtBlur`; Android's `ArtBlur.radiusPx`), so both phones draw the
+    /// same blur (before, iOS's radius 9 / 14 drew sigma 8.46 / 13.2 pt and Android's 5.39 / 8.27 dp at 2.625).
+    static let blurNight: Double = 9
+    static let blurDawn: Double = 14
 
     /// The streaks, the Look Book's 11 pt pattern: the whole curtain at `streakBase`, then the bars (offset, width in pt)
     /// at `streakBar` more. A blur wider than the pattern leaves its mean, 0.60 (the Look Book's 2 x 1 + 4 x 0.35 +
@@ -871,14 +881,26 @@ struct ArtCanvas<Symbols: View>: View {
     /// D-239 (decision 137): a moment drawn on the art's canvas (the settle burst) ticks under power saving too.
     let moment: Bool
     let symbols: Symbols
-    let draw: (inout GraphicsContext, CGSize, Double) -> Void
+    /// The draw at the engine time; its last argument says whether this is the still frame (D-268: Balance's star
+    /// field, whose still is every star at its base, not the formula at any one time). Android's twin passes
+    /// `!motion.tick` from the same MotionState its clock reads.
+    let draw: (inout GraphicsContext, CGSize, Double, Bool) -> Void
 
     init(still: Double, moment: Bool = false, @ViewBuilder symbols: () -> Symbols,
          draw: @escaping (inout GraphicsContext, CGSize, Double) -> Void) {
         self.still = still
         self.moment = moment
         self.symbols = symbols()
-        self.draw = draw
+        self.draw = { ctx, size, t, _ in draw(&ctx, size, t) }
+    }
+
+    /// D-268: a draw that also takes the still flag (true when the art does not tick: the designed still frame).
+    init(still: Double, moment: Bool = false, @ViewBuilder symbols: () -> Symbols,
+         drawStill: @escaping (inout GraphicsContext, CGSize, Double, Bool) -> Void) {
+        self.still = still
+        self.moment = moment
+        self.symbols = symbols()
+        self.draw = drawStill
     }
 
     @Environment(\.motionReduced) private var reduceMotion
@@ -899,7 +921,7 @@ struct ArtCanvas<Symbols: View>: View {
             : MotionClock.shouldTick(reduceMotion: reduceMotion, lowPower: PowerState.shared.lowPower, active: active)
         TimelineView(ArtSchedule(paused: !tick)) { timeline in
             Canvas { ctx, size in
-                draw(&ctx, size, Self.seconds(tick: tick, now: timeline.date.timeIntervalSinceReferenceDate, still: still))
+                draw(&ctx, size, Self.seconds(tick: tick, now: timeline.date.timeIntervalSinceReferenceDate, still: still), !tick)
             } symbols: {
                 symbols
             }
@@ -915,6 +937,22 @@ extension ArtCanvas where Symbols == EmptyView {
     init(still: Double, draw: @escaping (inout GraphicsContext, CGSize, Double) -> Void) {
         self.init(still: still, symbols: { EmptyView() }, draw: draw)
     }
+
+    /// D-268: with the still flag (`drawStill`'s last argument).
+    init(still: Double, drawStill: @escaping (inout GraphicsContext, CGSize, Double, Bool) -> Void) {
+        self.init(still: still, symbols: { EmptyView() }, drawStill: drawStill)
+    }
+}
+
+/// D-268 fix wave (decision 393, I3): the one conversion from an art blur's Gaussian standard deviation to SwiftUI's
+/// blur radius. SwiftUI's blur filter of radius r draws a Gaussian of sigma 0.94 r (measured on iOS 27, BalanceSkyTests'
+/// `testSwiftUIsBlurRadiusIsAGaussianSigma`: 0.943 at r 10, 0.946 at 16, 0.931 at 24, 0.942 at 6), so a sigma's radius is
+/// sigma / 0.94. Every art blur goes through it (the curtains, Balance's scene). Android's twin: `ArtBlur.radiusPx`
+/// (HWUI's sigma = 0.57735 r + 0.5 px, inverted).
+enum ArtBlur {
+    static let gain: CGFloat = 0.94
+
+    static func radius(sigma: Double) -> CGFloat { CGFloat(sigma) / gain }
 }
 
 /// The drawing of each art layer, shared by the page grounds and the heroes.
@@ -929,7 +967,8 @@ enum ArtDraw {
         // One blur for the three curtains (the twin of Android's one layer, one blur): they blend among themselves
         // inside the layer, and the layer lands on the ground source-over. Dithered, so the faint tails do not band.
         var outer = ctx
-        outer.addFilter(.blur(radius: night ? 9 : 14, options: .dithersResult))
+        // Decision 393 (I3): the Look Book's sigma through the one conversion (before: a radius of 9 / 14).
+        outer.addFilter(.blur(radius: ArtBlur.radius(sigma: night ? Curtains.blurNight : Curtains.blurDawn), options: .dithersResult))
         outer.drawLayer { layer in
             for (i, spec) in Curtains.specs.enumerated() {
                 let p = Curtains.pose(i, t)
@@ -1131,23 +1170,54 @@ enum ArtDraw {
     }
 }
 
+/// D-268 (decision 375): which sky an Aurora page draws: every page's own (`.page`: the curtains and the eight still
+/// stars), or Balance's (`.balance`: the same curtains and the 150 twinkling stars of `BalanceScene.stars`,
+/// `BalanceStars`). Norse and Vardr Labs draw their own ground either way. The twin of Android's `PageSky`.
+enum PageSky {
+    case page, balance
+
+    /// Decision 393 (I1): the curtains' strength key for this sky: Balance's night has its own (`auroraBalanceCurtains`,
+    /// matched to the approved prototype's top band); every other page and every dawn keeps the page strength. The twin
+    /// of Android's `PageSky.curtainKey`.
+    func curtainKey(dark: Bool) -> String {
+        if !dark { return "auroraLightPageCurtains" }
+        return self == .balance ? "auroraBalanceCurtains" : "auroraDarkPageCurtains"
+    }
+}
+
 /// The page ground per theme: Aurora's dawn (light) or night (dark) with the curtains, Norse's rising runes,
-/// Vardr Labs' still dot grid (D-213).
+/// Vardr Labs' still dot grid (D-213). D-268: `sky` is Balance's own sky in Aurora (`PageSky`).
 struct PageArt: View {
+    var sky: PageSky = .page
+    /// Decision 393 (I2): the words' zones on Balance's sky, in the global space (`WordZonesKey`): the field shades its
+    /// stars out of them.
+    var zones: [CGRect] = []
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let theme = AppearanceState.shared.theme
         let dark = scheme == .dark
+        // D-268 (decision 375): Balance's sky keeps the page's curtains and trades the eight still stars for its own field.
+        let balance = sky == .balance
         Group {
             switch Ground.of(theme) {
             case .curtains:
                 ZStack {
                     if dark { NightSky() } else { Dawn() }
-                    ArtCanvas(still: Curtains.still) { ctx, size, t in
-                        ArtDraw.curtains(&ctx, size, t, night: dark,
-                                         curtainStrength: Strength.of(dark ? "auroraDarkPageCurtains" : "auroraLightPageCurtains"),
-                                         starStrength: dark ? Strength.of("auroraDarkPageStars") : 0)
+                    GeometryReader { geo in
+                        // Decision 393: the zones in this canvas's own frame (it bleeds under the bars).
+                        let origin = geo.frame(in: .global).origin
+                        let local = balance && dark ? zones.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) } : []
+                        ArtCanvas(still: Curtains.still) { ctx, size, t, still in
+                            // Decision 393: Balance's night curtains at their own strength, every other page's at the page's.
+                            ArtDraw.curtains(&ctx, size, t, night: dark, curtainStrength: Strength.of(sky.curtainKey(dark: dark)),
+                                             starStrength: dark && !balance ? Strength.of("auroraDarkPageStars") : 0)
+                            // D-268: Balance's star field over the curtains (night only), at the prototype's strength
+                            // (decision 388: iOS's glass always blurs the art behind it), shaded out of the words' zones.
+                            if balance && dark {
+                                BalanceStars.draw(&ctx, size, t, still: still, strength: BalanceSky.starStrength, zones: local)
+                            }
+                        }
                     }
                 }
             case .runes:

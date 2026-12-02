@@ -2307,7 +2307,8 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   0.025 on the phones; it expects about 0.85 to 0.9); every other screen keeps today's page strength. (2) The scrim
   stops reading as a plate: the stars are shaded down inside each word's zone only (a soft mask in the sky's own
   drawing), and each text run gets its own small scrim only as strong as the curtains need there (none behind the glass
-  rows or chips, which already blur their own ground), values from `sky_floors.py`; the fallback is a per-run scrim
+  rows; Corrected in the wave: the chips do NOT blur their own ground on either phone, so each chip got its own lighter
+  scrim, 0.14, measured), values from `sky_floors.py`; the fallback is a per-run scrim
   with pad 4, feather 16, 8 rings, corner 8. (3) One shared curtain-blur conversion per shell so the existing Aurora
   page art and hero match across phones: Android radius = (sigma px - 0.5) / 0.57735, iOS radius = sigma / 0.94, from
   twin constants (the Look Book's 9 and 14), parity-tested; every Aurora page and the Aurora hero change together, the
@@ -2316,6 +2317,76 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   both; the rest (M4, M5, M8, M9) fixed or recorded by the wave on evidence. For you: the approved prototype itself
   breaks the floors under its own words (faint text about 2.2:1 over its curtain), which is why the phones cannot draw
   it exactly. Status: in D-268's fix wave.
+- **394 (D-269, mine; the lock's first implementer's concerns, adopted for Tasks 2 and 3):** a launch-flag mirror counts
+  only when its vault file exists (iOS backs up UserDefaults but not the vault, so a restore can bring a mirror back
+  alone); the one-time migration seeds the mirrors on existing installs; a missing or stale mirror (a crash between the
+  vault write and the mirror write) fails CLOSED, never read as a first launch with no lock. Recorded with it, the
+  first task's calls: erases get their own key accessor (`VaultKeys.forErase`), because an erase must still remove the
+  platform item while the lock is closed; the key provider is keyed by vault path, so a hosted test reroutes only its own
+  temporary vault; iOS mirrors five flags (385's four plus the delete-owed mark its launch reads), Android four (it has
+  no signed-in mark: decision 117's Firebase gate is iOS's). Status: in D-269.
+- **395 (D-269, mine, PROVISIONAL: yours on return; the Android implementer's first concern):** with the key-bound lock
+  on, removing or resetting the phone's screen lock while SKIPTI is locked or closed makes the ledger unopenable on that
+  phone for good (Android invalidates authentication-bound keys; iOS deletes a passcode-only item). Nothing is erased,
+  but the data cannot be read there again; with an account and sync on, the cloud copy and other phones still hold
+  it; with no account, it is gone. Chosen for now: keep the design (any escrow copy of the key would undo the lock), and
+  make it honest: turning the lock on says so in its confirmation, in plain words, with export and sync named as the
+  ways to keep a copy; the "cannot open" screen (D-127) names the cause when it is this one; while the key is held, a
+  screen lock removed is caught and the key goes back to today's storage (the implementer's rescue). Why: a person who
+  turns on a lock must know what it can cost, and the guarantees forbid losing data silently. Overturn: a recovery
+  path (for example the Recovery Kit re-wrapping the key) or no key-bound lock for no-account installs. Fable reviews it.
+  Recorded with it, the implementer's other calls: the bound AES-256-GCM key is IMPORTED into the Keystore for decrypt
+  only (a generated authentication-bound key would need a second prompt to wrap, or would delete the old record with no
+  real read-back; importing keeps one authentication per step, and that authentication is the read-back), for Fable to
+  review; Android's launch decides from the bound record and the vault file's presence (394's mirror cannot change that
+  answer); a bound key always locks whatever the setting says; time spent in the unlock prompt is not time away; no
+  in-front idle lock. StrongBox is unproven (emulators have none): a real-device run is owed. Status: in D-269.
+- **397 (D-269, mine, PROVISIONAL: yours on return; the iOS implementer's first concern):** 395's sentence appeared only
+  when someone turned the lock on from Off, but the lock is ON by default (two minutes), so every new install and every
+  existing install with the lock on would bind the key without ever reading what a removed passcode costs. Chosen for
+  now: the key is bound only after the person has seen that sentence once: a one-time notice at the first unlock after
+  this update (or the first lock on a new install) says it in plain words with export and sync named, and binds on its
+  one button; until then the key stays as today and the lock is today's gate. Why: no default should put a person's
+  only copy of their ledger at a risk they were never told about (guarantee 4's spirit and "never auto-delete user
+  data"). Risk if wrong: a person who never answers the notice keeps today's weaker lock. Overturn: bind on update
+  silently (338 as first written), or make the key-bound lock opt-in only. Status: in D-269's fix wave.
+- **398 (D-269, mine, PROVISIONAL with 397: yours on return; the lock's twin review):** 397 is built as a notice ON
+  the lock screen, not after a key-less unlock: until the person has answered it once, the lock screen shows 395's
+  sentence (in plain words, export and sync named) and its unlock button reads as binding the ledger to this phone's
+  screen lock; that one authentication both opens and binds (the flag "notice answered" lives outside the vault, counts
+  only with its vault file present, and is written only after the bound key reads back); the person can turn the lock
+  off afterwards in Settings (one authentication). Why: a key-less gate prompt is exactly CodeQL #16's finding, so the
+  review's other shape (gate first, notice after) would reopen it; this shape keeps one prompt, keeps #16 closed, and
+  nobody is bound without reading what it costs first. Risk if wrong: a person who does not want the binding must bind
+  once, then turn the lock off. Overturn: the gate-then-notice shape, accepting #16 for the interim. Recorded with it,
+  the review's triage for the fix wave: a bind that fails to store falls back to today's storage and opens (never a
+  lockout while the plain key reads: the review's Critical); a lock-off read that throws is "key unreadable", never "no
+  key", and never opens without an authentication; Android's background timer runs the screen-lock rescue before it
+  closes (iOS's order); a bound record whose key is gone or invalidated, with the plain copy still readable, deletes the
+  leftover and rebinds (iOS's A1 on both); 395's question and the cause screen drawn on Android, and the recovery
+  screen's "try again first" replaced when this is the cause, on both. Status: in D-269's fix wave.
+- **399 (D-269, mine; the fix wave's calls, accepted, Fable to rule):** where no vault key is bound but a person must
+  still authenticate (the review's Critical fallback and a ledger with no stored key), Android confirms through a
+  Keystore-enforced one-shot key (`ConfirmKey`: an AES-GCM key under the bound key's authentication rules, the prompt
+  carries its cipher, deleted at once), never a key-less prompt, so CodeQL #16's pattern does not return; iOS uses its one
+  `evaluatePolicy` and invalidates the context. One lockout remains, Android only: if the Keystore can make no
+  authentication-bound key at all while a screen lock is set, the lock stays closed with "Nothing was changed." and tries
+  again at the next tap (realistic causes are transient). No automatic prompt shows while 398's notice is up, so a face
+  or finger cannot bind before the sentence is read. "In front per 344" means the timer firing in a live process plus
+  the return rule, no idle close in front; sign-out does not zero the holder (384 holds it while unlocked). Status: in
+  D-269; Fable reviews ConfirmKey and the remaining lockout before any release.
+- **396 (D-270, mine; 346 carried out):** the Cloud Functions move to Functions Framework 5.0.5 (Express 5.2.1,
+  body-parser 2.4.0) and the pinned CLI to firebase-tools 15.37.0, each justified under CONTRIBUTING rule 4
+  (`.drafts/052/d270/justification.md`), read before build (no new install script; signatures verified; tarball diffs of
+  every changed production package read), `npm audit` at high clean in `firebase/functions`; a new framework test runs
+  the real framework the way Cloud Run does (the emulator suite never did). ONE exception, accepted: `firebase/` (the
+  CLI, never in production) keeps one high, tar 7.5.24 (node-tar's advisories of 2026-12-01/02, first patch 8.0.0),
+  because firebase-tools 15.37.0 requires tar ^7.5.21, uses tar only to create App Hosting archives (SKIPTI does not use
+  App Hosting), and every advisory is about extracting or parsing; forcing tar 8 (a four-day-old rewrite) under the tool
+  that deploys production, against its declared range, is the larger risk. Risk if wrong: a tar path we did not trace.
+  Overturn: an override after reading tar 8's diff and rerunning the suite, or a firebase-tools release on tar 8 (check
+  before the next deploy). Nothing deployed: the next Functions deploy changes the runtime as the report says (for
+  Fable's pre-deploy pass and CLOUD-SECURITY that day). Status: in D-270.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
