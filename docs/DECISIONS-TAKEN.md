@@ -2190,6 +2190,17 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   People below. Why: the hero speaks for the whole; changing what "settled" means is a product call beyond this unit.
   Risk if wrong: "Nobody owes anybody" reads false in that rare case. Overturn: rows from group nets even at a zero
   total, and a different settled sentence. Recorded in BUILD-LOG section 4. Status: in D-268.
+- **382 (D-268, mine; the art implementer's call, accepted):** the scene draws source-over everywhere, with no blend
+  mode: the prototype asks for `screen` on its night aurora, but that aurora sits inside a masked group, which isolates
+  it, so what the approved prototype actually SHOWED is source-over (0 pixels differ between the two inside the mask;
+  the same probe differs without the mask, so it is sensitive). Risk if wrong: you wanted a brighter screened aurora
+  than the prototype showed. Overturn: a blend field, the aurora drawn `.screen`. Status: in D-268.
+- **383 (D-268, mine; the art implementer's calls, accepted):** the scene's numbers are read from the prototype's
+  RENDERED markup (its own builder run in Node, read only), never retyped; the 150 stars are the prototype's seeded
+  generator re-implemented and equal to its output bit for bit; paths are normalised to absolute M L C Q Z with static
+  transforms baked (circles as cubics; iOS's path parser learned Q); the aurora's mask clip is carried, the filter
+  regions' sub-pixel trims are not. Drawn back from the tables, the scene differs from the paused prototype by a mean
+  of 0.09 of 255 per pixel (anti-aliased edges only). Status: in D-268.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
