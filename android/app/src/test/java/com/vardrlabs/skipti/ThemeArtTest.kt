@@ -522,7 +522,8 @@ class ThemeArtTest {
         assertTrue("compact does not fill the width", "modifier: Modifier = if (compact) Modifier else Modifier.fillMaxWidth()," in body)
         assertTrue("the look still branches", "ButtonLook.of(Appearance.theme) == ButtonLook.OUTLINED" in body)
         assertEquals("both looks dim", 2, body.split(".alpha(enabledAlpha(enabled))").size - 1)
-        assertTrue("the shape", "shape = ThemeArt.controlShape(Appearance.theme)" in body)
+        // D-272 (amended on purpose): the control shape, or the theme's pill when asked (Balance's Settle up).
+        assertTrue("the shape", "shape = if (pill) ThemeArt.pillShape(Appearance.theme) else ThemeArt.controlShape(Appearance.theme)" in body)
         assertTrue("the compact padding", "PaddingValues(horizontal = 16.dp, vertical = 10.dp)" in body)
         assertTrue("the compact label", "if (compact) 15 else 17" in body)
         assertEquals("both looks take the padding", 2, body.split("contentPadding = padding").size - 1)
@@ -1199,7 +1200,8 @@ class ThemeArtTest {
         assertEquals("no screen but the welcome draws an ornament", listOf("Welcome.kt"), users)
         assertTrue(
             "TabRootScaffold draws the ornament",
-            "if (ornament) TitleOrnament(dark, above = BarDecisions.CONTENT_SPACING, belowBaseline = " in src("SkiptiBar.kt"),
+            // D-272 (amended on purpose): never under a headline (Balance has no large title).
+            "if (ornament && headline == null) TitleOrnament(dark, above = BarDecisions.CONTENT_SPACING, belowBaseline = " in src("SkiptiBar.kt"),
         )
         // ...and it is the only call there: a second site in the bar file would not be one of the four roots.
         assertEquals("one ornament site in SkiptiBar.kt", 1, src("SkiptiBar.kt").split("TitleOrnament(").size - 1)
@@ -1211,7 +1213,9 @@ class ThemeArtTest {
         assertEquals(listOf("ExpenseListScreen.kt", "GroupsTab.kt", "OverviewTab.kt", "SettleAll.kt"), callers)
         for (f in callers) {
             val call = src(f).substringAfter("TabRootScaffold(").substringBefore(") {")
-            assertTrue("$f passes ornament = true", "ornament = true" in call)
+            // D-272 (amended on purpose): Balance has no large title (decision 411), so no ornament: a headline instead.
+            if (f == "OverviewTab.kt") assertTrue("$f passes ornament = false", "ornament = false" in call && "headline = {" in call)
+            else assertTrue("$f passes ornament = true", "ornament = true" in call)
         }
         assertFalse("You has no ornament", "TabRootScaffold(" in src("AccountHubScreen.kt"))
     }
@@ -1584,8 +1588,9 @@ class ThemeArtTest {
             // plus tile, and the result line take the panel shape.
             "About.kt" to 0, "AddExpenseScreen.kt" to 6, "ExpenseDetailScreen.kt" to 3, "ExpenseListScreen.kt" to 0,
             "GroupScreens.kt" to 0, "GroupSettings.kt" to 2, "RemovalFlow.kt" to 2, "SettleAll.kt" to 1, "SettleScreenProof.kt" to 1,
-            // D-268 (amended on purpose): OverviewTab.kt 2, the insight row's icon tile is a panel too.
-            "OverviewTab.kt" to 2,
+            // D-268 (amended on purpose): OverviewTab.kt 2, the insight row's icon tile is a panel too. D-272 (amended on
+            // purpose): 1, the facts have no icon tile (decision 411).
+            "OverviewTab.kt" to 1,
         )
         val own = Regex("""RoundedCornerShape\((8|10|12|14|16|18)\.dp\)|RoundedCornerShape\(radius\.dp\)""")
         for ((file, count) in sites) {
@@ -1980,7 +1985,8 @@ class ThemeArtTest {
         assertEquals(emptyList<String>(), capsules)
         fun count(file: String, s: String) = src(file).split(s).size - 1
         val sites = listOf(
-            Triple("OverviewTab.kt", ".themePill(PillTone.HERO, dark)", 1),
+            // D-272 (amended on purpose): the hero chips went (decision 411); Settle up is the primary pill.
+            Triple("OverviewTab.kt", ".themePill(PillTone.HERO, dark)", 0),
             Triple("OverviewTab.kt", ".themePill(PillTone.PHOTO, dark)", 1),
             Triple("ExpenseListScreen.kt", "val tone = if (on) PillTone.SELECTED else PillTone.UNSELECTED", 1),
             Triple("ExpenseListScreen.kt", ".themePill(tone, dark, onPage = true)", 1),
@@ -2090,7 +2096,9 @@ class ThemeArtTest {
     fun vardr_hero_settle_is_outlined() {
         assertTrue("Create a group is the hero's button", "HeroButton(NoGroupHeroCopy.CREATE, dark, onCreate)" in funBody("OverviewTab.kt", "private fun NoGroupHero("))
         assertFalse("Settle up is no HeroButton", "HeroButton(OverviewCopy.SETTLE_UP" in src("OverviewTab.kt"))
-        assertTrue("Settle up takes the hero pill in the card themes", "Modifier.themePill(PillTone.HERO, dark)" in funBody("OverviewTab.kt", "private fun HeroChip("))
+        // D-272 (amended on purpose, decision 411 supersedes 376): Settle up is the primary pill in every theme (outlined
+        // in Vardr Labs by PrimaryAction's own look).
+        assertTrue("Settle up is the primary pill", "OverviewCopy.SETTLE_UP, dark, compact = true, pill = true," in funBody("OverviewTab.kt", "private fun GrowingHero("))
         val hero = funBody("OverviewTab.kt", "private fun HeroButton(")
         val branch = hero.indexOf("if (ButtonLook.of(Appearance.theme) == ButtonLook.OUTLINED)")
         assertTrue("the hero branches on the look", branch >= 0)

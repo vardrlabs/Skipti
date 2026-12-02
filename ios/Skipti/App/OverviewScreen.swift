@@ -14,7 +14,6 @@ enum OverviewCopy {
     static let getBack = "You'll get back"
     static let owe = "You owe"
     static let settled = "You're all settled up"
-    static let settledDetail = "Nobody owes anybody. Nice."
     static let people = "People"
     static let settleUp = "Settle up"
     static func groups(_ n: Int) -> String { n == 1 ? "1 group" : "\(n) groups" }
@@ -232,6 +231,12 @@ struct OverviewScreen: View {
     /// `GroupOpening` request made for it.
     var root = 0
     var onSettle: () -> Void
+    /// D-272: the hero's "See all N groups" opens the Groups tab (the shell's).
+    var onSeeGroups: () -> Void = {}
+    /// D-272 (decision 411): whether the headline (the date and greeting) has scrolled under the bar, where the bar's
+    /// inline "Balance" takes over (`BalanceHeadline.titleShown`).
+    @State private var titleShown = false
+    @Environment(\.motionReduced) private var reduceMotion
 
     @State private var groups: [NamedGroupWire] = []
     /// D-265: core's ordering inputs, read with Home, and the Groups tab's three settings: "Your ledgers" shows the
@@ -306,8 +311,8 @@ struct OverviewScreen: View {
     private var homeShape: [String] {
         let hero = loaded && error == nil && HomeHero.kind(groupCount: groups.count) == .noGroup ? "ask"
             : (overview?.totals.isEmpty == false ? "owes" : "settled")
-        // D-268: + the growing hero's rows, by kind (a row appearing or leaving moves the page as a card does).
-        return [hero, spendingOnHome ? "spending" : "none"] + heroRows.map(\.kind.key) + groups.map(\.group.id)
+        // D-268, D-272: + the hero's facts as one block (they appear and leave as a block; Android's MovingRows key).
+        return [hero, spendingOnHome ? "spending" : "none"] + (heroFacts.isEmpty ? [] : ["facts"]) + groups.map(\.group.id)
             + lately.entries.map(\.id) + Self.personKeys(overview?.people ?? [])
     }
 
@@ -323,19 +328,18 @@ struct OverviewScreen: View {
             } else {
                 // D-268 (decision 375): in Aurora Balance ends on its scene, the page's last child bleeding under the tab
                 // bar to the scroller's end; a page shorter than the screen still ends on it (the content fills the
-                // viewport and the scene sits at its foot). Decision 388: every word left on Balance's sky sits on its
-                // scrim (`skyScrim`: Aurora dark only), the stars at the prototype's strength around them.
+                // viewport and the scene sits at its foot). D-272 (decision 411): every word on Balance's night sky is a
+                // star zone (`starZone`: no star under it), and the sky's one soft fade from the top (`BalanceVeil`) keeps
+                // the curtains under it to its floor: no scrim per word.
                 GeometryReader { viewport in
                 let scene = BalanceSky.shows(AppearanceState.shared.theme) && loaded
                 ScrollView {
                   VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 14) {
-                        if TitleOrnament.shows(AppearanceState.shared.theme) { TitleOrnament(above: 16) }
-                        // Decision 388: the greeting and the hero are one block (its spacing); decision 393: each of its
-                        // word runs carries its own scrim and star zone (skyScrim on the run), the block none.
+                        // D-272 (decision 411): no large title (and so no Norse ornament under one): the date and the
+                        // greeting are the page's headline, just under the bar row (the account glyph alone on it).
+                        headline
                         VStack(alignment: .leading, spacing: 14) {
-                        // D-206 (the founder's item 5): a greeting by name and time of day.
-                        HomeGreeting(store: store, skyRuns: true)
                         // C2: an account signed in before usernames were asked.
                         // D-254 look fix (item 1): only once the account is approved.
                         if UsernameCard.shows(usernameState, approval: Approval.shared.state) {
@@ -390,9 +394,6 @@ struct OverviewScreen: View {
                     // rises in. (Amounts roll by themselves, MoneyChange.)
                     .rowsMotion(homeShape)
                     .reveals(error)
-                    // Decision 388: the large title on Balance's sky sits on its scrim too (UIKit draws the title, at the
-                    // content's top: the scrim rides with the content as the title does).
-                    .background(alignment: .topLeading) { LargeTitleScrim() }
                     if scene {
                         // D-268: the scene ends the page: at least the stack's 14 above it, and the rest of a short page.
                         Spacer(minLength: 14)
@@ -415,7 +416,18 @@ struct OverviewScreen: View {
             }
         }
         .navigationTitle("Balance")
-        .navigationBarTitleDisplayMode(.large)
+        // D-272 (decision 411): no large title; the bar's inline "Balance" shows once the headline has scrolled under the
+        // bar (Android's TabRootScaffold `headline`), in TitleStyle's inline font, faded as the large title's was.
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                BalanceInlineTitle()
+                    .opacity(titleShown ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: titleShown)
+                    .accessibilityHidden(!titleShown)
+                    .barTint()
+            }
+        }
         .navigationDestination(item: $latelyOpen) { open in
             ExpenseDetailView(store: store, expenseID: open.expenseID, named: open.named)
         }
@@ -590,76 +602,121 @@ struct OverviewScreen: View {
         .buttonStyle(.plain)
     }
 
-    /// D-268 (decision 364, the approved prototype version 13): the hero grows only as far as it has something to say:
-    /// the state's kicker, the big amount (the mixed state's two, each with its word), the insight rows (each its own
-    /// frosted surface, keyed by kind so D-250's row motion moves them), then the chips ("N groups", Settle up). In Aurora
-    /// it stands on Balance's sky in the page's inks, on the greeting's scrim (decision 388); Norse and Vardr Labs keep
-    /// their hero card and its art (their own art, decision 364) with the on-hero inks. Android's twin is `GrowingHero`.
-    private func growingHero(_ o: OverviewOut) -> some View {
-        let theme = AppearanceState.shared.theme
-        let onSky = BalanceSky.shows(theme)
-        let strong = onSky ? Tokens.text : Tokens.onHero
-        let dim = onSky ? Tokens.textDim : Tokens.onHero.opacity(0.82)
-        // D-217: the kicker takes steel (the accent) in Vardr Labs' hero, as the Look Book's does.
-        let kickerInk = !onSky && HeroKicker.usesSteel(theme) ? Tokens.accent : dim
-        let state = BalanceHero.state(o.totals)
-        let rows = heroRows
-        return VStack(alignment: .leading, spacing: BalanceHero.gap) {
-            // Decision 393: on Balance's sky each word run is a star zone on its own scrim (none behind the rows' glass).
-            if let kicker = BalanceHero.kicker(state) {
-                Text(verbatim: kicker).font(TypeRole.body(TypeScale.heroLine, weight: 500)).foregroundStyle(kickerInk)
-                    .skyScrim(on: onSky)
-            }
-            switch state {
-            case .owed, .owe:
-                bigAmount(BalanceHero.amounts(o.totals)[0], size: TypeScale.balanceAmount, ink: strong).skyScrim(on: onSky)
-            case .mixed:
-                FlowLayout(spacing: BalanceHero.twoGap, lineSpacing: BalanceHero.gap) {
-                    ForEach(BalanceHero.amounts(o.totals), id: \.currencyCode) { a in
-                        VStack(alignment: .leading, spacing: 0) {
-                            bigAmount(a, size: TypeScale.balanceAmounts, ink: strong)
-                            Text(verbatim: a.amountMinor > 0 ? BalanceHeroCopy.owedWord : BalanceHeroCopy.oweWord)
-                                .font(TypeRole.body(TypeScale.heroLine, weight: 500)).foregroundStyle(dim)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .skyScrim(on: onSky)
+    /// D-272 (decision 411): the page's headline: the date and the greeting (D-206), just under the bar row, its lines
+    /// star zones on the night sky; its bottom against the bar's lower edge decides when the bar's inline title shows.
+    /// Android's TabRootScaffold `headline` with `HomeGreeting`.
+    private var headline: some View {
+        HomeGreeting(store: store, skyRuns: true)
+            .background {
+                GeometryReader { g in
+                    Color.clear.onChange(of: g.frame(in: .global).maxY, initial: true) { _, bottom in
+                        let shown = BalanceHeadline.titleShown(bottomBelowBar: bottom - BalanceHeadline.barBottom,
+                                                               height: g.size.height)
+                        if shown != titleShown { titleShown = shown }
                     }
                 }
-            case .settled:
-                Text(verbatim: OverviewCopy.settled).font(TypeRole.display(TypeScale.balanceSettled, weight: 700)).foregroundStyle(strong)
-                    .skyScrim(on: onSky)
-                Text(verbatim: OverviewCopy.settledDetail).font(TypeRole.body(TypeScale.balanceLine, weight: 500)).foregroundStyle(dim)
-                    .skyScrim(on: onSky)
             }
-            if !rows.isEmpty {
-                VStack(spacing: BalanceHero.rowGap) {
-                    ForEach(rows, id: \.kind.key) { insightRow($0) }
-                }
-                .padding(.top, BalanceHero.rowsAbove)
-            }
-            FlowLayout(spacing: BalanceHero.chipGap, lineSpacing: 0) {
-                ForEach(BalanceHero.others(o.totals), id: \.currencyCode) { t in
-                    HeroChip(label: OverviewCopy.chip(t.amountMinor, money(Int64(t.amountMinor.magnitude), t.currencyCode)), onSky: onSky)
-                }
-                HeroChip(label: OverviewCopy.groups(groups.count), onSky: onSky)
-                // Decision 376: Settle up is a chip beside "N groups", still a real styled button (labelled, a 48 pt target).
-                if BalanceHero.settles(state) {
-                    Button(action: onSettle) { Text(verbatim: OverviewCopy.settleUp) }
-                        .buttonStyle(HeroChipButtonStyle(onSky: onSky))
-                        .accessibilityHint(Text(verbatim: BalanceHeroCopy.settleHint))
-                }
-            }
-            .padding(.top, BalanceHero.chipsTop(state: state, rowsEmpty: rows.isEmpty))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(HeroGround(onSky: onSky))
     }
 
-    /// D-268: the hero's rows from core's insights and the Spending card's own read and view (decisions 372, 373, 380).
-    private var heroRows: [BalanceHero.Row] {
+    /// D-268, D-272 (decision 411, direction A "Calm"): the hero says one thing big. One short kicker, the big number (the
+    /// mixed state's two, each with its word; the settled line), any other currency on one quiet line, ONE line of
+    /// context (the group count and this month's spend), the two facts side by side (owes you most, you owe most:
+    /// decision 372's rows; soft surfaces, no tile and no border), then Settle up as one filled pill with "See all N
+    /// groups" beside it. The same layout in every theme, on the page's own ground in the page's inks (Norse and Vardr
+    /// Labs drop D-268's hero card: the calmer, and their inks are the page's own, already measured there). Every word on
+    /// Balance's night sky is a star zone. Android's twin is `GrowingHero`.
+    private func growingHero(_ o: OverviewOut) -> some View {
+        let state = BalanceHero.state(o.totals)
+        let facts = heroFacts
+        let spentText = spending?.out.currencies.first.flatMap { c in
+            BalanceHero.spentShows(c, spendingOnHome: spendingOnHome) ? money(Int64(c.totalMinor.magnitude), c.currencyCode) : nil
+        }
+        let kicker = BalanceHero.kicker(state)
+        let others = BalanceHero.others(o.totals)
+        // iOS only, past Android's largest text (200%): the facts and the actions stack (`stacks`), so no name breaks
+        // mid-word in a half-width column and Settle up never wraps into a blob (the fix wave's look at AX5).
+        let stacked = BalanceHero.stacks(AppearanceState.shared.contentSizeCategory)
+        let factRow = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: BalanceHero.factGap))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: BalanceHero.factGap))
+        let actionRow = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: BalanceHero.actionGap))
+        return VStack(alignment: .leading, spacing: 0) {
+            if let kicker {
+                Text(verbatim: kicker).font(TypeRole.body(TypeScale.balanceLine, weight: 500)).foregroundStyle(Tokens.textDim)
+                    .starZone()
+            }
+            Group {
+                switch state {
+                case .owed, .owe:
+                    bigAmount(BalanceHero.amounts(o.totals)[0], size: TypeScale.balanceAmount, ink: Tokens.text).starZone()
+                case .mixed:
+                    FlowLayout(spacing: BalanceHero.twoGap, lineSpacing: BalanceHero.gap) {
+                        ForEach(BalanceHero.amounts(o.totals), id: \.currencyCode) { a in
+                            VStack(alignment: .leading, spacing: 0) {
+                                bigAmount(a, size: TypeScale.balanceAmounts, ink: Tokens.text)
+                                Text(verbatim: a.amountMinor > 0 ? BalanceHeroCopy.owed : BalanceHeroCopy.owe)
+                                    .font(TypeRole.body(TypeScale.balanceLine, weight: 500)).foregroundStyle(Tokens.textDim)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .starZone()
+                        }
+                    }
+                case .settled:
+                    Text(verbatim: OverviewCopy.settled).font(TypeRole.display(TypeScale.balanceSettled, weight: 700))
+                        .foregroundStyle(Tokens.text)
+                        .starZone()
+                }
+            }
+            .padding(.top, kicker == nil ? 0 : BalanceHero.gap)
+            // Every other currency (never converted, never hidden), one quiet line.
+            if !others.isEmpty {
+                Separator.text(others.map { OverviewCopy.chip($0.amountMinor, money(Int64($0.amountMinor.magnitude), $0.currencyCode)) },
+                               size: TypeScale.balanceLine)
+                    .font(TypeRole.body(TypeScale.balanceLine)).foregroundStyle(Tokens.textDim)
+                    .starZone()
+                    .padding(.top, BalanceHero.gap)
+            }
+            Separator.text(BalanceHero.context(groups: groups.count, spent: spentText), size: TypeScale.balanceLine)
+                .font(TypeRole.body(TypeScale.balanceLine)).foregroundStyle(Tokens.textDim)
+                .starZone()
+                .padding(.top, BalanceHero.contextAbove)
+            if !facts.isEmpty {
+                // The artboard's two columns: a missing fact leaves its column empty.
+                factRow {
+                    ForEach(facts, id: \.kind.key) { heroFact($0) }
+                    if facts.count == 1 && !stacked { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, BalanceHero.factsAbove)
+            }
+            actionRow {
+                // Decision 411 (supersedes 376's chip): Settle up is one filled primary pill.
+                if BalanceHero.settles(state) {
+                    Button(OverviewCopy.settleUp, action: onSettle)
+                        .buttonStyle(PrimaryButtonStyle(compact: true, pill: true))
+                        .accessibilityHint(Text(verbatim: BalanceHeroCopy.settleHint))
+                }
+                Button(action: onSeeGroups) {
+                    Text(verbatim: BalanceHeroCopy.seeAllLine(groups.count))
+                        .font(TypeRole.label(TypeScale.balanceLine)).foregroundStyle(Tokens.groundAccent)
+                        .starZone()
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text(verbatim: BalanceHeroCopy.openGroups))
+            }
+            .padding(.top, BalanceHero.actionsAbove)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, BalanceHero.heroAbove)
+        .padding(.bottom, BalanceHero.heroBelow)
+    }
+
+    /// D-268, D-272: the hero's facts from core's insights (decisions 372, 380).
+    private var heroFacts: [BalanceHero.Fact] {
         guard let overview else { return [] }
-        return BalanceHero.rows(BalanceHero.state(overview.totals), insights: insights, spent: spending?.out.currencies.first,
-                                viewLabel: SpendingPrefs.view(spendingViewRaw).label, spendingOnHome: spendingOnHome)
+        return BalanceHero.facts(BalanceHero.state(overview.totals), insights: insights)
     }
 
     /// D-268: a big amount: core's string of its size (the direction is the kicker's or the word's), rolling when it
@@ -676,49 +733,36 @@ struct OverviewScreen: View {
             .moneyChange(a.amountMinor)
     }
 
-    /// D-268: one insight row, its own frosted surface (glassCard): the tile (the theme's panel shape) with its Lucide
-    /// glyph, the title and the group (or the spending view), the amount in its colour. A tap opens the group, or Your
-    /// spending. Android's twin is `InsightRow`.
-    private func insightRow(_ row: BalanceHero.Row) -> some View {
+    /// D-272: one fact, a soft surface (the theme's card ground without its rim, shadow, edge or frame marks: decision
+    /// 411's "no borders"): a dot in the fact's colour and its title, the group, the amount in its colour (colour is never
+    /// the only carrier: the title says the direction). A tap opens the group. Android's twin is `HeroFact`.
+    private func heroFact(_ fact: BalanceHero.Fact) -> some View {
         let theme = AppearanceState.shared.theme
-        let ink: Color, ground: Color, glyph: LucideGlyph
-        switch row.kind {
-        case .owedMost: (ink, ground, glyph) = (Tokens.owing, Tokens.owingSoft, .arrowUp)
-        case .oweMost: (ink, ground, glyph) = (Tokens.owed, Tokens.owedSoft, .arrowDown)
-        case .spent: (ink, ground, glyph) = (Tokens.text, Tokens.accentSoft, .calendar)
-        }
-        let tileInk = row.kind == .spent ? Tokens.accent : ink
-        let stacked = BalanceHero.stacksAmount(AppearanceState.shared.contentSizeCategory)
-        let amount = Text(verbatim: money(BalanceHero.shownMinor(row), row.currency))
-            .font(TypeRole.numeric(TypeScale.insightAmount, weight: 600)).foregroundStyle(ink)
-            .lineLimit(1).minimumScaleFactor(0.6)
-            .moneyChange(row.minor)
+        let ink = fact.kind == .owedMost ? Tokens.owing : Tokens.owed
         return Button {
-            if let id = row.groupId { openedGroup = OpenedGroup(id: id) } else { openSpending = true }
+            openedGroup = OpenedGroup(id: fact.groupId)
         } label: {
-            HStack(spacing: BalanceHero.rowSpacing) {
-                LucideIcon(glyph: glyph, size: BalanceHero.glyph)
-                    .foregroundStyle(tileInk)
-                    .frame(width: BalanceHero.tile, height: BalanceHero.tile)
-                    .background(ground, in: ThemeArt.panelShape(theme, radius: BalanceHero.tileRadius))
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: row.title).font(TypeRole.body(TypeScale.insightTitle, weight: 500)).foregroundStyle(Tokens.textDim)
-                    Text(verbatim: row.value).font(TypeRole.name(TypeScale.insightName)).foregroundStyle(Tokens.text)
-                        .lineLimit(1).truncationMode(.tail)
-                    // iOS only, past Android's largest text: the amount under the words (`stacksAmount`).
-                    if stacked { amount }
+            VStack(alignment: .leading, spacing: BalanceHero.factLineGap) {
+                HStack(spacing: BalanceHero.dotGap) {
+                    Circle().fill(ink).frame(width: BalanceHero.dot, height: BalanceHero.dot)
+                    Text(verbatim: fact.title).font(TypeRole.body(TypeScale.factTitle)).foregroundStyle(Tokens.textDim)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !stacked { amount.layoutPriority(1) }
+                // Two lines before an ellipsis: a long group name at a large text size wraps (the look at AX medium).
+                Text(verbatim: fact.value).font(TypeRole.name(TypeScale.factName)).foregroundStyle(Tokens.text)
+                    .lineLimit(2).truncationMode(.tail)
+                Text(verbatim: money(BalanceHero.shownMinor(fact), fact.currency))
+                    .font(TypeRole.numeric(TypeScale.factAmount, weight: 600)).foregroundStyle(ink)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .moneyChange(fact.minor)
             }
-            .padding(.horizontal, BalanceHero.rowPadX)
-            .padding(.vertical, BalanceHero.rowPadY)
-            .glassCard(radius: BalanceHero.rowRadius, padding: 0)
-            .contentShape(ThemeArt.cardShape(theme, radius: BalanceHero.rowRadius))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(BalanceHero.factPad)
+            .glassCard(radius: BalanceHero.factRadius, padding: 0, soft: true)
+            .contentShape(ThemeArt.cardShape(theme, radius: BalanceHero.factRadius))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(Text(verbatim: row.groupId != nil ? BalanceHeroCopy.openGroup : BalanceHeroCopy.openSpending))
+        .accessibilityHint(Text(verbatim: BalanceHeroCopy.openGroup))
     }
 
     private func personRow(_ p: PersonNetOut) -> some View {
@@ -760,17 +804,18 @@ struct OverviewScreen: View {
     }
 
     private func section(_ text: String) -> some View {
-        // Decision 388: Home's section labels sit on Balance's sky scrim (the label's own bounds, under its top padding).
-        Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).skyScrim().padding(.top, 4)
+        // D-272: Home's section labels are star zones on Balance's night sky (the label's own bounds, under its top padding).
+        Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).starZone().padding(.top, 4)
     }
 
     private func empty<A: View>(title: String, detail: String, @ViewBuilder action: () -> A) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if TitleOrnament.shows(AppearanceState.shared.theme) { TitleOrnament(above: 16) }
-            // Decision 388: on Balance's sky the empty state's words sit on its scrim; decision 393: each run its own.
+        VStack(alignment: .leading, spacing: 14) {
+            // D-272: the headline here too (Android's TabRootScaffold shows it over every state but the first read), then
+            // the empty state's words, star zones on the night sky.
+            headline
             VStack(alignment: .leading, spacing: 12) {
-                Text(verbatim: title).font(TypeRole.name(TypeScale.emptyTitle)).foregroundStyle(Tokens.text).skyScrim()
-                Text(verbatim: detail).font(TypeRole.body()).foregroundStyle(Tokens.textDim).skyScrim()
+                Text(verbatim: title).font(TypeRole.name(TypeScale.emptyTitle)).foregroundStyle(Tokens.text).starZone()
+                Text(verbatim: detail).font(TypeRole.body()).foregroundStyle(Tokens.textDim).starZone()
                 action()
             }
         }
@@ -854,111 +899,21 @@ private struct HeroGround: ViewModifier {
     }
 }
 
-/// D-268: a hero chip's face: on Balance's sky (Aurora) the prototype's film and edge of text over the theme's pill
-/// shape, in the hero card the hero pill (D-220); its words at the hero chip size, centred in a `chipTarget` tall row.
-private struct HeroChipFace: View {
-    let label: Text
-    let onSky: Bool
-    var pressed = false
-    @Environment(\.colorScheme) private var scheme
-
+/// D-272 (decision 411): the bar's inline "Balance" on the Balance tab, which has no large title: UIKit's own inline
+/// title, drawn as the bar's principal item (TitleStyle's inline font, tracking and ink), so it can wait until the headline
+/// has scrolled under the bar.
+private struct BalanceInlineTitle: View {
     var body: some View {
         let theme = AppearanceState.shared.theme
-        let shape = ThemeArt.pillShape(theme)
-        let dark = scheme == .dark
-        Group {
-            if onSky {
-                label
-                    .font(TypeRole.label(TypeScale.heroChip))
-                    .foregroundStyle(Tokens.text)
-                    .padding(.horizontal, BalanceHero.chipPadX).padding(.vertical, BalanceHero.chipPadY)
-                    .background(shape.fill(Tokens.text.opacity(BalanceHero.chipFilm(dark: dark))))
-                    .overlay(shape.stroke(Tokens.text.opacity(BalanceHero.chipEdge(dark: dark)), lineWidth: 2).clipShape(shape))
-                    // Decision 393: a chip's words are a star zone on the chips' lighter scrim (behind the film).
-                    .skyScrim(chip: true)
-            } else {
-                label
-                    .font(TypeRole.label(TypeScale.heroChip))
-                    .padding(.horizontal, BalanceHero.chipPadX).padding(.vertical, BalanceHero.chipPadY)
-                    .themePill(.hero)
-            }
-        }
-        .opacity(pressed ? 0.85 : 1)
-        .frame(minHeight: BalanceHero.chipTarget)
-        .contentShape(Rectangle())
-    }
-}
-
-/// D-268: a chip that only reads ("N groups", another currency's total).
-private struct HeroChip: View {
-    let label: String
-    let onSky: Bool
-
-    var body: some View { HeroChipFace(label: Text(verbatim: label), onSky: onSky) }
-}
-
-/// D-268 (decision 376): Settle up as a chip, still a real styled button: the chip's face, a little dimmer while pressed.
-private struct HeroChipButtonStyle: ButtonStyle {
-    let onSky: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        HeroChipFace(label: Text(verbatim: OverviewCopy.settleUp), onSky: onSky, pressed: configuration.isPressed)
-    }
-}
-
-/// Decision 388: the scrim behind UIKit's large title on Balance's sky. The title sits above the scroll content's top
-/// and moves with it until it folds into the bar (where it is on the bar's own ground), so the scrim is laid out from
-/// the content's top-left: the title's box (its words in UIKit's large-title font at the current text size, one line
-/// tall) `LargeTitleScrim.gap` above the content. Nothing where the scrim's alpha is 0. Decorative.
-struct LargeTitleScrim: View {
-    /// The title's words (Balance's own; the scrim is Balance's alone).
-    static let title = "Balance"
-    /// From the large title's box bottom to the scroll content's top, points: 0, measured on iOS 27 (iPhone 17) with the
-    /// box drawn as a frame (a look-only probe build): it encloses UIKit's title at the default size and at the largest.
-    static let gap: CGFloat = 0
-    /// The scroll content's page padding (the stack's 16), which this view's origin sits inside.
-    static let pagePadding: CGFloat = 16
-    /// D-268 fix wave (decision 393, the verify review's Minor 1): the inline bar's height under the status bar, points
-    /// (UIKit's compact navigation bar; Android's `BarDecisions.BAR_HEIGHT`).
-    static let barHeight: CGFloat = 44
-
-    /// How far the large title has folded, 0 to 1: the share of its box gone under the inline bar's lower edge (`under`:
-    /// how far the box's top is above that edge, negative while below; `height`: the box's). 1 once the title is under the
-    /// bar, where UIKit's inline title takes over; the scrim fades by it and its zone goes, so nothing dark shows through
-    /// the bar's glass. The twin of Android's `BarDecisions.largeTitleFold`.
-    static func fold(under: CGFloat, height: CGFloat) -> CGFloat { height <= 0 ? 1 : min(1, max(0, under / height)) }
-
-    /// The inline bar's lower edge in the window, points: the window's top safe area (the status bar) plus the bar.
-    @MainActor static var barBottom: CGFloat {
-        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        return (window?.safeAreaInsets.top ?? 0) + barHeight
-    }
-
-    @State private var folded: CGFloat = 0
-
-    static func size(theme: AppTheme, category: UIContentSizeCategory) -> CGSize {
-        let attributes = TitleStyle.attributes(large: true, theme: theme, category: category)
-        let font = TitleStyle.font(large: true, theme: theme, category: category)
-        let width = ceil((title as NSString).size(withAttributes: attributes).width)
-        return CGSize(width: width, height: ceil(font.lineHeight))
-    }
-
-    var body: some View {
-        let size = Self.size(theme: AppearanceState.shared.theme, category: AppearanceState.shared.contentSizeCategory)
-        Color.clear
-            .frame(width: size.width, height: size.height)
-            .skyScrim(fade: 1 - folded)
-            // The box's top in the window, as the content (and UIKit's title with it) scrolls: the fold follows it.
-            .background {
-                GeometryReader { g in
-                    Color.clear.onChange(of: g.frame(in: .global).minY, initial: true) { _, top in
-                        folded = Self.fold(under: Self.barBottom - top, height: size.height)
-                    }
-                }
-            }
-            .offset(y: -(Self.pagePadding + Self.gap + size.height))
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        let font = TitleStyle.font(large: false, theme: theme, category: AppearanceState.shared.contentSizeCategory)
+        Text(verbatim: BalanceHeadline.title)
+            .font(Font(font))
+            .tracking(font.pointSize * TitleStyle.tracking(theme))
+            .foregroundStyle(Tokens.text)
+            .lineLimit(1)
+            // What UIKit's own inline title gives: a header to VoiceOver, and the large content viewer at the largest sizes.
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityShowsLargeContentViewer()
     }
 }
 
@@ -1461,79 +1416,109 @@ struct GroupPageScreen: View {
     }
 }
 
-// MARK: - D-268 (decisions 364, 372 to 376): the Balance sky's and the growing hero's twin tables
+// MARK: - D-268 (decisions 364, 372 to 376), D-272 (decision 411): the Balance sky's and the hero's twin tables
 
 /// D-268: Balance's own sky (Aurora only) and its scene's placement. Android's twin is `BalanceSky` (BalanceSky.kt);
-/// its BalanceSkyTest reads these values. Decision 388: the stars at the prototype's strength. Decision 393 (the twin
-/// review's L2: 388's block scrim read as a dark plate): every word run left on the sky is a zone the stars are shaded
-/// out of (its bounds + `scrimPad`, falling to nothing over `scrimFeather`) on its own small scrim (Tokens.bg) only as
-/// strong as the curtains at `auroraBalanceCurtains` need (.drafts/052/u5/sky_floors.py --393, 8-bit: 0.50 keeps text
-/// 10.081 and textDim 4.521; 0.49 fails textDim, 4.465); a chip's words on their film need 0.14 (0.13 fails, 4.479); the
-/// glass rows none. None at dawn (no stars; the curtains keep every floor).
+/// its BalanceSkyTest reads these values. Decision 388: the stars at the prototype's strength. D-272 (decision 411,
+/// direction A "Calm"): ONE soft fade from the top of the night sky replaces decision 393's per-run scrims: `Tokens.bg`
+/// over the curtains and the stars, fixed to the screen like the sky, from `veilTop` at the top to `veilTop` x
+/// `veilShapeMid` / `veilShapeTop` at `veilMid` of the fade and 0 at `veilShapeEnd` / `veilShapeScreen` of the sky (the
+/// approved artboard's `.veil`, its shape kept). `veilTop` is derived (.drafts/052/u5/sky_floors.py --272, 8-bit): the
+/// least at which EVERY row of the sky holds text 7:1, textDim 4.5:1 and groundAccent 4.5:1 over its brightest
+/// stacked-curtain pixel at `auroraBalanceCurtains`, with what a star can still reach through the star mask: 0.56
+/// (textDim 4.531 at 92 pt; 0.55 fails, 4.471). None at dawn (no stars; the curtains keep every floor). Decision 393's
+/// star mask stays (the fade alone would need 0.70 over an unmasked star): every word run is a zone, its bounds +
+/// `zonePad`, falling to nothing over `zoneFeather`.
 enum BalanceSky {
     static let starStrength: Double = 1.0
     /// Android only: where a glass card cannot blur (below API 31) the stars draw at this (iOS's material always blurs).
     /// Decision 393 re-derived it over Balance's brighter curtains: 0.47 (0.48 fails owed, 4.450).
     static let noBlurStarStrength: Double = 0.47
-    static let scrimAlphaDark: Double = 0.50
-    static let scrimAlphaChip: Double = 0.14
-    static let scrimAlphaLight: Double = 0.0
-    /// A word's zone and scrim core reach this far past its bounds, then fade to nothing over `scrimFeather` (the scrim
-    /// in `scrimRings` nested rounded rectangles, alpha by smoothstep, the core exactly the alpha), corners `scrimCorner`
-    /// plus the ring's reach.
-    static let scrimPad: CGFloat = 4
-    static let scrimFeather: CGFloat = 16
-    static let scrimRings: CGFloat = 8
-    static let scrimCorner: CGFloat = 8
+    static let veilTop: Double = 0.56
+    static let veilLight: Double = 0.0
+    static let veilMid: Double = 0.55
+    static let veilShapeTop: Double = 0.62
+    static let veilShapeMid: Double = 0.40
+    static let veilShapeEnd: Double = 560
+    static let veilShapeScreen: Double = 844
+    static let zonePad: CGFloat = 4
+    static let zoneFeather: CGFloat = 16
     /// The scene cancels the content's two 16 pt sides to run edge to edge.
     static let side: CGFloat = 16
 }
 
-/// D-268: the growing hero's words (the approved prototype, version 13). Android's twin is `BalanceHeroCopy`.
+/// D-268, D-272 (decision 411, direction A "Calm"): the hero's words. The kicker is one short line now that the context
+/// line says "across N groups". Android's twin is `BalanceHeroCopy`.
 enum BalanceHeroCopy {
-    static let owed = "You're owed, across all your groups"
-    static let owe = "You owe, across all your groups"
-    static let mixed = "Across all your groups"
-    /// Under each of the mixed state's two amounts (colour is never the only carrier; SPEC 11.2).
-    static let owedWord = "You're owed"
-    static let oweWord = "You owe"
-    static let owesYouMost = "Owes you the most"
-    static let youOweMost = "You owe the most"
-    static let spent = "Spent this month"
-    /// A row's group core could not name (`GroupInsightOut.groupName` nil): never its id.
+    /// The kicker over the big number, and the word under each of the mixed state's two amounts (colour is never the
+    /// only carrier; SPEC 11.2).
+    static let owed = "You're owed"
+    static let owe = "You owe"
+    /// The two facts' titles (decision 372's group rows, the artboard's words).
+    static let owesYouMost = "Owes you most"
+    static let youOweMost = "You owe most"
+    /// The context line's two parts: "across 3 groups" and "you spent $525.50 this month" (decision 373's read).
+    static let across = "across"
+    static let spentBefore = "you spent"
+    static let spentAfter = "this month"
+    /// The text link beside Settle up: "See all 3 groups"; with one group, "See your group".
+    static let seeAll = "See all"
+    static let seeOne = "See your group"
+    /// A fact's group core could not name (`GroupInsightOut.groupName` nil): never its id.
     static let aGroup = "A group"
     static let openGroup = "Opens the group"
-    static let openSpending = "Opens Your spending"
+    static let openGroups = "Opens Groups"
     static let settleHint = "Opens Settle up"
+
+    static func acrossLine(_ groups: Int) -> String { "\(across) \(OverviewCopy.groups(groups))" }
+    static func spentLine(_ formatted: String) -> String { "\(spentBefore) \(formatted) \(spentAfter)" }
+    static func seeAllLine(_ groups: Int) -> String { groups == 1 ? seeOne : "\(seeAll) \(OverviewCopy.groups(groups))" }
 }
 
-/// D-268: the growing hero's measures (points; the prototype's CSS px) and its chip's film on the sky. Android's twin is
-/// `BalanceHero`'s constants; Task 4 adds the decisions (state, amounts, rows) beside them.
+/// D-272: the hero's measures (points; the approved artboard's CSS px). Android's twin is `BalanceHero`'s constants:
+/// the extra above the kicker on top of the page stack's 14 (the artboard's 44 from the top row), the gap under the
+/// kicker, the amount to the context line (its 4 + 6), the facts' top, gap, padding, corner and line gap, the dot and its
+/// gap, the actions' top and gap, the room under the hero (with the stack's 14 and the label's 4, the artboard's 34 to
+/// "Your ledgers"), the mixed amounts' gap.
 enum BalanceHero {
+    static let heroAbove: CGFloat = 30
     static let gap: CGFloat = 4
-    static let rowsAbove: CGFloat = 10
-    static let chipsAbove: CGFloat = 8
-    static let rowGap: CGFloat = 8
-    static let rowPadX: CGFloat = 13
-    static let rowPadY: CGFloat = 11
-    static let rowSpacing: CGFloat = 12
-    static let rowRadius: CGFloat = 16
-    static let tile: CGFloat = 34
-    static let tileRadius: CGFloat = 11
-    static let glyph: CGFloat = 18
-    static let chipGap: CGFloat = 8
-    static let chipPadX: CGFloat = 14
-    static let chipPadY: CGFloat = 10
-    static let chipTarget: CGFloat = 48
+    static let contextAbove: CGFloat = 10
+    static let factsAbove: CGFloat = 26
+    static let factGap: CGFloat = 10
+    static let factPad: CGFloat = 14
+    static let factRadius: CGFloat = 18
+    static let factLineGap: CGFloat = 4
+    static let dot: CGFloat = 6
+    static let dotGap: CGFloat = 6
+    static let actionsAbove: CGFloat = 16
+    static let actionGap: CGFloat = 16
+    static let heroBelow: CGFloat = 16
     static let twoGap: CGFloat = 18
-    /// The big amount's tracking, em (the prototype's -0.03em).
+    /// The big amount's tracking, em (the artboard's -1.8 px at 58, about -0.03 em).
     static let amountTracking: CGFloat = -0.03
-    /// The hero chip's film and edge on Balance's sky: text at these alphas (the prototype's).
-    static func chipFilm(dark: Bool) -> Double { dark ? 0.12 : 0.06 }
-    static func chipEdge(dark: Bool) -> Double { dark ? 0.14 : 0.08 }
 }
 
-/// D-268: the growing hero's decisions, pure (the view draws them). Android's twin is `BalanceHero`'s functions.
+/// D-272 (decision 411): Balance has no large title. Its headline (the date and greeting) is the scroll content's first
+/// child, just under the inline bar row (the account glyph alone on it), where the padded ScrollView starts it. The
+/// founder moved it there from the bar's band: a swipe that started on it in the band did not scroll (the bar took the
+/// touch). The bar's inline title shows once the whole headline has scrolled under the bar: its bottom at or above the
+/// bar's lower edge. Android's `BarDecisions.headlineTitleShown` and `headlineTop`.
+enum BalanceHeadline {
+    static let title = "Balance"
+    /// The inline bar's height (UIKit's compact navigation bar; Android's `BarDecisions.BAR_HEIGHT`).
+    static let barHeight: CGFloat = 44
+
+    static func titleShown(bottomBelowBar: CGFloat, height: CGFloat) -> Bool { height > 0 && bottomBelowBar <= 0 }
+
+    /// The bar's lower edge in the window, points: the window's top safe area (the status bar) plus the bar.
+    @MainActor static var barBottom: CGFloat {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return (window?.safeAreaInsets.top ?? 0) + barHeight
+    }
+}
+
+/// D-268, D-272: the hero's decisions, pure (the view draws them). Android's twin is `BalanceHero`'s functions.
 extension BalanceHero {
     enum State: Equatable { case owed, owe, mixed, settled }
 
@@ -1546,12 +1531,13 @@ extension BalanceHero {
         return .mixed
     }
 
+    /// D-272: one short kicker over the one big number. The mixed state has none (each of its two amounts carries its own
+    /// word, so a kicker would only repeat them) and the settled state none (its line says it).
     static func kicker(_ state: State) -> String? {
         switch state {
         case .owed: return BalanceHeroCopy.owed
         case .owe: return BalanceHeroCopy.owe
-        case .mixed: return BalanceHeroCopy.mixed
-        case .settled: return nil
+        case .mixed, .settled: return nil
         }
     }
 
@@ -1567,74 +1553,73 @@ extension BalanceHero {
         }
     }
 
-    /// Every other total, a chip each (today's "You get back ..." / "You owe ..."), in core's order.
+    /// Every other total (currencies are never converted, so none is ever hidden), in core's order. D-272: drawn as one
+    /// quiet line under the big number (today's "You get back ..." / "You owe ..." words), where D-268 drew chips.
     static func others(_ totals: [CurrencyAmountOut]) -> [CurrencyAmountOut] {
         let shown = amounts(totals)
         return totals.filter { t in !shown.contains(t) }
     }
 
     enum Kind: Equatable {
-        case owedMost, oweMost, spent
-        /// The row's motion key.
+        case owedMost, oweMost
+        /// The fact's key.
         var key: String {
             switch self {
             case .owedMost: return "owed"
             case .oweMost: return "owe"
-            case .spent: return "spent"
             }
         }
     }
 
-    /// One insight row: its kind (its motion key), its two lines, the amount (core's minor units, signed as core gave
-    /// them) and its currency; `groupId` for a group's row (the tap opens it).
-    struct Row: Equatable {
+    /// D-272: one fact (decision 372's group row, amended by 380): its kind, its title, the group, the amount (core's
+    /// minor units, signed as core gave them), its currency and the group it opens.
+    struct Fact: Equatable {
         let kind: Kind
         let title: String
         let value: String
         let minor: Int64
         let currency: String
-        let groupId: String?
+        let groupId: String
     }
 
-    /// The rows that have something to say, in the prototype's order. None when settled (one calm line). The group rows
-    /// are core's (decisions 372, 380); "Spent this month" is the Spending card's own read and view (decision 373), only
-    /// while the card is on Home and this month has something.
-    static func rows(_ state: State, insights: OverviewInsightsOut?, spent: CurrencySpendingOut?, viewLabel: String,
-                     spendingOnHome: Bool) -> [Row] {
+    /// The facts that have something to say, owes-you first: core's (decisions 372, 380); a missing one leaves one fact or
+    /// none; none when settled. D-272: "Spent this month" is no longer a row (it is folded into the context line).
+    static func facts(_ state: State, insights: OverviewInsightsOut?) -> [Fact] {
         if state == .settled { return [] }
-        var out: [Row] = []
+        var out: [Fact] = []
         if let g = insights?.owedMost {
-            out.append(Row(kind: .owedMost, title: BalanceHeroCopy.owesYouMost, value: g.groupName ?? BalanceHeroCopy.aGroup,
-                           minor: g.netMinor, currency: g.currencyCode, groupId: g.groupId))
+            out.append(Fact(kind: .owedMost, title: BalanceHeroCopy.owesYouMost, value: g.groupName ?? BalanceHeroCopy.aGroup,
+                            minor: g.netMinor, currency: g.currencyCode, groupId: g.groupId))
         }
         if let g = insights?.oweMost {
-            out.append(Row(kind: .oweMost, title: BalanceHeroCopy.youOweMost, value: g.groupName ?? BalanceHeroCopy.aGroup,
-                           minor: g.netMinor, currency: g.currencyCode, groupId: g.groupId))
-        }
-        if spendingOnHome, let spent, spent.totalMinor != 0 {
-            out.append(Row(kind: .spent, title: BalanceHeroCopy.spent, value: viewLabel, minor: spent.totalMinor,
-                           currency: spent.currencyCode, groupId: nil))
+            out.append(Fact(kind: .oweMost, title: BalanceHeroCopy.youOweMost, value: g.groupName ?? BalanceHeroCopy.aGroup,
+                            minor: g.netMinor, currency: g.currencyCode, groupId: g.groupId))
         }
         return out
     }
 
-    /// The amount a row draws: core's string of its size (the direction is the title's, the arrow's and the colour's;
-    /// no sign is added in the shell).
-    static func shownMinor(_ row: Row) -> Int64 { Int64(row.minor.magnitude) }
+    /// D-272: this month's spend is in the context line while the Spending card is on Home and the month has something
+    /// (decision 373's read: the card's own view, its first currency).
+    static func spentShows(_ spent: CurrencySpendingOut?, spendingOnHome: Bool) -> Bool {
+        spendingOnHome && (spent?.totalMinor ?? 0) != 0
+    }
+
+    /// D-272: the context line's parts, joined by the theme's meta separator: the group count, then this month's spend
+    /// (`spent`: core's money string, nil when `spentShows` is false).
+    static func context(groups: Int, spent: String?) -> [String] {
+        [BalanceHeroCopy.acrossLine(groups)] + (spent.map { [BalanceHeroCopy.spentLine($0)] } ?? [])
+    }
+
+    /// The amount a fact draws: core's string of its size (the direction is the title's, the dot's and the colour's; no
+    /// sign is added in the shell).
+    static func shownMinor(_ fact: Fact) -> Int64 { Int64(fact.minor.magnitude) }
 
     /// Settle up shows while there is something to settle (as the old hero button did).
     static func settles(_ state: State) -> Bool { state != .settled }
 
     /// iOS only: from accessibility text size XL up (about 235% of the body size; Android's largest text is 200%, where
-    /// the row keeps its line, as here below XL) an insight row puts its amount under its words, so the title is never
-    /// squeezed into a broken word beside it (seen at the largest size on the look).
-    static func stacksAmount(_ category: UIContentSizeCategory) -> Bool { category >= .accessibilityExtraLarge }
-
-    /// The chips' top padding inside the hero's stack, iOS only: Android's column keeps the (empty) rows column, so the
-    /// stack's gap falls on both sides of it; SwiftUI drops an absent view and its gap, so with no rows (not settled) the
-    /// chips take that gap back here. The distances then match: amount to chips 4 + 4 + 8, rows to chips 4 + 8, the
-    /// settled line to chips 4 + 8.
-    static func chipsTop(state: State, rowsEmpty: Bool) -> CGFloat {
-        state != .settled && rowsEmpty ? gap + chipsAbove : chipsAbove
-    }
+    /// the two facts keep their columns and the actions their row, as here below XL) the facts stack in one column and
+    /// Settle up sits above its link: at AX5 a half-width column broke the group's name mid-word and the pill's label
+    /// wrapped (the fix wave's look). D-268's `stacksAmount` drew the same line for the rows.
+    static func stacks(_ category: UIContentSizeCategory) -> Bool { category >= .accessibilityExtraLarge }
 }

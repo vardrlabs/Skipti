@@ -706,7 +706,8 @@ def spdx_text(ident):
 # 2026-10-21, lucide-static v1.59.0): `chart-pie` is not (ISC only); D-265 (read
 # 2026-12-01, lucide-static v1.59.0): `pin` is not (ISC only; Feather has no pin); D-266
 # (read 2026-12-01, lucide-static v1.59.0): `bell` is not (ISC only); D-268 (read 2026-12-01,
-# lucide-static v1.59.0): `arrow-up`, `arrow-down` and `calendar` are (ISC and MIT).
+# lucide-static v1.59.0): `arrow-up`, `arrow-down` and `calendar` are (ISC and MIT); D-272 removed
+# the three with the hero's rows.
 LUCIDE_ISC = """ISC License
 
 Copyright (c) 2026 Lucide Icons and Contributors

@@ -25,28 +25,35 @@ final class BalanceSkyTests: XCTestCase {
         return String(rest[..<end])
     }
 
-    // ---- D-268: the hero's words and decisions ----
+    // ---- D-268, D-272: the hero's words and decisions ----
 
-    /// The prototype's words (decision 364) verbatim, no dash on the public surface.
+    /// D-272 (decision 411, amended on purpose): the approved artboard's words verbatim, no dash on the public surface.
     func testTheHeroWords() {
-        XCTAssertEqual(BalanceHeroCopy.owed, "You're owed, across all your groups")
-        XCTAssertEqual(BalanceHeroCopy.owe, "You owe, across all your groups")
-        XCTAssertEqual(BalanceHeroCopy.mixed, "Across all your groups")
-        XCTAssertEqual(BalanceHeroCopy.owesYouMost, "Owes you the most")
-        XCTAssertEqual(BalanceHeroCopy.youOweMost, "You owe the most")
-        XCTAssertEqual(BalanceHeroCopy.spent, "Spent this month")
+        XCTAssertEqual(BalanceHeroCopy.owed, "You're owed")
+        XCTAssertEqual(BalanceHeroCopy.owe, "You owe")
+        XCTAssertEqual(BalanceHeroCopy.owesYouMost, "Owes you most")
+        XCTAssertEqual(BalanceHeroCopy.youOweMost, "You owe most")
         XCTAssertEqual(BalanceHeroCopy.aGroup, "A group")
-        for w in [BalanceHeroCopy.owed, BalanceHeroCopy.owe, BalanceHeroCopy.mixed, BalanceHeroCopy.owedWord, BalanceHeroCopy.oweWord,
-                  BalanceHeroCopy.owesYouMost, BalanceHeroCopy.youOweMost, BalanceHeroCopy.spent, BalanceHeroCopy.aGroup,
-                  BalanceHeroCopy.openGroup, BalanceHeroCopy.openSpending, BalanceHeroCopy.settleHint] {
+        XCTAssertEqual(BalanceHeroCopy.acrossLine(3), "across 3 groups")
+        XCTAssertEqual(BalanceHeroCopy.acrossLine(1), "across 1 group")
+        XCTAssertEqual(BalanceHeroCopy.spentLine("$525.50"), "you spent $525.50 this month")
+        XCTAssertEqual(BalanceHeroCopy.seeAllLine(3), "See all 3 groups")
+        XCTAssertEqual(BalanceHeroCopy.seeAllLine(1), "See your group", "one group is not \"all\"")
+        for w in [BalanceHeroCopy.owed, BalanceHeroCopy.owe, BalanceHeroCopy.owesYouMost, BalanceHeroCopy.youOweMost,
+                  BalanceHeroCopy.across, BalanceHeroCopy.spentBefore, BalanceHeroCopy.spentAfter, BalanceHeroCopy.seeAll,
+                  BalanceHeroCopy.seeOne, BalanceHeroCopy.aGroup, BalanceHeroCopy.openGroup, BalanceHeroCopy.openGroups,
+                  BalanceHeroCopy.settleHint] {
             XCTAssertFalse(w.contains("\u{2014}") || w.contains("\u{2013}"), w)
         }
-        XCTAssertEqual(BalanceHero.chipTarget, 48, "decision 389: the twin target")
+        // The artboard's distances (Android's twin test pins the same sums).
+        XCTAssertEqual(14 + BalanceHero.heroAbove, 44, "the top row to the kicker")
+        XCTAssertEqual(BalanceHero.heroBelow + 14 + 4, 34, "the actions to Your ledgers")
     }
 
     private func total(_ code: String, _ minor: Int64) -> CurrencyAmountOut { CurrencyAmountOut(currencyCode: code, amountMinor: minor) }
 
-    /// D-268: the four states, the kicker, the big amounts and the chips, as Android's `the_hero_states`.
+    /// D-268, D-272: the four states, the one short kicker, the big amounts, the others' line and the context line, as
+    /// Android's `the_hero_states`.
     func testTheHeroStates() {
         XCTAssertEqual(BalanceHero.state([]), .settled)
         XCTAssertEqual(BalanceHero.state([total("USD", 38850), total("EUR", 100)]), .owed)
@@ -54,13 +61,13 @@ final class BalanceSkyTests: XCTestCase {
         // The prototype's mixed state: $388.50 owed to you, EUR 310.40 owed by you.
         let mixed = [total("USD", 38850), total("EUR", -31040)]
         XCTAssertEqual(BalanceHero.state(mixed), .mixed)
-        XCTAssertEqual(BalanceHero.kicker(.owed), BalanceHeroCopy.owed)
-        XCTAssertEqual(BalanceHero.kicker(.owe), BalanceHeroCopy.owe)
-        XCTAssertEqual(BalanceHero.kicker(.mixed), BalanceHeroCopy.mixed)
+        XCTAssertEqual(BalanceHero.kicker(.owed), "You're owed")
+        XCTAssertEqual(BalanceHero.kicker(.owe), "You owe")
+        XCTAssertNil(BalanceHero.kicker(.mixed), "mixed has no kicker (each amount carries its word)")
         XCTAssertNil(BalanceHero.kicker(.settled), "settled has no kicker")
         XCTAssertEqual(BalanceHero.amounts(mixed), mixed)
         XCTAssertEqual(BalanceHero.others(mixed), [])
-        // Three totals in core's order: the first of each sign is shown, in core's order; the rest a chip.
+        // Three totals in core's order: the first of each sign is shown, in core's order; the rest on the quiet line.
         let three = [total("EUR", -50000), total("USD", 30000), total("GBP", -100)]
         XCTAssertEqual(BalanceHero.amounts(three), [three[0], three[1]])
         XCTAssertEqual(BalanceHero.others(three), [three[2]])
@@ -69,15 +76,19 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertEqual(BalanceHero.others(two), [two[1]])
         XCTAssertTrue(BalanceHero.settles(.mixed))
         XCTAssertFalse(BalanceHero.settles(.settled), "nothing to settle")
-        // iOS only: the chips take back the stack gap an absent rows column would have had on Android.
-        XCTAssertEqual(BalanceHero.chipsTop(state: .owed, rowsEmpty: true), 12)
-        XCTAssertEqual(BalanceHero.chipsTop(state: .owed, rowsEmpty: false), 8)
-        XCTAssertEqual(BalanceHero.chipsTop(state: .settled, rowsEmpty: true), 8)
-        // iOS only: past Android's largest text (200%) a row puts its amount under its words.
-        XCTAssertFalse(BalanceHero.stacksAmount(.large))
-        XCTAssertFalse(BalanceHero.stacksAmount(.accessibilityLarge), "about 194%: Android's 200% keeps the line")
-        XCTAssertTrue(BalanceHero.stacksAmount(.accessibilityExtraLarge))
-        XCTAssertTrue(BalanceHero.stacksAmount(.accessibilityExtraExtraExtraLarge))
+        XCTAssertEqual(BalanceHero.context(groups: 3, spent: "$525.50"), ["across 3 groups", "you spent $525.50 this month"])
+        XCTAssertEqual(BalanceHero.context(groups: 2, spent: nil), ["across 2 groups"], "spending off Home or nothing this month")
+        let spent = CurrencySpendingOut(currencyCode: "USD", totalMinor: 52550, categories: [])
+        XCTAssertTrue(BalanceHero.spentShows(spent, spendingOnHome: true))
+        XCTAssertFalse(BalanceHero.spentShows(spent, spendingOnHome: false), "off Home")
+        XCTAssertFalse(BalanceHero.spentShows(CurrencySpendingOut(currencyCode: "USD", totalMinor: 0, categories: []), spendingOnHome: true))
+        XCTAssertFalse(BalanceHero.spentShows(nil, spendingOnHome: true), "not read")
+        // The fix wave (review Important 1, the look at AX5): iOS only, past Android's largest text (200%, about AX large)
+        // the facts stack in one column and Settle up sits above its link.
+        XCTAssertFalse(BalanceHero.stacks(.large))
+        XCTAssertFalse(BalanceHero.stacks(.accessibilityLarge), "about 194%: Android's 200% keeps the columns")
+        XCTAssertTrue(BalanceHero.stacks(.accessibilityExtraLarge))
+        XCTAssertTrue(BalanceHero.stacks(.accessibilityExtraExtraExtraLarge))
     }
 
     private func named(_ id: String, _ name: String) -> NamedGroupWire {
@@ -86,8 +97,9 @@ final class BalanceSkyTests: XCTestCase {
                               members: [MemberWire(id: me, name: "Me")])
     }
 
-    /// D-268: the rows through the real core (decisions 372, 380) and the Spending card's read (373), and their negatives.
-    func testTheRowsAreCoresAndTheCards() {
+    /// D-272 (amended on purpose: decision 372's rows are the facts now): the facts through the real core (decisions 372,
+    /// 380), and their negatives.
+    func testTheFactsAreCores() {
         let brooklyn = String(repeating: "b", count: 32)
         let lisbon = String(repeating: "c", count: 32)
         let overview = OverviewOut(
@@ -96,31 +108,20 @@ final class BalanceSkyTests: XCTestCase {
                      GroupNetOut(groupId: lisbon, nets: [total("EUR", -31040)], overflowed: false)],
             people: [])
         let insights = ffiOverviewInsights(overview: overview, named: [named(brooklyn, "Brooklyn apartment"), named(lisbon, "Lisbon trip")])
-        let spent = CurrencySpendingOut(currencyCode: "USD", totalMinor: 124075, categories: [])
         let state = BalanceHero.state(overview.totals)
-        let rows = BalanceHero.rows(state, insights: insights, spent: spent, viewLabel: SpendingCopy.all, spendingOnHome: true)
-        XCTAssertEqual(rows.map(\.kind.key), ["owed", "owe", "spent"])
-        XCTAssertEqual(rows, [
-            BalanceHero.Row(kind: .owedMost, title: "Owes you the most", value: "Brooklyn apartment", minor: 41200, currency: "USD", groupId: brooklyn),
-            BalanceHero.Row(kind: .oweMost, title: "You owe the most", value: "Lisbon trip", minor: -31040, currency: "EUR", groupId: lisbon),
-            BalanceHero.Row(kind: .spent, title: "Spent this month", value: "All my spending", minor: 124075, currency: "USD", groupId: nil),
+        let facts = BalanceHero.facts(state, insights: insights)
+        XCTAssertEqual(facts, [
+            BalanceHero.Fact(kind: .owedMost, title: "Owes you most", value: "Brooklyn apartment", minor: 41200, currency: "USD", groupId: brooklyn),
+            BalanceHero.Fact(kind: .oweMost, title: "You owe most", value: "Lisbon trip", minor: -31040, currency: "EUR", groupId: lisbon),
         ])
-        XCTAssertEqual(BalanceHero.shownMinor(rows[1]), 31040, "the size, never a sign the shell adds")
-        // Negatives: settled shows no row; no spending this month, the card off Home or no read: no spent row.
-        XCTAssertEqual(BalanceHero.rows(.settled, insights: insights, spent: spent, viewLabel: SpendingCopy.all, spendingOnHome: true), [])
-        XCTAssertEqual(BalanceHero.rows(state, insights: insights, spent: CurrencySpendingOut(currencyCode: "USD", totalMinor: 0, categories: []),
-                                        viewLabel: SpendingCopy.all, spendingOnHome: true).map(\.kind.key), ["owed", "owe"])
-        XCTAssertEqual(BalanceHero.rows(state, insights: insights, spent: spent, viewLabel: SpendingCopy.all, spendingOnHome: false).map(\.kind.key),
-                       ["owed", "owe"])
-        XCTAssertEqual(BalanceHero.rows(state, insights: insights, spent: nil, viewLabel: SpendingCopy.all, spendingOnHome: true).map(\.kind.key),
-                       ["owed", "owe"])
-        XCTAssertEqual(BalanceHero.rows(state, insights: nil, spent: spent, viewLabel: SpendingCopy.justMe, spendingOnHome: true).map(\.value),
-                       ["Just me"])
-        // A group core could not name: never its id.
+        XCTAssertEqual(BalanceHero.shownMinor(facts[1]), 31040, "the size, never a sign the shell adds")
+        XCTAssertEqual(BalanceHero.facts(.settled, insights: insights), [], "settled: none")
+        XCTAssertEqual(BalanceHero.facts(state, insights: OverviewInsightsOut(owedMost: nil, oweMost: insights.oweMost)).map(\.kind.key), ["owe"])
+        XCTAssertEqual(BalanceHero.facts(state, insights: nil), [])
         let unnamed = OverviewInsightsOut(owedMost: GroupInsightOut(groupId: brooklyn, groupName: nil, currencyCode: "USD", netMinor: 100), oweMost: nil)
-        let row = BalanceHero.rows(.owed, insights: unnamed, spent: nil, viewLabel: SpendingCopy.all, spendingOnHome: true)
-        XCTAssertEqual(row.map(\.value), ["A group"])
-        XCTAssertFalse(row[0].value.contains(brooklyn))
+        let fact = BalanceHero.facts(.owed, insights: unnamed)
+        XCTAssertEqual(fact.map(\.value), ["A group"])
+        XCTAssertFalse(fact[0].value.contains(brooklyn))
     }
 
     // ---- D-268: the sky ----
@@ -130,13 +131,15 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertTrue(BalanceSky.shows(.aurora))
         XCTAssertFalse(BalanceSky.shows(.norse))
         XCTAssertFalse(BalanceSky.shows(.vardr))
-        // Decision 393 (amended on purpose): the per-run scrim 0.50, a chip's words 0.14, none elsewhere.
-        XCTAssertEqual(BalanceSky.scrimAlpha(.aurora, dark: true), 0.50)
-        XCTAssertEqual(BalanceSky.scrimAlpha(.aurora, dark: true, chip: true), 0.14)
-        XCTAssertEqual(BalanceSky.scrimAlpha(.aurora, dark: false), 0)
-        XCTAssertEqual(BalanceSky.scrimAlpha(.aurora, dark: false, chip: true), 0)
-        XCTAssertEqual(BalanceSky.scrimAlpha(.norse, dark: true), 0)
-        XCTAssertEqual(BalanceSky.scrimAlpha(.vardr, dark: true, chip: true), 0)
+        // D-272 (amended on purpose: decision 393's scrim gave way to the soft fade): the fade on Aurora's night alone; the
+        // words are zones exactly where the field draws.
+        XCTAssertEqual(BalanceSky.veilTop(.aurora, dark: true), 0.56)
+        XCTAssertEqual(BalanceSky.veilTop(.aurora, dark: false), 0)
+        XCTAssertEqual(BalanceSky.veilTop(.norse, dark: true), 0)
+        XCTAssertEqual(BalanceSky.veilTop(.vardr, dark: true), 0)
+        XCTAssertTrue(BalanceSky.zones(.aurora, dark: true))
+        XCTAssertFalse(BalanceSky.zones(.aurora, dark: false))
+        XCTAssertFalse(BalanceSky.zones(.norse, dark: true))
         XCTAssertEqual(BalanceSky.starStrength, 1.0, "iOS's material always blurs: the prototype's strength")
         // Decision 393 (I1): Balance's night curtains at their own strength, every other page and every dawn the page's.
         XCTAssertEqual(PageSky.balance.curtainKey(dark: true), "auroraBalanceCurtains")
@@ -158,6 +161,8 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertTrue(page.contains("starStrength: dark && !balance ? Strength.of(\"auroraDarkPageStars\") : 0)"))
         XCTAssertTrue(page.contains("curtainStrength: Strength.of(sky.curtainKey(dark: dark)),"))
         XCTAssertTrue(page.contains("BalanceStars.draw(&ctx, size, t, still: still, strength: BalanceSky.starStrength, zones: local)"))
+        // D-272: the fade, last, over the curtains and the field.
+        XCTAssertTrue(page.contains("BalanceVeil.draw(&ctx, size, top: BalanceSky.veilTop(theme, dark: dark))"))
         XCTAssertTrue(page.contains("let local = balance && dark ? zones.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) } : []"))
         XCTAssertTrue(page.contains("ArtCanvas(still: Curtains.still) { ctx, size, t, still in"))
     }
@@ -299,6 +304,7 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertTrue(o.contains("Spacer(minLength: 14)\n                        BalanceSceneView(width: viewport.size.width)"))
         XCTAssertTrue(o.contains(".padding(.horizontal, -BalanceSky.side)"))
         XCTAssertTrue(o.contains(".padding(.bottom, -(16 + ShellBar.reserved))"))
+        // D-272 (amended on purpose, then back with the founder's placement: the content starts under the bar again).
         XCTAssertTrue(o.contains(".frame(minHeight: scene ? viewport.size.height - 2 * 16 : nil, alignment: .top)\n                    .padding(16)"))
         // The scene sizes its box by the shared rule and clips to it (SVG's viewport), its canvas reaching the margin.
         let view = try body(try appSource("BalanceSky.swift"), from: "struct BalanceSceneView: View {", indent: "")
@@ -443,7 +449,7 @@ final class BalanceSkyTests: XCTestCase {
     /// it reaches the bounds only if its reach (its radius, or a flaring star's bar half 3 r, plus half a pixel) passes
     /// the zone's pad, and then at most the shade at the reach's end (sky_floors.py --393: 0, 0.005732).
     private func starResidue() -> (Double, Double) {
-        let pad = Double(BalanceSky.scrimPad), feather = Double(BalanceSky.scrimFeather)
+        let pad = Double(BalanceSky.zonePad), feather = Double(BalanceSky.zoneFeather)
         var core = 0.0, flare = 0.0
         for s in BalanceScene.stars {
             if s.radius + 0.5 > pad { core = max(core, s.base * BalanceScene.fade(s) * BalanceSky.smoothstep((s.radius + 0.5 - pad) / feather)) }
@@ -467,47 +473,77 @@ final class BalanceSkyTests: XCTestCase {
         } + top
     }()
 
-    /// Decision 393 (sky_floors.py --393; replaces decision 388's block scrim at 0.80): at Balance's strength 0.71 the
-    /// curtains alone fail the words (text 4.922 bare); the stars are shaded out of each word's zone (a flare's tip,
-    /// 0.005732, is all that reaches the bounds) and the run's own scrim of Tokens.bg at 0.50 keeps text 10.081 and
-    /// textDim 4.521; 0.49 fails textDim (4.465); text alone would need 0.26. A chip's words on their film need 0.14
-    /// (4.532; 0.13 fails) and fail on the bare sky (1.014 over an unmasked star). The same numbers as Android's twin.
+    /// D-272 (sky_floors.py --272): every ROW of Balance's night sky, 4 pt apart over the 874 pt sky: its brightest
+    /// stacked-curtain pixel over x (10 pt apart) and the walk's 442 s at Balance's strength, then the most a star can
+    /// still put inside a word's bounds through the mask (Android's `brightRows`).
+    private lazy var brightRows: [(Double, RGB)] = {
+        let c = BalanceScene.starColour
+        let star: RGB = (Double(c.r) / 255, Double(c.g) / 255, Double(c.b) / 255)
+        let (core, flare) = starResidue()
+        var rows: [(Double, RGB)] = []
+        var y = 0.0
+        while y <= 874 {
+            var best: RGB = (0, 0, 0), bestL = -1.0
+            for xi in 0...40 {
+                let x = min(402, Double(xi) * 10)
+                for ti in 0..<442 {
+                    let px = curtainAt(x / 402, y / 874, ti)
+                    let l = lum8(px)
+                    if l > bestL { best = px; bestL = l }
+                }
+            }
+            var px = over(star, min(1, core), best)
+            for _ in 0..<2 { px = over(star, min(1, flare), px) }
+            rows.append((y, q8(px)))
+            y += 4
+        }
+        return rows
+    }()
+
+    /// D-272 (decision 411; replaces decision 393's per-run scrim, amended on purpose): at Balance's strength 0.71 the
+    /// curtains alone fail the words (text 4.731, textDim 2.122 at 84 pt, bare); the stars are shaded out of each word's
+    /// zone; ONE soft fade from the top of the sky at `veilTop` 0.56 keeps every row: text 10.104, textDim 4.531,
+    /// groundAccent 7.138 (at 92 pt); 0.55 fails textDim (4.471). Below the fade the bare sky holds. The same numbers as
+    /// Android's twin.
     func testEveryWordOnBalancesSkyKeepsItsFloor() {
         let set = ThemeSet.auroraDark
-        let text = q8(token("text", set)), dim = q8(token("textDim", set)), bg = token("bg", set)
+        let text = q8(token("text", set)), dim = q8(token("textDim", set)), accent = q8(token("groundAccent", set))
+        let bg = token("bg", set)
         XCTAssertEqual(BalanceSky.starStrength, 1.0, "the prototype's strength")
         let (core, flare) = starResidue()
         XCTAssertEqual(core, 0, "no star's disc reaches a word's bounds")
         XCTAssertEqual(flare, 0.005732, accuracy: 1e-6, "a flare's tip")
-        let zone = zoneSky
-        func scrim(_ a: Double) -> [RGB] { zone.map { q8(over(bg, a, $0)) } }
-        func worst(_ ink: RGB, _ a: Double) -> Double { scrim(a).map { ratio(ink, $0) }.min()! }
-        let a = BalanceSky.scrimAlpha(.aurora, dark: true)
-        XCTAssertGreaterThanOrEqual(worst(text, a), 7)
-        XCTAssertGreaterThanOrEqual(worst(dim, a), 4.5)
-        XCTAssertEqual(worst(text, a), 10.081, accuracy: 0.002)
-        XCTAssertEqual(worst(dim, a), 4.521, accuracy: 0.002)
-        XCTAssertLessThan(worst(dim, a - 0.01), 4.5, "0.49 fails textDim")
-        XCTAssertEqual(worst(dim, a - 0.01), 4.465, accuracy: 0.002)
-        XCTAssertTrue(worst(text, 0.26) >= 7 && worst(text, 0.25) < 7, "text alone holds at 0.26")
-        XCTAssertEqual(walkPixels.suffix(40).map { ratio(text, $0) }.min()!, 4.922, accuracy: 0.002, "no scrim: text on the bare curtains")
-        func chip(_ grounds: [RGB]) -> Double {
-            grounds.map { ratio(text, q8(over(token("text", set), BalanceHero.chipFilm(dark: true), $0))) }.min()!
+        let rows = brightRows
+        XCTAssertEqual(rows.count, 219)
+        func veiled(_ top: Double) -> [(Double, RGB)] { rows.map { ($0.0, q8(over(bg, BalanceSky.veilAlpha(top, at: $0.0 / 874), $0.1))) } }
+        func worst(_ ink: RGB, _ top: Double) -> Double { veiled(top).map { ratio(ink, $0.1) }.min()! }
+        let top = BalanceSky.veilTop(.aurora, dark: true)
+        XCTAssertGreaterThanOrEqual(worst(text, top), 7)
+        XCTAssertGreaterThanOrEqual(worst(dim, top), 4.5)
+        XCTAssertGreaterThanOrEqual(worst(accent, top), 4.5)
+        XCTAssertEqual(worst(text, top), 10.104, accuracy: 0.002)
+        XCTAssertEqual(worst(dim, top), 4.531, accuracy: 0.002)
+        XCTAssertEqual(worst(accent, top), 7.138, accuracy: 0.002)
+        XCTAssertEqual(worst(dim, top - 0.01), 4.471, accuracy: 0.002, "0.55 fails textDim")
+        XCTAssertLessThan(worst(dim, top - 0.01), 4.5)
+        XCTAssertEqual(worst(text, 0), 4.731, accuracy: 0.002, "no fade: text on the bare curtains")
+        XCTAssertEqual(worst(dim, 0), 2.122, accuracy: 0.002, "no fade: textDim")
+        let end = BalanceSky.veilShapeEnd / BalanceSky.veilShapeScreen
+        for (name, ink) in [("text", text), ("textDim", dim), ("groundAccent", accent)] {
+            let below = rows.filter { $0.0 / 874 >= end }.map { ratio(ink, $0.1) }.min()!
+            XCTAssertGreaterThanOrEqual(below, name == "text" ? 7 : 4.5, "\(name) below the fade")
         }
-        let c = BalanceSky.scrimAlpha(.aurora, dark: true, chip: true)
-        XCTAssertEqual(chip(scrim(c)), 4.532, accuracy: 0.002, "chip words on their scrim")
-        XCTAssertLessThan(chip(scrim(c - 0.01)), 4.5, "0.13 fails the chips")
-        XCTAssertLessThan(chip(scrim(0)), 4.5, "no scrim fails the chips")
-        XCTAssertEqual(chip(skyPixels(BalanceSky.starStrength) + Array(walkPixels.suffix(8))), 1.014, accuracy: 0.002,
-                       "chip words over an unmasked star")
+        // The fade alone could not hold a star: the mask stays.
+        XCTAssertLessThan(skyPixels(BalanceSky.starStrength).map { ratio(text, q8(over(bg, top, $0))) }.min()!, 7,
+                          "0.56 over an unmasked star fails text")
     }
 
     /// Decision 393: the star mask. Inside a zone's core (its bounds + the pad) no star; at the feather's end a star in
     /// full; between, smoothstep of the distance from the core; the strongest zone wins. Android's twin test's numbers.
     func testTheStarsAreShadedOutOfTheWordsZones() throws {
         let z = CGRect(x: 100, y: 100, width: 100, height: 40)
-        XCTAssertEqual(BalanceSky.scrimPad, 4)
-        XCTAssertEqual(BalanceSky.scrimFeather, 16)
+        XCTAssertEqual(BalanceSky.zonePad, 4)
+        XCTAssertEqual(BalanceSky.zoneFeather, 16)
         func shade(_ x: CGFloat, _ y: CGFloat, _ zones: [CGRect]? = nil) -> Double { BalanceSky.starShade(CGPoint(x: x, y: y), zones: zones ?? [z]) }
         XCTAssertEqual(shade(150, 120), 0, "inside")
         XCTAssertEqual(shade(204, 120), 0, "on the core's edge")
@@ -519,7 +555,9 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertEqual(shade(150, 120, []), 1, "no zone: the star in full")
         XCTAssertEqual(shade(150, 120, [CGRect(x: 0, y: 0, width: 10, height: 10), z]), 0, "the strongest zone wins")
         // The plumbing: a run reports its global frame; the page's sky reads the zones and moves them into its own frame.
-        let scrim = try body(try appSource("BalanceSky.swift"), from: "struct SkyScrim: ViewModifier {", indent: "")
+        // D-272 (amended on purpose): the run is `StarZone` now (decision 393's zone without its scrim).
+        let scrim = try body(try appSource("BalanceSky.swift"), from: "struct StarZone: ViewModifier {", indent: "")
+        XCTAssertTrue(scrim.contains("let zoned = on && BalanceSky.zones(AppearanceState.shared.theme, dark: scheme == .dark)"))
         XCTAssertTrue(scrim.contains("Color.clear.preference(key: WordZonesKey.self, value: [g.frame(in: .global)])"))
         var zones: [CGRect] = [CGRect(x: 1, y: 2, width: 3, height: 4)]
         WordZonesKey.reduce(value: &zones) { [CGRect(x: 5, y: 6, width: 7, height: 8)] }
@@ -548,107 +586,135 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertTrue(shaded > 0.25 * full && shaded < 0.75 * full, "half a feather out: about half (\(shaded) of \(full))")
     }
 
-    /// Decision 393: the rings make exactly the scrim's alpha at the core, rising by smoothstep; the scrim sits on each
-    /// word run (the title, the date and the greeting, the kicker, each amount, the settled line and detail, each chip at
-    /// the chips' alpha, the section labels, the empty state's words), never on a block, and draws nothing at 0.
-    func testTheScrimIsSoftAndExactlyItsAlpha() throws {
-        let rings = BalanceSky.scrimRings(0.50)
-        XCTAssertEqual(rings.count, 8)
-        var cum = 0.0
-        var reached: [Double] = []
-        for a in rings { cum = 1 - (1 - cum) * (1 - a); reached.append(cum) }
-        XCTAssertEqual(cum, 0.50, accuracy: 1e-12, "the core")
-        for (k, c) in reached.enumerated() {
-            let u = Double(k + 1) / 8
-            XCTAssertEqual(c, 0.50 * u * u * (3 - 2 * u), accuracy: 1e-12, "ring \(k)")
+    /// D-272 (decision 411; replaces decision 393's scrim and title-fold tests, amended on purpose): ONE soft fade of the
+    /// artboard's shape, drawn (rendered: the top at its alpha, the middle, nothing past its end); Balance's words are
+    /// zones and no scrim is drawn anywhere; the large title and its scrim are gone.
+    func testTheVeilIsOneSoftFade() throws {
+        let stops = BalanceSky.veilStops(0.56)
+        XCTAssertEqual(stops.count, 3)
+        XCTAssertEqual(stops[0].0, 0); XCTAssertEqual(stops[0].1, 0.56)
+        XCTAssertEqual(stops[1].0, 0.55 * 560 / 844, accuracy: 1e-12)
+        XCTAssertEqual(stops[1].1, 0.56 * 0.40 / 0.62, accuracy: 1e-12)
+        XCTAssertEqual(stops[2].0, 560.0 / 844, accuracy: 1e-12)
+        XCTAssertEqual(stops[2].1, 0)
+        XCTAssertEqual(BalanceSky.veilAlpha(0.56, at: 0), 0.56)
+        XCTAssertEqual(BalanceSky.veilAlpha(0.56, at: stops[1].0 / 2), (0.56 + 0.56 * 0.40 / 0.62) / 2, accuracy: 1e-12)
+        XCTAssertEqual(BalanceSky.veilAlpha(0.56, at: 0.9), 0)
+        XCTAssertEqual(BalanceSky.veilAlpha(0.62, at: 0.55 * 560 / 844), 0.40, accuracy: 1e-12, "the artboard's own value")
+        // Drawn: Tokens.bg's alpha down the canvas follows the stops (8-bit, a pixel's slack).
+        let size = CGSize(width: 40, height: 844)
+        let px = try render(size) { ctx, size in BalanceVeil.draw(&ctx, size, top: 0.56) }
+        XCTAssertEqual(px.pixel(20, 0).a, 0.56, accuracy: 0.01, "the top")
+        XCTAssertEqual(px.pixel(20, Int(0.55 * 560)).a, 0.56 * 0.40 / 0.62, accuracy: 0.01, "the middle")
+        XCTAssertEqual(px.pixel(20, 600).a, 0, "past the end")
+        let none = try render(size) { ctx, size in BalanceVeil.draw(&ctx, size, top: 0) }
+        XCTAssertEqual(none.pixel(20, 0).a, 0, "dawn draws nothing")
+        // The runs are zones; no scrim anywhere.
+        for f in ["OverviewScreen.swift", "BalanceSky.swift", "Profile.swift"] {
+            XCTAssertFalse(try appSource(f).contains("skyScrim"), "\(f): no per-run scrim")
         }
-        XCTAssertTrue(zip(reached, reached.dropFirst()).allSatisfy { $0 < $1 }, "rising outward to inward")
-        XCTAssertEqual(rings[0], 0.021484, accuracy: 1e-6, "sky_floors_393_floors.out's outermost ring")
-        XCTAssertEqual(BalanceSky.scrimRings(0.14)[0], 0.006016, accuracy: 1e-6, "the chips' outermost ring")
-        XCTAssertEqual(BalanceSky.scrimRings(0.50, rings: 0), [])
-        let scrim = try body(try appSource("BalanceSky.swift"), from: "struct SkyScrim: ViewModifier {", indent: "")
-        XCTAssertTrue(scrim.contains("if alpha > 0 {"), "nothing at 0")
-        XCTAssertTrue(scrim.contains("let colour = Tokens.bg"), "the night ground")
-        XCTAssertTrue(scrim.contains("let grow = BalanceSky.scrimPad + out"), "the core past the bounds, the feather beyond")
         let o = try appSource("OverviewScreen.swift")
-        XCTAssertTrue(o.contains(".background(alignment: .topLeading) { LargeTitleScrim() }"), "the title")
-        XCTAssertFalse(o.contains("                        }\n                        .skyScrim()\n"), "no block scrim (decision 388's plate)")
-        XCTAssertTrue(o.contains("HomeGreeting(store: store, skyRuns: true)"), "the greeting's lines")
-        XCTAssertEqual(count(try appSource("Profile.swift"), ".skyScrim(on: skyRuns)"), 2, "the date and the greeting")
+        XCTAssertFalse(o.contains("LargeTitleScrim"), "the title's scrim went with the title")
+        XCTAssertEqual(count(try appSource("Profile.swift"), ".starZone(on: skyRuns)"), 2, "the date and the greeting")
+        XCTAssertTrue(o.contains("HomeGreeting(store: store, skyRuns: true)"))
         let hero = try body(o, from: "    private func growingHero(_ o: OverviewOut) -> some View {", indent: "    ")
-        XCTAssertEqual(count(hero, ".skyScrim(on: onSky)"), 5, "the kicker, the amount, each mixed amount, the settled line and detail")
-        XCTAssertTrue(o.contains(".skyScrim(chip: true)"), "each chip's words, the chips' alpha")
-        XCTAssertTrue(o.contains("Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).skyScrim().padding(.top, 4)"), "the labels")
-        XCTAssertTrue(o.contains("Text(verbatim: title).font(TypeRole.name(TypeScale.emptyTitle)).foregroundStyle(Tokens.text).skyScrim()"), "the empty title")
-        XCTAssertTrue(o.contains("Text(verbatim: detail).font(TypeRole.body()).foregroundStyle(Tokens.textDim).skyScrim()"), "the empty detail")
-        // The title's box: UIKit's large-title words, one line tall.
-        let size = LargeTitleScrim.size(theme: .aurora, category: .large)
-        let font = TitleStyle.font(large: true, theme: .aurora, category: .large)
-        XCTAssertEqual(size.height, ceil(font.lineHeight))
-        XCTAssertGreaterThan(size.width, font.pointSize * 3, "the word Balance, not a letter")
-        XCTAssertGreaterThan(LargeTitleScrim.size(theme: .aurora, category: .accessibilityExtraExtraExtraLarge).height, size.height)
+        // The kicker, the amount, each mixed amount, the settled line, the others line, the context line, the link.
+        XCTAssertEqual(count(hero, ".starZone()"), 7)
+        XCTAssertTrue(o.contains("Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).starZone().padding(.top, 4)"), "the labels")
+        XCTAssertTrue(o.contains("Text(verbatim: title).font(TypeRole.name(TypeScale.emptyTitle)).foregroundStyle(Tokens.text).starZone()"))
+        XCTAssertTrue(o.contains("Text(verbatim: detail).font(TypeRole.body()).foregroundStyle(Tokens.textDim).starZone()"))
     }
 
-    /// Decision 393 fix (the verify review's Minor 1): the large title's scrim follows the title's fold: the share of its
-    /// box gone under the inline bar's lower edge (0 open, 1 folded, where UIKit's inline title takes over); the scrim
-    /// draws at (1 - fold), each ring at its alpha times what is shown, and at 0 neither scrim nor zone. Android's twin
-    /// test reads these lines and pins the same values.
-    func testTheTitleScrimFollowsTheTitlesFold() throws {
-        XCTAssertEqual(LargeTitleScrim.fold(under: -12, height: 40), 0, "still below the bar")
-        XCTAssertEqual(LargeTitleScrim.fold(under: 0, height: 40), 0, "at the bar's edge")
-        XCTAssertEqual(LargeTitleScrim.fold(under: 20, height: 40), 0.5, accuracy: 1e-9, "half under")
-        XCTAssertEqual(LargeTitleScrim.fold(under: 40, height: 40), 1, "all under")
-        XCTAssertEqual(LargeTitleScrim.fold(under: 90, height: 40), 1, "past it")
-        XCTAssertEqual(LargeTitleScrim.fold(under: 5, height: 0), 1, "no box yet")
-        XCTAssertEqual(LargeTitleScrim.barHeight, 44)
+    /// D-272 (decision 411): no large title on Balance: the headline (the date and greeting) starts at the bar's top, and
+    /// the bar's inline title shows once it has scrolled under the bar (its bottom at or above the bar's top edge), never
+    /// for an empty headline. Android's `BarDecisions.headlineTitleShown` pins the same values and reads these lines.
+    func testTheHeadlineReplacesTheLargeTitle() throws {
+        // D-272 (the founder's placement, amended on purpose): the headline sits under the bar row, so its fold is against
+        // the bar's lower edge (it was the bar's top while the headline lived in the band).
+        XCTAssertFalse(BalanceHeadline.titleShown(bottomBelowBar: 30, height: 48), "still below the bar")
+        XCTAssertFalse(BalanceHeadline.titleShown(bottomBelowBar: 1, height: 48))
+        XCTAssertTrue(BalanceHeadline.titleShown(bottomBelowBar: 0, height: 48), "under the bar's lower edge")
+        XCTAssertTrue(BalanceHeadline.titleShown(bottomBelowBar: -200, height: 48))
+        XCTAssertFalse(BalanceHeadline.titleShown(bottomBelowBar: -10, height: 0), "an empty headline")
+        XCTAssertEqual(BalanceHeadline.barHeight, 44)
+        XCTAssertEqual(BalanceHeadline.title, "Balance")
         let o = try appSource("OverviewScreen.swift")
-        let title = try body(o, from: "struct LargeTitleScrim: View {", indent: "")
-        XCTAssertTrue(title.contains(".skyScrim(fade: 1 - folded)"))
-        XCTAssertTrue(title.contains("Color.clear.onChange(of: g.frame(in: .global).minY, initial: true) { _, top in"))
-        XCTAssertTrue(title.contains("folded = Self.fold(under: Self.barBottom - top, height: size.height)"))
-        let scrim = try body(try appSource("BalanceSky.swift"), from: "struct SkyScrim: ViewModifier {", indent: "")
-        XCTAssertTrue(scrim.contains("let alpha = on && shown > 0 ? BalanceSky.scrimAlpha("), "nothing, zone included, once folded")
-        XCTAssertTrue(scrim.contains("with: .color(colour.opacity(a * shown)))"), "each ring by what is shown")
+        XCTAssertTrue(o.contains(".navigationBarTitleDisplayMode(.inline)\n        .toolbar {\n            ToolbarItem(placement: .principal) {"))
+        XCTAssertTrue(o.contains(".opacity(titleShown ? 1 : 0)"))
+        let head = try body(o, from: "    private var headline: some View {")
+        XCTAssertFalse(head.contains(".padding(.trailing"), "no room kept for the glyph: it is alone on the bar row")
+        XCTAssertTrue(head.contains("Color.clear.onChange(of: g.frame(in: .global).maxY, initial: true) { _, bottom in"), "the bottom")
+        XCTAssertTrue(head.contains("let shown = BalanceHeadline.titleShown(bottomBelowBar: bottom - BalanceHeadline.barBottom,"))
+        XCTAssertEqual(count(o, "\n                        headline\n"), 1, "the list's first child")
+        XCTAssertEqual(count(o, "\n            headline\n"), 1, "the empty state's first child")
+        // The band trick went: the content starts in the padded ScrollView under the bar, as every inline page's does.
+        XCTAssertFalse(o.contains("topInset"))
+        XCTAssertFalse(o.contains("headlineEnd"))
+        XCTAssertTrue(o.contains("                    .padding(16)\n                    .shellScrollTop() // D-205"))
+        XCTAssertFalse(o.contains("TitleOrnament("), "no ornament without a title")
+        // The inline title is UIKit's own, in TitleStyle's inline font.
+        let title = try body(o, from: "private struct BalanceInlineTitle: View {", indent: "")
+        XCTAssertTrue(title.contains("TitleStyle.font(large: false, theme: theme, category: AppearanceState.shared.contentSizeCategory)"))
+        // The fix wave (review Minor 2): what UIKit's own inline title gave.
+        XCTAssertTrue(title.contains(".accessibilityAddTraits(.isHeader)"))
+        XCTAssertTrue(title.contains(".accessibilityShowsLargeContentViewer()"))
     }
 
-    /// An insight row's words on its surface in every theme, and the tile's glyph on its soft ground at 3:1.
-    func testAnInsightRowsWordsKeepTheirFloorsInEveryTheme() {
+    /// D-272: a fact's words on its soft surface in every theme, and its dot (a graphic) at 3:1.
+    func testAFactsWordsKeepTheirFloorsInEveryTheme() {
         for set in ThemeSet.allCases {
             let grounds = set == .norse ? [hexRGB("#1A1710"), hexRGB("#0F1015")] : [token("surface", set)]
             for g in grounds {
                 for (name, floor) in [("text", 7.0), ("textDim", 4.5), ("owing", 4.5), ("owed", 4.5)] {
                     let r = ratio(q8(token(name, set)), q8(g))
-                    XCTAssertGreaterThanOrEqual(r, floor, "\(set) \(name) on the row")
+                    XCTAssertGreaterThanOrEqual(r, floor, "\(set) \(name) on the fact")
                 }
-            }
-            for (ink, soft) in [("owing", "owingSoft"), ("owed", "owedSoft"), ("accent", "accentSoft")] {
-                XCTAssertGreaterThanOrEqual(ratio(q8(token(ink, set)), q8(token(soft, set))), 3, "\(set) \(ink) glyph on \(soft)")
+                for dot in ["owing", "owed"] {
+                    XCTAssertGreaterThanOrEqual(ratio(q8(token(dot, set)), q8(g)), 3, "\(set) \(dot) dot")
+                }
             }
         }
         XCTAssertEqual(ThemeArt.hex["norseCardTop"], "#1A1710")
         XCTAssertEqual(ThemeArt.hex["norseCardBottom"], "#0F1015")
     }
 
-    /// The row is its own frosted surface, a button that opens its group or Your spending; the tile takes the panel
-    /// shape; keyed by kind; Settle up a real styled button with the chip's face and a 48 pt target (decision 376).
-    func testTheRowsAreSurfacesKeyedByKind() throws {
+    /// D-272: each fact a soft surface (no rim, shadow, edge or frame marks), a button that opens its group, two columns;
+    /// Settle up one filled primary pill (decision 411 supersedes 376's chip); the link to the Groups tab; no hero card.
+    func testTheFactsAreSoftSurfacesAndSettleUpAPill() throws {
         let o = try appSource("OverviewScreen.swift")
-        let row = try body(o, from: "    private func insightRow(_ row: BalanceHero.Row) -> some View {")
-        XCTAssertTrue(row.contains(".glassCard(radius: BalanceHero.rowRadius, padding: 0)"))
-        XCTAssertTrue(row.contains(".background(ground, in: ThemeArt.panelShape(theme, radius: BalanceHero.tileRadius))"))
-        XCTAssertTrue(row.contains(".arrowUp") && row.contains(".arrowDown") && row.contains(".calendar"))
-        XCTAssertTrue(row.contains("if let id = row.groupId { openedGroup = OpenedGroup(id: id) } else { openSpending = true }"))
-        XCTAssertTrue(row.contains(".accessibilityHint(Text(verbatim: row.groupId != nil ? BalanceHeroCopy.openGroup : BalanceHeroCopy.openSpending))"))
+        let fact = try body(o, from: "    private func heroFact(_ fact: BalanceHero.Fact) -> some View {")
+        XCTAssertTrue(fact.contains(".glassCard(radius: BalanceHero.factRadius, padding: 0, soft: true)"))
+        XCTAssertTrue(fact.contains("openedGroup = OpenedGroup(id: fact.groupId)"))
+        XCTAssertTrue(fact.contains("Circle().fill(ink).frame(width: BalanceHero.dot, height: BalanceHero.dot)"))
+        XCTAssertFalse(fact.contains("LucideIcon") || fact.contains("panelShape"), "no icon tile")
+        // The fix wave (review Important 2): the rows' three drawings went with them (NOTICE too).
+        for gone in ["arrow-up", "arrow-down", "calendar"] { XCTAssertNil(LucideGlyph(rawValue: gone), gone) }
         let hero = try body(o, from: "    private func growingHero(_ o: OverviewOut) -> some View {")
-        XCTAssertTrue(hero.contains("ForEach(rows, id: \\.kind.key) { insightRow($0) }"))
-        XCTAssertTrue(hero.contains(".buttonStyle(HeroChipButtonStyle(onSky: onSky))"))
+        XCTAssertTrue(hero.contains("ForEach(facts, id: \\.kind.key) { heroFact($0) }"))
+        XCTAssertTrue(hero.contains("let stacked = BalanceHero.stacks(AppearanceState.shared.contentSizeCategory)"))
+        XCTAssertTrue(hero.contains("let factRow = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: BalanceHero.factGap))"))
+        XCTAssertTrue(hero.contains("let actionRow = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))"))
+        XCTAssertTrue(hero.contains("factRow {") && hero.contains("actionRow {"))
+        XCTAssertTrue(hero.contains("if facts.count == 1 && !stacked { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }"), "a lone fact keeps its column")
+        XCTAssertTrue(hero.contains(".buttonStyle(PrimaryButtonStyle(compact: true, pill: true))"))
         XCTAssertTrue(hero.contains(".accessibilityHint(Text(verbatim: BalanceHeroCopy.settleHint))"))
-        XCTAssertTrue(hero.contains("if BalanceHero.settles(state) {"))
-        XCTAssertTrue(hero.contains(".modifier(HeroGround(onSky: onSky))"))
-        XCTAssertFalse(hero.contains("WhoOwes"), "no who-owes line: the rows instead")
-        XCTAssertTrue(o.contains(".frame(minHeight: BalanceHero.chipTarget)"))
+        XCTAssertTrue(hero.contains("Button(action: onSeeGroups) {"))
+        XCTAssertTrue(hero.contains(".foregroundStyle(Tokens.groundAccent)"))
+        XCTAssertTrue(hero.contains(".frame(minHeight: 48)"))
+        XCTAssertFalse(hero.contains("HeroGround"), "no hero card in any theme")
+        XCTAssertFalse(o.contains("HeroChip"), "no chips")
+        XCTAssertTrue(o.contains("(heroFacts.isEmpty ? [] : [\"facts\"])"), "the facts move as one block")
+        XCTAssertTrue(try appSource("DesignTokens.swift").contains(".clipShape(pill ? ThemeArt.pillShape(AppearanceState.shared.theme) : ThemeArt.controlShape(AppearanceState.shared.theme))"))
+        XCTAssertTrue(try appSource("HomeShell.swift").contains("onSeeGroups: { selectedRaw = HomeTab.groups.rawValue }"))
+        // The soft surface drops every line and glow, in each theme.
+        let tokens = try appSource("DesignTokens.swift")
+        XCTAssertTrue(tokens.contains("                if soft {\n                    // D-272: the ground alone, no line or glow around it (`soft`).\n                    SoftCardGround(theme: theme, radius: r, tint: tint)"))
+        let ground = try body(tokens, from: "struct SoftCardGround: View {", indent: "")
+        for banned in ["strokeBorder", ".stroke(", ".shadow(", "NorseEdgeGlow", "NotchEdges", "FrameMarks"] {
+            XCTAssertFalse(ground.contains(banned), "the soft ground draws no \(banned)")
+        }
+        XCTAssertTrue(ground.contains("shape.fill(.ultraThinMaterial)"), "Aurora's glass, still blurred")
         XCTAssertTrue(o.contains("order: order, insights: ffiOverviewInsights(overview: home.overview, named: home.named)))"))
-        XCTAssertEqual(count(o, "private func hero(_ o: OverviewOut)"), 0, "the old hero is gone")
     }
 
     // ---- rendering helpers ----

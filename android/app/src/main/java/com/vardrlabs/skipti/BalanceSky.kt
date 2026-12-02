@@ -60,8 +60,8 @@ import kotlin.math.roundToInt
  */
 object BalanceSky {
     /** Decision 388: the star field draws at the PROTOTYPE's strength (each star twinkle x fade x this), and Balance's
-     *  page-ground words sit on [skyScrim] instead (D-268's first version held the stars to 0.19 for the words: commit
-     *  1642305d). */
+     *  page-ground words are star zones instead ([starZone]; D-268's first version held the stars to 0.19 for the words:
+     *  commit 1642305d). */
     const val STAR_STRENGTH = 1.0
 
     /** Where a glass card cannot blur the art behind it (below API 31: the film alone), the stars draw at this: the
@@ -73,44 +73,58 @@ object BalanceSky {
 
     fun starStrength(glassBlurs: Boolean): Double = if (glassBlurs) STAR_STRENGTH else NO_BLUR_STAR_STRENGTH
 
-    /** Decision 393 (I2, the twin review's L2; decision 388's block scrim read as a dark plate): every word run left on
-     *  Balance's night sky (the title, the date and the greeting, the kicker, each amount with its word, the settled
-     *  line and its detail, each section label, the empty state's words) is a ZONE: the stars are shaded out of its
-     *  core (its bounds + [SCRIM_PAD] dp, the mask falling to nothing over [SCRIM_FEATHER] dp, [starShade]), and the run
-     *  sits on its own small scrim only as strong as the CURTAINS there need: Tok.bg at [SCRIM_ALPHA_DARK], the least
-     *  alpha at which text keeps 7:1 AND textDim 4.5:1 over the brightest stacked-curtain pixel at
-     *  `auroraBalanceCurtains` plus the most a star can still reach into the bounds through the mask (a flare's tip,
-     *  0.0057), 8-bit (sky_floors.py --393: 0.50 gives text 10.081 and textDim 4.521; 0.49 fails textDim, 4.465). The
-     *  chips' words (on their film of text) need only [SCRIM_ALPHA_CHIP] (0.14: 4.5:1; 0.13 fails); the glass rows
-     *  blur their own ground and get none. None at dawn ([SCRIM_ALPHA_LIGHT]: no stars, and the curtains keep every
-     *  floor). The scrim fades over the same [SCRIM_FEATHER] in [SCRIM_RINGS] nested rounded rectangles (alpha by
-     *  smoothstep), corners [SCRIM_CORNER] dp plus the ring's reach. */
-    const val SCRIM_ALPHA_DARK = 0.50
-    const val SCRIM_ALPHA_CHIP = 0.14
-    const val SCRIM_ALPHA_LIGHT = 0.0
-    const val SCRIM_PAD = 4
-    const val SCRIM_FEATHER = 16
-    const val SCRIM_RINGS = 8
-    const val SCRIM_CORNER = 8
+    /** D-272 (decision 411, direction A "Calm"): ONE soft fade from the top of Balance's night sky replaces decision
+     *  393's per-run scrims (each word on its own dark patch). Tok.bg is drawn over the curtains and the stars, the sky's
+     *  last layer and fixed to the screen like the sky, its alpha falling linearly from [VEIL_TOP] at the sky's top to
+     *  [VEIL_TOP] x [VEIL_SHAPE_MID] / [VEIL_SHAPE_TOP] at [VEIL_MID] of the fade, and to 0 at [VEIL_SHAPE_END] /
+     *  [VEIL_SHAPE_SCREEN] of the sky's height: the approved artboard's `.veil` (0.62 at the top, 0.40 at 55%, 0 at 560
+     *  of its 844), its shape kept. The top alpha is derived (.drafts/052/u5/sky_floors.py --272): the least at which
+     *  EVERY row of the sky holds text 7:1, textDim 4.5:1 and groundAccent 4.5:1 (the link) over its brightest
+     *  stacked-curtain pixel at `auroraBalanceCurtains`, with the most a star can still reach into a word's bounds through
+     *  the star mask, 8-bit: 0.56 (textDim 4.531 at 92 pt; 0.55 fails, 4.471). Every row, because the page scrolls over
+     *  the fixed fade and any word (a section label) can sit at any height. None at dawn ([VEIL_LIGHT]: the dawn page
+     *  keeps every floor bare, no stars). */
+    const val VEIL_TOP = 0.56
+    const val VEIL_LIGHT = 0.0
+    const val VEIL_MID = 0.55
+    const val VEIL_SHAPE_TOP = 0.62
+    const val VEIL_SHAPE_MID = 0.40
+    const val VEIL_SHAPE_END = 560.0
+    const val VEIL_SHAPE_SCREEN = 844.0
 
-    /** The scrim's alpha for this theme and mode: Balance's sky only (Aurora); a chip's words need less ([chip]). */
-    fun scrimAlpha(theme: AppTheme, dark: Boolean, chip: Boolean = false): Double = when {
+    /** The fade's top alpha for this theme and mode: Balance's night sky only (Aurora dark). */
+    fun veilTop(theme: AppTheme, dark: Boolean): Double = when {
         !shows(theme) -> 0.0
-        !dark -> SCRIM_ALPHA_LIGHT
-        chip -> SCRIM_ALPHA_CHIP
-        else -> SCRIM_ALPHA_DARK
+        !dark -> VEIL_LIGHT
+        else -> VEIL_TOP
     }
 
-    /** Each ring's own alpha, outermost first, so that drawn one over another (source-over) the alpha inside ring k
-     *  is [alpha] x smoothstep((k + 1) / rings): the core is exactly [alpha]. */
-    fun scrimRings(alpha: Double, rings: Int = SCRIM_RINGS): List<Double> {
-        var before = 0.0
-        return (0 until rings).map { k ->
-            val u = (k + 1).toDouble() / rings
-            val c = alpha * u * u * (3 - 2 * u)
-            (1 - (1 - c) / (1 - before)).also { before = c }
-        }
+    /** The fade's stops, top first: (fraction of the sky's height, alpha). Both phones draw exactly these, linear between
+     *  (a gradient of one colour, so premultiplied or not makes no difference). */
+    fun veilStops(top: Double): List<Pair<Double, Double>> {
+        val end = VEIL_SHAPE_END / VEIL_SHAPE_SCREEN
+        return listOf(0.0 to top, VEIL_MID * end to top * VEIL_SHAPE_MID / VEIL_SHAPE_TOP, end to 0.0)
     }
+
+    /** The fade's alpha at fraction [f] of the sky's height (the stops, linear between; 0 below the last). */
+    fun veilAlpha(top: Double, f: Double): Double {
+        val stops = veilStops(top)
+        if (f <= stops.first().first) return stops.first().second
+        for ((a, b) in stops.zipWithNext()) {
+            if (f <= b.first) return a.second + (b.second - a.second) * (f - a.first) / (b.first - a.first)
+        }
+        return 0.0
+    }
+
+    /** Decision 393's star mask, kept by D-272: the fade alone cannot hold a star (text keeps 7:1 over an unmasked
+     *  star's core only under a fade of 0.70, sky_floors.py --272), so every word run on the night sky is still a ZONE
+     *  ([starZone]): the stars are shaded out of its core (its bounds + [ZONE_PAD] dp), the mask falling to nothing over
+     *  [ZONE_FEATHER] dp ([starShade]). No scrim of its own any more. */
+    const val ZONE_PAD = 4
+    const val ZONE_FEATHER = 16
+
+    /** Whether word runs report zones: where the star field draws (Balance's night sky). */
+    fun zones(theme: AppTheme, dark: Boolean): Boolean = shows(theme) && dark
 
     /** Decision 393 (I2): the star mask. A star at ([x], [y]) keeps this share of its alpha: 1 minus the strongest mask
      *  of the words' [zones] (all in one frame, px). A zone's core is its bounds plus [pad], where the mask is 1 (no
@@ -204,25 +218,35 @@ object BalanceSky {
     fun blurMarginPx(sigma: Double, scalePx: Float): Int = ceil(3 * sigma * scalePx).toInt()
 }
 
-/** D-268: the hero's words (decision 364's prototype, version 13), one place; the twin of iOS's `BalanceHeroCopy`. */
+/** D-268, D-272 (decision 411, direction A "Calm"): the hero's words, one place; the twin of iOS's `BalanceHeroCopy`.
+ *  The kicker is one short line now that the context line says "across N groups" (decision 411's artboard). */
 object BalanceHeroCopy {
-    const val OWED = "You're owed, across all your groups"
-    const val OWE = "You owe, across all your groups"
-    const val MIXED = "Across all your groups"
-    /** Under each of the mixed state's two amounts (colour is never the only carrier; SPEC 11.2). */
-    const val OWED_WORD = "You're owed"
-    const val OWE_WORD = "You owe"
-    const val OWES_YOU_MOST = "Owes you the most"
-    const val YOU_OWE_MOST = "You owe the most"
-    const val SPENT = "Spent this month"
-    /** A row's group that core could not name (GroupInsightOut.groupName null): never its id. */
+    /** The kicker over the big number, and the word under each of the mixed state's two amounts (colour is never the
+     *  only carrier; SPEC 11.2). */
+    const val OWED = "You're owed"
+    const val OWE = "You owe"
+    /** The two facts' titles (decision 372's group rows, the artboard's words). */
+    const val OWES_YOU_MOST = "Owes you most"
+    const val YOU_OWE_MOST = "You owe most"
+    /** The context line's two parts: "across 3 groups" and "you spent $525.50 this month" (decision 373's read). */
+    const val ACROSS = "across"
+    const val SPENT_BEFORE = "you spent"
+    const val SPENT_AFTER = "this month"
+    /** The text link beside Settle up: "See all 3 groups"; with one group, "See your group". */
+    const val SEE_ALL = "See all"
+    const val SEE_ONE = "See your group"
+    /** A fact's group that core could not name (GroupInsightOut.groupName null): never its id. */
     const val A_GROUP = "A group"
     const val OPEN_GROUP = "Opens the group"
-    const val OPEN_SPENDING = "Opens Your spending"
+    const val OPEN_GROUPS = "Opens Groups"
     const val SETTLE_HINT = "Opens Settle up"
+
+    fun acrossLine(groups: Int) = "$ACROSS ${OverviewCopy.groups(groups)}"
+    fun spentLine(formatted: String) = "$SPENT_BEFORE $formatted $SPENT_AFTER"
+    fun seeAllLine(groups: Int) = if (groups == 1) SEE_ONE else "$SEE_ALL ${OverviewCopy.groups(groups)}"
 }
 
-/** D-268: the growing hero's decisions, pure (the shells draw them). The twin of iOS's `BalanceHero`. */
+/** D-268, D-272: the hero's decisions, pure (the shells draw them). The twin of iOS's `BalanceHero`. */
 object BalanceHero {
     enum class State { OWED, OWE, MIXED, SETTLED }
 
@@ -235,11 +259,12 @@ object BalanceHero {
         else -> State.MIXED
     }
 
+    /** D-272: one short kicker over the one big number. The mixed state has none (each of its two amounts carries its
+     *  own word, so a kicker would only repeat them) and the settled state none (its line says it). */
     fun kicker(state: State): String? = when (state) {
         State.OWED -> BalanceHeroCopy.OWED
         State.OWE -> BalanceHeroCopy.OWE
-        State.MIXED -> BalanceHeroCopy.MIXED
-        State.SETTLED -> null
+        State.MIXED, State.SETTLED -> null
     }
 
     /** The big amounts, in core's order: owed and owe draw core's first total; mixed the first total you get back and
@@ -251,117 +276,85 @@ object BalanceHero {
         State.SETTLED -> emptyList()
     }
 
-    /** Every other total, a chip each (today's "You get back ..." / "You owe ..."), in core's order. */
+    /** Every other total (currencies are never converted, so none is ever hidden), in core's order. D-272: drawn as one
+     *  quiet line under the big number (today's "You get back ..." / "You owe ..." words), where D-268 drew chips. */
     fun others(totals: List<CurrencyAmountOut>): List<CurrencyAmountOut> {
         val shown = amounts(totals)
         return totals.filter { t -> shown.none { it === t } }
     }
 
-    enum class Kind(val key: String) { OWED_MOST("owed"), OWE_MOST("owe"), SPENT("spent") }
+    enum class Kind(val key: String) { OWED_MOST("owed"), OWE_MOST("owe") }
 
-    /** One insight row: its kind (its motion key), its two lines, the amount (core's minor units, signed as core gave
-     *  them) and its currency; [groupId] for a group's row (the tap opens it). */
-    data class Row(val kind: Kind, val title: String, val value: String, val minor: Long, val currency: String, val groupId: String?)
+    /** D-272: one fact (decision 372's group row, amended by 380): its kind, its title, the group, the amount (core's
+     *  minor units, signed as core gave them), its currency and the group it opens. */
+    data class Fact(val kind: Kind, val title: String, val value: String, val minor: Long, val currency: String, val groupId: String)
 
-    /** The rows that have something to say, in the prototype's order. None when settled (one calm line). The group rows
-     *  are core's (decisions 372, 380); "Spent this month" is the Spending card's own read and view (decision 373),
-     *  only while the card is on Home and this month has something. */
-    fun rows(
-        state: State,
-        insights: OverviewInsightsOut?,
-        spent: CurrencySpendingOut?,
-        viewLabel: String,
-        spendingOnHome: Boolean,
-    ): List<Row> {
+    /** The facts that have something to say, owes-you first: core's (decisions 372, 380); a missing one leaves one fact
+     *  or none; none when settled. D-272: "Spent this month" is no longer a row (it is folded into the context line). */
+    fun facts(state: State, insights: OverviewInsightsOut?): List<Fact> {
         if (state == State.SETTLED) return emptyList()
-        val out = mutableListOf<Row>()
+        val out = mutableListOf<Fact>()
         insights?.owedMost?.let {
-            out += Row(Kind.OWED_MOST, BalanceHeroCopy.OWES_YOU_MOST, it.groupName ?: BalanceHeroCopy.A_GROUP, it.netMinor, it.currencyCode, it.groupId)
+            out += Fact(Kind.OWED_MOST, BalanceHeroCopy.OWES_YOU_MOST, it.groupName ?: BalanceHeroCopy.A_GROUP, it.netMinor, it.currencyCode, it.groupId)
         }
         insights?.oweMost?.let {
-            out += Row(Kind.OWE_MOST, BalanceHeroCopy.YOU_OWE_MOST, it.groupName ?: BalanceHeroCopy.A_GROUP, it.netMinor, it.currencyCode, it.groupId)
-        }
-        if (spendingOnHome && spent != null && spent.totalMinor != 0L) {
-            out += Row(Kind.SPENT, BalanceHeroCopy.SPENT, viewLabel, spent.totalMinor, spent.currencyCode, null)
+            out += Fact(Kind.OWE_MOST, BalanceHeroCopy.YOU_OWE_MOST, it.groupName ?: BalanceHeroCopy.A_GROUP, it.netMinor, it.currencyCode, it.groupId)
         }
         return out
     }
 
-    /** The amount a row draws: core's string of its size (the direction is the title's, the arrow's and the colour's;
-     *  no sign is added in the shell). */
-    fun shownMinor(row: Row): Long = abs(row.minor)
+    /** D-272: this month's spend is in the context line while the Spending card is on Home and the month has something
+     *  (decision 373's read: the card's own view, its first currency). */
+    fun spentShows(spent: CurrencySpendingOut?, spendingOnHome: Boolean): Boolean =
+        spendingOnHome && spent != null && spent.totalMinor != 0L
+
+    /** D-272: the context line's parts, joined by the theme's meta separator: the group count, then this month's spend
+     *  ([spentFormatted]: core's money string, null when [spentShows] is false). */
+    fun context(groups: Int, spentFormatted: String?): List<String> =
+        listOfNotNull(BalanceHeroCopy.acrossLine(groups), spentFormatted?.let { BalanceHeroCopy.spentLine(it) })
+
+    /** The amount a fact draws: core's string of its size (the direction is the title's, the dot's and the colour's; no
+     *  sign is added in the shell). */
+    fun shownMinor(fact: Fact): Long = abs(fact.minor)
 
     /** Settle up shows while there is something to settle (as the old hero button did). */
     fun settles(state: State): Boolean = state != State.SETTLED
 
-    /** The hero chip's film and edge on Balance's sky (Aurora), the prototype's: text at these alphas. */
-    fun chipFilm(dark: Boolean): Float = if (dark) 0.12f else 0.06f
-    fun chipEdge(dark: Boolean): Float = if (dark) 0.14f else 0.08f
-
-    /** The hero's measures, dp (the prototype's CSS px): the gap between its pieces, the extra above the rows and above
-     *  the chips, the rows' gap, a row's padding, its tile, corner and glyph, the chips' gap and padding, the touch
-     *  target of Settle up, the mixed amounts' gap. */
+    /** D-272: the hero's measures, dp (the approved artboard's CSS px): the extra above the kicker on top of the page
+     *  stack's 14 (the artboard's 44 from the top row), the gap under the kicker, the amount to the context line (its 4 +
+     *  6), the facts' top, gap, padding, corner and line gap, the dot and its gap, the actions' top and gap, the room
+     *  under the hero (with the stack's 14 and the label's 4, the artboard's 34 to "Your ledgers"), the mixed amounts'
+     *  gap. */
+    const val HERO_ABOVE = 30
     const val GAP = 4
-    const val ROWS_ABOVE = 10
-    const val CHIPS_ABOVE = 8
-    const val ROW_GAP = 8
-    const val ROW_PAD_X = 13
-    const val ROW_PAD_Y = 11
-    const val ROW_SPACING = 12
-    const val ROW_RADIUS = 16
-    const val TILE = 34
-    const val TILE_RADIUS = 11
-    const val GLYPH = 18
-    const val CHIP_GAP = 8
-    const val CHIP_PAD_X = 14
-    const val CHIP_PAD_Y = 10
-    const val CHIP_TARGET = 48
+    const val CONTEXT_ABOVE = 10
+    const val FACTS_ABOVE = 26
+    const val FACT_GAP = 10
+    const val FACT_PAD = 14
+    const val FACT_RADIUS = 18
+    const val FACT_LINE_GAP = 4
+    const val DOT = 6
+    const val DOT_GAP = 6
+    const val ACTIONS_ABOVE = 16
+    const val ACTION_GAP = 16
+    const val HERO_BELOW = 16
     const val TWO_GAP = 18
-    /** The big amount's tracking, em (the prototype's -0.03em). */
+    /** The big amount's tracking, em (the artboard's -1.8 px at 58, about -0.03 em). */
     const val AMOUNT_TRACKING = -0.03f
 }
 
-/** Decision 393 (388's scrim, per run): one word run on Balance's sky. The run reports its zone ([LocalWordZones]: the
- *  field shades the stars out of it) and sits on its own soft, borderless scrim, part of its layout (it moves with it):
- *  Tok.bg at [BalanceSky.scrimAlpha] (a chip's words: [chip]), its core [BalanceSky.SCRIM_PAD] dp past the node's
- *  bounds, fading over [BalanceSky.SCRIM_FEATHER] dp in [BalanceSky.scrimRings]. Put it on the run itself (a Text or a
- *  tight stack of them), never on a full-width block. Nothing where the alpha is 0 (Norse, Vardr Labs, dawn: no stars
- *  there either). The twin of iOS's `skyScrim`. */
-fun Modifier.skyScrim(dark: Boolean, chip: Boolean = false): Modifier = composed {
-    val alpha = BalanceSky.scrimAlpha(Appearance.theme, dark, chip)
-    if (alpha <= 0.0) return@composed Modifier
-    val colour = Tok.bg(dark)
-    val rings = remember(alpha) { BalanceSky.scrimRings(alpha) }
-    // Decision 393: the run reports its zone, so the field shades the stars under it. Behind a tab root's large title
-    // (the verify review's Minor 1) the scrim fades as the title folds and its zone goes once the title is under the bar,
-    // so nothing dark shows through the bar's glass.
-    val zones = LocalWordZones.current
-    val fold = LocalLargeTitleFold.current
+/** D-272 (decision 393's zone, its scrim gone): one word run on Balance's night sky reports its zone ([LocalWordZones]:
+ *  the field shades the stars out of it), so no star ever lies under a word; the soft fade from the top of the sky
+ *  ([BalanceSky.veilStops]) keeps the curtains under every word to its floor. Put it on the run itself (a Text or a tight
+ *  stack of them). Nothing where the field does not draw (Norse, Vardr Labs, dawn). The twin of iOS's `starZone()`. */
+fun Modifier.starZone(dark: Boolean): Modifier = composed {
+    if (!BalanceSky.zones(Appearance.theme, dark)) return@composed Modifier
+    val zones = LocalWordZones.current ?: return@composed Modifier
     val key = remember { Any() }
-    if (zones != null) DisposableEffect(zones) { onDispose { zones.rects.remove(key) } }
-    val report = if (zones == null) Modifier else Modifier.onGloballyPositioned { c ->
-        if (fold != null && fold() >= 1f) {
-            zones.rects.remove(key)
-        } else {
-            val r = Rect(c.positionInWindow(), c.size.toSize())
-            if (zones.rects[key] != r) zones.rects[key] = r
-        }
-    }
-    report.drawBehind {
-        val shown = if (fold == null) 1f else 1f - fold()
-        if (shown <= 0f) return@drawBehind
-        val pad = BalanceSky.SCRIM_PAD.dp.toPx()
-        val feather = BalanceSky.SCRIM_FEATHER.dp.toPx()
-        val corner = BalanceSky.SCRIM_CORNER.dp.toPx()
-        val last = rings.size - 1
-        for ((k, a) in rings.withIndex()) {
-            val out = feather * (last - k) / last
-            val grow = pad + out
-            drawRoundRect(
-                colour, topLeft = Offset(-grow, -grow), size = androidx.compose.ui.geometry.Size(size.width + 2 * grow, size.height + 2 * grow),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner + out), alpha = a.toFloat() * shown,
-            )
-        }
+    DisposableEffect(zones) { onDispose { zones.rects.remove(key) } }
+    Modifier.onGloballyPositioned { c ->
+        val r = Rect(c.positionInWindow(), c.size.toSize())
+        if (zones.rects[key] != r) zones.rects[key] = r
     }
 }
 
@@ -385,7 +378,7 @@ class EndAnchored(private val gapDp: Dp) : Arrangement.Vertical {
 }
 
 /** Decision 393 (I2): where Balance's words sit, so the star field shades its stars down there (and only there): each
- *  word run that wears [skyScrim] reports its bounds in window px, keyed by the run; the sky's draw reads them (a state
+ *  word run that wears [starZone] reports its bounds in window px, keyed by the run; the sky's draw reads them (a state
  *  read, so a scroll redraws the field even when the art is still). Provided once for the window, beside the art
  *  holder. The twin of iOS's `WordZonesKey` preference. */
 class WordZones {
@@ -411,8 +404,8 @@ class BalanceStars(
         val c = BalanceScene.STAR_COLOUR
         val colour = Color(c.r, c.g, c.b)
         val thick = BalanceScene.FLARE_THICKNESS.toFloat().dp.toPx()
-        val pad = BalanceSky.SCRIM_PAD.dp.toPx()
-        val feather = BalanceSky.SCRIM_FEATHER.dp.toPx()
+        val pad = BalanceSky.ZONE_PAD.dp.toPx()
+        val feather = BalanceSky.ZONE_FEATHER.dp.toPx()
         for (s in BalanceScene.STARS) {
             val x = size.width * s.x.toFloat()
             val y = size.height * s.y.toFloat()
@@ -429,6 +422,23 @@ class BalanceStars(
                 drawRect(colour, topLeft = Offset(x - thick / 2f, y - half), size = androidx.compose.ui.geometry.Size(thick, half * 2f), alpha = f.coerceAtMost(1f))
             }
         }
+    }
+}
+
+/** D-272 (decision 411): the soft fade from the top of Balance's night sky: Tok.bg at [BalanceSky.veilStops] of [top],
+ *  top to bottom of the sky (the art's bled area: the whole window, the frame the curtains are posed in). Its brush is
+ *  built once per height, never per frame. The twin of iOS's `BalanceVeil`. */
+class BalanceVeil(private val top: Double, private val colour: Color) {
+    private var height = -1f
+    private var brush: Brush = SolidColor(Color.Transparent)
+
+    fun brush(heightPx: Float): Brush {
+        if (heightPx != height) {
+            height = heightPx
+            val stops = BalanceSky.veilStops(top).map { (f, a) -> f.toFloat() to colour.copy(alpha = a.toFloat()) }
+            brush = Brush.verticalGradient(*stops.toTypedArray(), startY = 0f, endY = heightPx)
+        }
+        return brush
     }
 }
 

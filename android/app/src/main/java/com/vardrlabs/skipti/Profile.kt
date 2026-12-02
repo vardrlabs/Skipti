@@ -483,7 +483,7 @@ fun HomeGreeting(vaultPath: String, dark: Boolean, run: Modifier = Modifier) {
         now.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
     }
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }) {
-        // D-268 (decision 393): [run] on each line (Balance's sky: its own star zone and scrim).
+        // D-268 (decision 393), D-272: [run] on each line (Balance's night sky: its own star zone).
         Text(Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp), modifier = run)
         Text(Greeting.line(now.hour, name), style = GreetingStyle.style(dark), modifier = run)
     }

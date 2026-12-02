@@ -172,8 +172,9 @@ final class HomePartsTests: XCTestCase {
         let body = try slice(try appSource("OverviewScreen.swift"), from: "struct OverviewScreen: View {",
                              to: "private func loadUsername()")
         var last = body.startIndex
-        // D-268 (amended on purpose): the growing hero in the old hero's place.
-        for anchor in ["HomeGreeting(", "growingHero(overview)", "section(LedgerCopy.title)", "LedgerGrid(", "LatelyCard(",
+        // D-268 (amended on purpose): the growing hero in the old hero's place. D-272 (amended on purpose): the greeting is
+        // the page's headline (`headline`, HomeGreeting inside it), its first child.
+        for anchor in ["                        headline\n", "growingHero(overview)", "section(LedgerCopy.title)", "LedgerGrid(", "LatelyCard(",
                        "section(OverviewCopy.people)"] {
             XCTAssertEqual(count(body, anchor), 1, "once: \(anchor)")
             guard let found = body.range(of: anchor, range: last..<body.endIndex) else {
@@ -193,18 +194,20 @@ final class HomePartsTests: XCTestCase {
         XCTAssertFalse(overview.contains("\"By group\""), "By group's copy")
     }
 
-    /// Design 2's who-owes line under the amount is gone: D-268 (amended on purpose, decision 364) gives the hero its
-    /// insight rows instead (core's group rows and the month's spending, BalanceSkyTests), and Settle up stays, as a chip
-    /// (decision 376). The hero's dim in the card themes is unchanged. Android's twin is `the_hero_names_who_owes`.
+    /// Design 2's who-owes line under the amount is gone: D-268 (amended on purpose, decision 364) gave the hero its
+    /// insight rows instead; D-272 (amended on purpose, decision 411) makes them the two facts (core's group rows,
+    /// BalanceSkyTests) and the month's spending part of the context line; Settle up stays, a filled pill. The hero is on
+    /// the page's own ground in every theme (no card, so no on-hero dim). Android's twin is `the_hero_names_who_owes`.
     func testTheHeroNamesWhoOwes() throws {
         let source = try appSource("OverviewScreen.swift")
         XCTAssertEqual(count(source, "private func hero("), 0, "the old hero is gone")
-        let hero = try slice(source, from: "private func growingHero(", to: "private var heroRows:")
+        let hero = try slice(source, from: "private func growingHero(", to: "private var heroFacts:")
         XCTAssertEqual(count(hero, "WhoOwes.parts("), 0, "no who-owes line")
-        XCTAssertTrue(hero.contains("let rows = heroRows"), "the rows instead")
-        XCTAssertTrue(source.contains("return BalanceHero.rows(BalanceHero.state(overview.totals), insights: insights, spent: spending?.out.currencies.first,"))
-        XCTAssertTrue(hero.contains("Tokens.onHero.opacity(0.82)"), "the hero's dim")
-        XCTAssertTrue(hero.contains("Button(action: onSettle) { Text(verbatim: OverviewCopy.settleUp) }"), "Settle up stays")
+        XCTAssertTrue(hero.contains("let facts = heroFacts"), "the facts instead")
+        XCTAssertTrue(source.contains("return BalanceHero.facts(BalanceHero.state(overview.totals), insights: insights)"))
+        XCTAssertTrue(hero.contains("BalanceHero.context(groups: groups.count, spent: spentText)"), "the context line")
+        XCTAssertFalse(hero.contains("Tokens.onHero"), "the page's inks in every theme")
+        XCTAssertTrue(hero.contains("Button(OverviewCopy.settleUp, action: onSettle)"), "Settle up stays")
     }
 
     /// L52, L54: the Look Book's card: the tile and name in a row, the line, the small meter, on the glass card; the
@@ -320,7 +323,8 @@ final class HomePartsTests: XCTestCase {
     /// Home's modifiers that hang on its always-present container (the ZStack, CLAUDE.md 10.1): the text between the
     /// container's title mode and its task, outside every branch a sync can flip.
     private func homeContainerModifiers() throws -> String {
-        try slice(try appSource("OverviewScreen.swift"), from: ".navigationBarTitleDisplayMode(.large)\n",
+        // D-272 (amended on purpose): Balance's title mode is inline (decision 411: no large title).
+        try slice(try appSource("OverviewScreen.swift"), from: ".navigationBarTitleDisplayMode(.inline)\n",
                   to: ".task(id: SyncStatus.shared.revision)")
     }
 

@@ -30,7 +30,8 @@ object LucideStroke {
  * the nav bar tints them with Tok.accent.
  *
  * No icon dependency is added: these are built with ui-graphics'
- * PathParser over the path strings in [PATHS]: twenty-six drawings since D-268
+ * PathParser over the path strings in [PATHS]: twenty-three drawings since D-266 (D-268's three, the Balance hero's rows,
+ * went with those rows in D-272)
  * (the tab bar's six first, D-179; the rest added since, each named in NOTICE).
  */
 object TabIcons {
@@ -177,13 +178,6 @@ object TabIcons {
             "M10.268 21a2 2 0 0 0 3.464 0",
             "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326",
         ),
-        // D-268: read 2026-12-01 from upstream (lucide-static v1.59.0 icons/arrow-up.svg, arrow-down.svg, calendar.svg),
-        // their paths verbatim in upstream's order; calendar's <rect x=3 y=3 width=18 height=18 rx=2> written as SVG 2's
-        // equivalent path (as `lock` writes its rect). All three are on Lucide's Feather-derived list: ISC and MIT
-        // (NOTICE). The same bytes as iOS's LucideGlyph (ThemeArtTest compares).
-        "arrow-up" to listOf("m5 12 7-7 7 7", "M12 19V5"),
-        "arrow-down" to listOf("M12 5v14", "m19 12-7 7-7-7"),
-        "calendar" to listOf("M8 2v3", "M16 2v3", "M5 3 L19 3 A2 2 0 0 1 21 5 L21 19 A2 2 0 0 1 19 21 L5 21 A2 2 0 0 1 3 19 L3 5 A2 2 0 0 1 5 3 Z", "M3 9h18"),
     )
 
     /** Balance: lucide `wallet`, verbatim. */
@@ -249,15 +243,8 @@ object TabIcons {
     /** D-266 (decision 353): the notifications step after sign-in: lucide `bell`, verbatim. */
     val Bell: ImageVector by lazy { lucide("bell", *PATHS.getValue("bell").toTypedArray()) }
 
-    /** D-268 (decision 364): the Balance hero's rows: "Owes you the most" (lucide `arrow-up`), "You owe the most"
-     *  (`arrow-down`), "Spent this month" (`calendar`), verbatim. */
-    val ArrowUp: ImageVector by lazy { lucide("arrow-up", *PATHS.getValue("arrow-up").toTypedArray()) }
-    val ArrowDown: ImageVector by lazy { lucide("arrow-down", *PATHS.getValue("arrow-down").toTypedArray()) }
-    val Calendar: ImageVector by lazy { lucide("calendar", *PATHS.getValue("calendar").toTypedArray()) }
-
-    /** Account: lucide `user-round`, verbatim (its circle, cx 12 cy 8 r 5, as the arc path). NOTICE names twenty-six
-     *  drawings since D-268 (D-216's set, `sparkles`, `chart-pie`, `pin`, `bell`, `arrow-up`, `arrow-down` and
-     *  `calendar`). */
+    /** Account: lucide `user-round`, verbatim (its circle, cx 12 cy 8 r 5, as the arc path). NOTICE names twenty-three
+     *  drawings since D-266 (D-216's set, `sparkles`, `chart-pie`, `pin` and `bell`). */
     val UserRound: ImageVector by lazy { lucide("user-round", *PATHS.getValue("user-round").toTypedArray()) }
 
     /** Expenses: lucide `receipt`, verbatim. */

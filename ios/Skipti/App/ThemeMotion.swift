@@ -1216,6 +1216,8 @@ struct PageArt: View {
                             // (decision 388: iOS's glass always blurs the art behind it), shaded out of the words' zones.
                             if balance && dark {
                                 BalanceStars.draw(&ctx, size, t, still: still, strength: BalanceSky.starStrength, zones: local)
+                                // D-272 (decision 411): the one soft fade from the sky's top, over the curtains and stars.
+                                BalanceVeil.draw(&ctx, size, top: BalanceSky.veilTop(theme, dark: dark))
                             }
                         }
                     }
