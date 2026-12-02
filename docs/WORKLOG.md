@@ -10,7 +10,22 @@ Newest session log entries go at the bottom.
 
 ---
 
-## NOW: 2026-12-02 (session 15 CLOSED at 80% context; next = session 16, opener `.drafts/stop/opus-opener-11.md`)
+## NOW: 2026-12-01 (session 16, Opus controller: 0.5.2's second build session; opener `.drafts/stop/opus-opener-11.md`)
+
+**THE FOUNDER IS AWAY (decision 366):** no pop-ups; decide on evidence, record in DECISIONS-TAKEN ("Session 16"
+block), tell him when he is back. Deploys, console changes, anything public, money: queued for his yes in chat.
+Checks (read only): tree clean on d266-approval-ask (4 commits, unpushed); no simulator or emulator running; 166 GB
+free; CodeQL green on main; not yet 12-15 (no CVE read).
+- U3 D-266: twin review Needs fixes (0 C, 4 I, 7 m; `.drafts/052/u3/review.md`); decisions 368 to 371; fix wave
+  57c98a2a + aa1bcee5 (JVM 1295/0, iOS 1092/0, 19 sabotage); hint "You can change this later." (369: iOS Settings has
+  no Notifications entry after Not now, photographed). Verify review + full gate running; then records, merge, push.
+- U4 D-267: core task DONE + Approved (ebd92a68 in `.drafts/052/wt/d267`; decisions 377 to 379); Android brief ready.
+- U5 D-268: plan `.drafts/052/u5/plan.md` (decisions 372 to 376, 380, 381); core insights DONE + Approved (f64c7a40 in
+  `.drafts/052/wt/d268`); art tables task running there.
+- U4 D-267 stop point RESOLVED (decision 367): "When?" sets the creation's existing `timestampMs`; Edit shows it read
+  only (revisions refuse unknown fields). No wire change.
+
+## (previous) NOW: 2026-12-02 (session 15 CLOSED at 80% context; next = session 16, opener `.drafts/stop/opus-opener-11.md`)
 
 **HANDOFF 2026-12-02 (newest; READ FIRST).** Main is eecd68eb (pushed, clean): D-264 and D-265 merged and recorded.
 The checkout is on branch `d266-approval-ask` (3 code commits + 1 records commit, NOT merged, NOT pushed).
