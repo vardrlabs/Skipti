@@ -2270,15 +2270,26 @@ R7. Source: each unit's report, `.drafts/fable/pass-051/dNNN/report.md`.
   hand (not NavigationStack pushes), so page 1 to page 2 can be a cut under the travelling amount, an edit can open on
   page 3 with Cancel on every page, and the travel draws over both pages; the screen owns its bar's Cancel; the title is
   inline, as Android's step bar (Add or Edit expense leave the large-title list, amended); Back is Lucide's chevron in
-  `groundAccent`, labelled "Back" for VoiceOver only; Who's in rows are one toggle element to VoiceOver; changing the
+  the label colour (Corrected in D-267's fix wave: it was `groundAccent`, unlike Android's and D-217's bar chevron),
+  labelled "Back" for VoiceOver only; Who's in rows are one toggle element to VoiceOver; changing the
   split kind starts its entries afresh, the same kind keeps them; the note's help and the result line break greedily;
   a tap anywhere on a field takes the keyboard; recents are read with the ledger and again at each Next and Add another;
   the page 1 amount scales like a large title; the finish line's figures are tabular through the type system; the day
   picker's first weekday follows the phone's locale (Android's too). Twin differences recorded, not hidden: iOS 26
   draws its own soft scroll edge where Android fills the bar's ground; the finish sits in the + sheet (iOS presents Add
-  as a sheet); at the largest sizes iOS shrinks an amount or a two-line label where Android ellipsises (an amount is
-  never cut); iOS's largest size (AX5) is beyond Android's 2.0 and can break a tile name mid-word there (compared at AX2
+  as a sheet); at the largest sizes both phones shrink an amount (to 0.5) and a two-line label (to 0.6), never cut it
+  (Corrected in D-267's fix wave: Android clipped them with no ellipsis, which the twin review found); iOS's largest size (AX5) is beyond Android's 2.0 and can break a tile name mid-word there (compared at AX2
   they match); Add keeps a VoiceOver hint Android lacks (to be added on Android in the fix wave). Status: in D-267.
+- **391 (D-267, mine; the twin review's triage):** fixed in the wave: Android gets decision 387's held Add for a blank
+  Percent row and one share for anyone brought into Shares (tapped back in, made the payer, or after a ledger change, a
+  new group or a reload), with twin tests and sabotage; iOS's chevron in the label colour; Android auto-sizes the card
+  amount and two-line labels as iOS does; Android's step words ("1 of 3") capped at 20 as iOS's; a quick second tap on
+  Next cannot land on page 2's Add (both phones: a page change takes the next tap only after it settles); page 2 shows
+  why Add is held (the same problem line page 3 shows); both phones announce category tiles the same way (a button with
+  its selected state) and the same lines; Android gets iOS's VoiceOver-style hint on Add; Edit no longer computes an
+  unused time; the stale test name corrected. Recorded as departures from prototype version 6: the split's how-words
+  ("by shares", "by adjustment": the measured widths) and the finish without its fade-in (the done check is the one
+  moment, D-239). Status: in D-267's fix wave.
 
 ### Siri and Gemini, 210 to 213: your answers (pop-up, 2026-10-21)
 
