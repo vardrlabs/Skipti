@@ -453,6 +453,20 @@ class KeyBoundLockTest {
         assertFalse(KeyHolder.shared.isHeld)
     }
 
+    /** The look found it: a lock the timer closed in the background asked its prompt from there, which ended at once
+     *  as "Not unlocked", so the person came back to no prompt. The lock screen now asks on each front, while resumed. */
+    @Test
+    fun the_lock_screen_asks_only_on_a_front_while_resumed() {
+        val before = AppLock.fronts
+        AppLock.resumed = true
+        assertEquals("a resume is a front", before + 1, AppLock.fronts)
+        AppLock.resumed = false
+        assertEquals("a pause is not", before + 1, AppLock.fronts)
+        val screen = src("AppLock.kt").substringAfter("fun AppLockScreen() {").substringBefore("\n}\n")
+        assertTrue("LaunchedEffect(AppLock.fronts) { if (AppLock.resumed) AppLock.unlock(context) }" in screen)
+        assertFalse("LaunchedEffect(Unit) { AppLock.unlock(context) }" in screen)
+    }
+
     @Test
     fun the_background_close_follows_the_timeout() {
         assertEquals(0L, AppLockRules.closesAfterMs(LockTimeout.IMMEDIATELY, true))

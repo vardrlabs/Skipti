@@ -20,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -262,8 +263,18 @@ object AppLock {
     private var prompting = false
 
     /** D-269: the activity is between onResume and onPause. An unlock brings the cloud back at once only then (onResume
-     *  does it otherwise, once SKIPTI is unlocked). */
+     *  does it otherwise, once SKIPTI is unlocked). Each resume counts a front ([fronts]). */
     @Volatile var resumed = false
+        set(value) {
+            field = value
+            if (value) fronts++
+        }
+
+    /** D-269 look: how many times SKIPTI came to the front. The lock screen's own prompt is keyed on it and asked only
+     *  while resumed: a lock that closed in the background (the timer) draws its screen there, and a prompt asked from
+     *  the background ends at once as "Not unlocked", so the person came back to no prompt. */
+    var fronts by mutableIntStateOf(0)
+        private set
 
     // D-269 Task 2: what closing and opening the lock reach. The JVM tests swap them; the app never does.
     internal var holder: KeyHolder = KeyHolder.shared
@@ -482,7 +493,8 @@ fun AppLockScreen() {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { AppLock.unlock(context) }
+    // D-269 look: asked on each front while resumed, never from the background (where the timer can close the lock).
+    LaunchedEffect(AppLock.fronts) { if (AppLock.resumed) AppLock.unlock(context) }
     Column(
         Modifier
             .fillMaxSize()
