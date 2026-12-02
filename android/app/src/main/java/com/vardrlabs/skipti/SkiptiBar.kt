@@ -388,12 +388,15 @@ private val LocalTabRootFillPx = compositionLocalOf { 0 }
 
 /** A tab root's state (loading, error, empty) that fills the free space under the title and centres its own content:
  *  use it on the state's box, whose `contentAlignment` is Center. Hidden for the one frame before the space is
- *  measured. Only meaningful inside [TabRootScaffold]. */
+ *  measured ([hideUnmeasured]). Only meaningful inside [TabRootScaffold]. D-268 fix wave (decision 393, M4): Balance's
+ *  whole page column takes it to end a short page on its scene, and must not vanish for that frame (at worst the scene
+ *  sits under the content for one frame before it moves to the foot), so it passes false. */
 @Composable
-fun Modifier.fillRemainingHeight(): Modifier {
+fun Modifier.fillRemainingHeight(hideUnmeasured: Boolean = true): Modifier {
     val px = LocalTabRootFillPx.current
     val height = with(LocalDensity.current) { px.coerceAtLeast(0).toDp() }
-    return this.fillMaxWidth().heightIn(min = height).graphicsLayer { alpha = if (px >= 0) 1f else 0f }
+    val filled = this.fillMaxWidth().heightIn(min = height)
+    return if (hideUnmeasured) filled.graphicsLayer { alpha = if (px >= 0) 1f else 0f } else filled
 }
 
 /** The bar's ground and the hairline under it, faded in once scrolled. D-220 (L-D217-3): the ground is the tab bar's

@@ -854,7 +854,8 @@ class SkiptiBarTest {
         assertTrue(bar.contains("Box(Modifier.fillMaxSize().onSizeChanged { viewportPx = it.height })"))
         assertTrue(bar.contains("contentTop = it.positionInParent().y.roundToInt()"))
         assertTrue(bar.contains("LocalTabRootFillPx provides fillPx"))
-        assertTrue(bar.contains("fun Modifier.fillRemainingHeight(): Modifier"))
+        // D-268 fix wave (decision 393, M4, amended on purpose): the hiding is the default; Balance's page column opts out.
+        assertTrue(bar.contains("fun Modifier.fillRemainingHeight(hideUnmeasured: Boolean = true): Modifier"))
         assertTrue(bar.contains(".heightIn(min = height)"))
         assertTrue(bar.contains("alpha = if (px >= 0) 1f else 0f"))
     }

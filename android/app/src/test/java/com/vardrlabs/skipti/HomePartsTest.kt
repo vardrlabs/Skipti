@@ -7,7 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.skipti_core.CurrencyAmountOut
-import uniffi.skipti_core.PersonNetOut
 import uniffi.skipti_core.SettledProgressOut
 import uniffi.skipti_core.SkiptiKeystore
 import uniffi.skipti_core.SkiptiVault
@@ -25,34 +24,9 @@ class HomePartsTest {
         AppDate.bestPattern = { locale, skeleton -> android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton) }
     }
 
-    private fun p(name: String, code: String, net: Long) = PersonNetOut(name, code, net, emptyList())
-    private val stub: (Long, String) -> String = { minor, _ -> "$minor" }
 
-    /** art.out 36, A to F; F (nobody in the hero's currency) is the negative. Never more than two parts. */
-    @Test
-    fun who_owes_goldens() {
-        val cases = listOf(
-            Triple("A", listOf(p("Meera", "INR", 180000), p("Sam", "INR", -56000)), listOf("Meera owes you 180000", "you owe Sam 56000")),
-            Triple("B", listOf(p("Sam", "INR", -90000), p("Meera", "INR", 20000)), listOf("You owe Sam 90000", "Meera owes you 20000")),
-            Triple(
-                "C", listOf(p("Asha", "INR", 50000), p("Ravi", "INR", 40000), p("Sam", "INR", 1000)),
-                listOf("Asha owes you 50000", "Ravi owes you 40000"),
-            ),
-            Triple("D", listOf(p("Lea", "EUR", 9000), p("Meera", "INR", 180000)), listOf("Meera owes you 180000")),
-            Triple("E", listOf(p("Meera", "INR", -2500)), listOf("You owe Meera 2500")),
-            Triple("F", listOf(p("Lea", "EUR", 9000)), emptyList()),
-        )
-        for ((name, people, want) in cases) {
-            val got = WhoOwes.parts(people, "INR", stub)
-            assertEquals("case $name", want, got)
-            assertTrue("case $name: at most two", got.size <= WhoOwes.LIMIT)
-        }
-        assertEquals(2, WhoOwes.LIMIT)
-        // No hero currency (the settled hero): no line.
-        assertEquals(emptyList<String>(), WhoOwes.parts(listOf(p("Meera", "INR", 180000)), null, stub))
-        // The amount is the magnitude, formatted in the person's currency.
-        assertEquals(listOf("You owe Sam INR:56000"), WhoOwes.parts(listOf(p("Sam", "INR", -56000)), "INR") { m, c -> "$c:$m" })
-    }
+    // D-268 fix wave (decision 393, M3): the who-owes goldens (art.out 36, A to F) went with `WhoOwes`: they pinned the
+    // old hero's who-owes line (D-223 Q4 a), which D-268's growing hero replaced with core's rows; nothing drew it.
 
     /** art.out 35: ms since the change to words; a negative delta reads as now; a week or more is the date. */
     @Test
@@ -129,15 +103,10 @@ class HomePartsTest {
         assertEquals("Flat 4B, Settled, 100% settled", LedgerCards.spoken("Flat 4B", LedgerLine.Settled, 10000u))
     }
 
-    /** views-extra 3: a zero net is skipped by the who-owes line (so the next person's "You owe" keeps its capital) and
-     *  reads as settled on a ledger card. No golden above has a zero. */
+    /** views-extra 3: a zero net reads as settled on a ledger card. (D-268 fix wave, M3: its who-owes half went with
+     *  `WhoOwes`.) */
     @Test
     fun a_zero_net_is_nobody_owing() {
-        assertEquals(
-            listOf("You owe Meera 100"),
-            WhoOwes.parts(listOf(p("Zed", "INR", 0), p("Meera", "INR", -100)), "INR", stub),
-        )
-        assertEquals(emptyList<String>(), WhoOwes.parts(listOf(p("Zed", "INR", 0)), "INR", stub))
         assertEquals(LedgerLine.Settled, LedgerCards.line(listOf(CurrencyAmountOut("INR", 0))))
         assertEquals(LedgerLine.Settled, LedgerCards.line(listOf(CurrencyAmountOut("INR", 0), CurrencyAmountOut("EUR", 500))))
     }
@@ -286,9 +255,6 @@ class HomePartsTest {
         assertEquals("72% settled", LedgerCopy.settledPercent(72))
         assertEquals("Could not load the ledger", LedgerCopy.LOAD_ERROR)
         assertEquals("Lately", LatelyCopy.TITLE)
-        assertEquals("Meera owes you ₹1,800.00", OverviewCopy.owesYou("Meera", "₹1,800.00"))
-        assertEquals("You owe Sam ₹560.00", OverviewCopy.youOwe("Sam", "₹560.00", first = true))
-        assertEquals("you owe Sam ₹560.00", OverviewCopy.youOwe("Sam", "₹560.00", first = false))
         assertEquals("Settled", OverviewCopy.SETTLED_SHORT)
         val src = java.io.File("src/main/java/com/vardrlabs/skipti/HomeParts.kt").readText()
         assertTrue("no em dash", '\u2014' !in src)  // em-dash-ok: the escape builds the dash this test asserts is absent
@@ -336,13 +302,10 @@ class HomePartsTest {
             swiftStrings(block(swift, "static func text(")),
             kotlinStrings(block(kotlin, "fun text(")),
         )
-        val both = swift + "\n" + overview
+        // D-268 fix wave (M3): `OverviewCopy.owesYou` / `youOwe` (the who-owes line's words) are gone from both shells.
         for (fn in listOf("owesYou", "youOwe")) {
-            assertEquals(
-                "OverviewCopy.$fn",
-                swiftStrings(block(both, "static func $fn(")),
-                kotlinStrings(block(kotlin, "fun OverviewCopy.$fn(")),
-            )
+            assertFalse("Swift's OverviewCopy.$fn is gone", "static func $fn(" in swift + "\n" + overview)
+            assertFalse("Kotlin's OverviewCopy.$fn is gone", "fun OverviewCopy.$fn(" in kotlin)
         }
         // The pinned words, so a change on both sides at once still fails here.
         assertTrue(swiftStrings(block(swift, "enum LedgerCopy {")).containsAll(listOf("Your ledgers", "Owed", "You owe", "{}% settled")))
@@ -586,7 +549,8 @@ class HomePartsTest {
         assertTrue("the tab root's sides", "padding(start = 16.dp, end = 16.dp," in kt("SkiptiBar.kt"))
         assertTrue("iOS's", "        .padding(16)\n        .frame(maxWidth: .infinity, maxHeight: .infinity)" in swift("HomeParts.swift"))
         // Balance's own empty title takes the same role and size.
-        assertTrue("Text(title, style = Type.name(dark, TypeScale.emptyTitle.toInt()))" in fn("OverviewTab.kt", "private fun EmptyHome("))
+        // D-268 fix wave (decision 393, amended on purpose): with its own star zone and scrim on Balance's sky.
+        assertTrue("Text(title, style = Type.name(dark, TypeScale.emptyTitle.toInt()), modifier = Modifier.skyScrim(dark))" in fn("OverviewTab.kt", "private fun EmptyHome("))
     }
 
     /** Design 8 (L-D217-1): the plain Groups card's spacing is iOS's, from the one table, and its row has no 48 dp floor
@@ -702,8 +666,9 @@ class HomePartsTest {
         assertTrue("iosOrnamentSpacing = if (emptyHome) HomeEmpty.SPACING else BarDecisions.CONTENT_SPACING," in overviewScreen())
         // D-249: only "Add your name" is an empty state now (with no group yet the hero asks, in the page's stack).
         assertTrue("val emptyHome = needsName\n" in overviewScreen())
-        // D-268 (decision 388, amended on purpose): the empty state's stack carries Balance's sky scrim.
-        assertTrue("Column(Modifier.skyScrim(dark), verticalArrangement = Arrangement.spacedBy(HomeEmpty.SPACING.dp))" in fn("OverviewTab.kt", "private fun EmptyHome("))
+        // D-268 (decision 388, amended on purpose): the empty state's stack carried Balance's sky scrim; decision 393
+        // (amended on purpose): each of its words carries its own, the stack none.
+        assertTrue("Column(verticalArrangement = Arrangement.spacedBy(HomeEmpty.SPACING.dp))" in fn("OverviewTab.kt", "private fun EmptyHome("))
     }
 
     /** D-223 follow-up (R2): Norse Expenses with rows hands over from the ornament with iOS's list stack spacing (12,

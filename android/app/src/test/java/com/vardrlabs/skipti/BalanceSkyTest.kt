@@ -62,7 +62,7 @@ class BalanceSkyTest {
         // The prototype's own words (decision 364), verbatim.
         assertEquals("You're owed, across all your groups", BalanceHeroCopy.OWED)
         assertEquals("You owe, across all your groups", BalanceHeroCopy.OWE)
-        assertEquals(OverviewCopy.ACROSS, BalanceHeroCopy.MIXED)
+        assertEquals("Across all your groups", BalanceHeroCopy.MIXED)
         assertEquals("Owes you the most", BalanceHeroCopy.OWES_YOU_MOST)
         assertEquals("You owe the most", BalanceHeroCopy.YOU_OWE_MOST)
         assertEquals("Spent this month", BalanceHeroCopy.SPENT)
@@ -90,11 +90,13 @@ class BalanceSkyTest {
         assertEquals(0.14f, BalanceHero.chipEdge(true), 0f)
         assertEquals(0.08f, BalanceHero.chipEdge(false), 0f)
         val sky = swiftNumbers(swiftEnum("BalanceSky"))
-        // Decision 388: the stars at the prototype's strength and the scrim's values, both shells.
+        // Decision 388: the stars at the prototype's strength and the scrim's values, both shells (decision 393's values:
+        // the per-run scrim, the chips' lighter one, the zone's pad and feather; amended on purpose).
         assertEquals(
             mapOf(
                 "starStrength" to BalanceSky.STAR_STRENGTH, "noBlurStarStrength" to BalanceSky.NO_BLUR_STAR_STRENGTH,
-                "scrimAlphaDark" to BalanceSky.SCRIM_ALPHA_DARK, "scrimAlphaLight" to BalanceSky.SCRIM_ALPHA_LIGHT,
+                "scrimAlphaDark" to BalanceSky.SCRIM_ALPHA_DARK, "scrimAlphaChip" to BalanceSky.SCRIM_ALPHA_CHIP,
+                "scrimAlphaLight" to BalanceSky.SCRIM_ALPHA_LIGHT,
                 "scrimPad" to BalanceSky.SCRIM_PAD.toDouble(), "scrimFeather" to BalanceSky.SCRIM_FEATHER.toDouble(),
                 "scrimRings" to BalanceSky.SCRIM_RINGS.toDouble(), "scrimCorner" to BalanceSky.SCRIM_CORNER.toDouble(),
                 "side" to BalanceSky.SIDE.toDouble(),
@@ -189,13 +191,22 @@ class BalanceSkyTest {
         assertFalse("Your spending over Balance", TabPage(HomeTab.BALANCE, null, SpendingOpen.CARD).balanceRoot)
         assertFalse("another tab", TabPage(HomeTab.GROUPS, null, null).balanceRoot)
         // Decision 388: the scrim on Aurora's night sky alone (no stars at dawn; Norse and Vardr Labs draw their own art).
-        assertEquals(0.80, BalanceSky.scrimAlpha(AppTheme.AURORA, dark = true), 0.0)
+        // Decision 393 (amended on purpose): the per-run scrim 0.50, a chip's words 0.14, none elsewhere.
+        assertEquals(0.50, BalanceSky.scrimAlpha(AppTheme.AURORA, dark = true), 0.0)
+        assertEquals(0.14, BalanceSky.scrimAlpha(AppTheme.AURORA, dark = true, chip = true), 0.0)
         assertEquals(0.0, BalanceSky.scrimAlpha(AppTheme.AURORA, dark = false), 0.0)
+        assertEquals(0.0, BalanceSky.scrimAlpha(AppTheme.AURORA, dark = false, chip = true), 0.0)
         assertEquals(0.0, BalanceSky.scrimAlpha(AppTheme.NORSE, dark = true), 0.0)
-        assertEquals(0.0, BalanceSky.scrimAlpha(AppTheme.VARDR, dark = true), 0.0)
+        assertEquals(0.0, BalanceSky.scrimAlpha(AppTheme.VARDR, dark = true, chip = true), 0.0)
         // The prototype's stars where the glass blurs the art, the measured strength where it cannot (below API 31).
         assertEquals(1.0, BalanceSky.starStrength(glassBlurs = true), 0.0)
-        assertEquals(0.54, BalanceSky.starStrength(glassBlurs = false), 0.0)
+        assertEquals(0.47, BalanceSky.starStrength(glassBlurs = false), 0.0)
+        // Decision 393 (I1): Balance's night curtains at their own strength, every other page and every dawn the page's.
+        assertEquals("auroraBalanceCurtains", PageSky.BALANCE.curtainKey(dark = true))
+        assertEquals("auroraDarkPageCurtains", PageSky.PAGE.curtainKey(dark = true))
+        assertEquals("auroraLightPageCurtains", PageSky.BALANCE.curtainKey(dark = false))
+        assertEquals("auroraLightPageCurtains", PageSky.PAGE.curtainKey(dark = false))
+        assertEquals(0.71, Strength.METRICS.getValue("auroraBalanceCurtains"), 0.0)
         // The shell picks the tab's sky, and a sliding page its own.
         val root = kt("AppRoot.kt")
         assertTrue("val shellSky = BalanceSky.sky(TabPage(selectedTab, openGroup, spendingOpen).balanceRoot)" in root)
@@ -204,7 +215,7 @@ class BalanceSkyTest {
         val motion = kt("ThemeMotion.kt")
         val ground = motion.substringAfter("private fun Modifier.curtainsGround(").substringBefore("\n}\n")
         assertTrue("val starStrength = if (dark && !balance) Strength.of(\"auroraDarkPageStars\") else 0f" in ground)
-        assertTrue("val curtainStrength = Strength.of(if (dark) \"auroraDarkPageCurtains\" else \"auroraLightPageCurtains\")" in ground)
+        assertTrue("val curtainStrength = Strength.of(sky.curtainKey(dark))" in ground)
         assertTrue(".artCanvas(Curtains.STILL, motion) { t ->" in ground)
         assertTrue("BalanceSky.starStrength(TabBarGround.blurs(Build.VERSION.SDK_INT))" in ground)
     }
@@ -215,7 +226,7 @@ class BalanceSkyTest {
         val fade = 1 - (0.920765 - 0.55) * 1.4
         // Decision 388: the prototype's strength (1) by default, the given one otherwise.
         assertEquals("still: base x fade", 0.6729 * fade, BalanceSky.starAlpha(s, 123.4, still = true), 1e-9)
-        assertEquals("still at the no-blur strength", 0.6729 * fade * 0.54, BalanceSky.starAlpha(s, 123.4, true, 0.54), 1e-9)
+        assertEquals("still at the no-blur strength", 0.6729 * fade * 0.47, BalanceSky.starAlpha(s, 123.4, true, 0.47), 1e-9)
         val t = 2.5
         val tw = 0.6729 * (0.55 + 0.45 * sin(t * 1.152308 * 2 + 1.32226))
         assertEquals("ticking: the twinkle", tw * fade, BalanceSky.starAlpha(s, t, still = false), 1e-9)
@@ -230,13 +241,15 @@ class BalanceSkyTest {
         // Flares: only a star wider than 1.5 and brighter than 0.75, at the same strength.
         val big = BalanceScene.Star(0.5, 0.2, 1.6, 0.0, 1.0, 0.95)
         assertEquals((0.95 - 0.75) * 1.4, BalanceSky.flareAlpha(big, 0.0, true), 1e-9)
-        assertEquals((0.95 - 0.75) * 1.4 * 0.54, BalanceSky.flareAlpha(big, 0.0, true, 0.54), 1e-9)
+        assertEquals((0.95 - 0.75) * 1.4 * 0.47, BalanceSky.flareAlpha(big, 0.0, true, 0.47), 1e-9)
         assertEquals(0.0, BalanceSky.flareAlpha(BalanceScene.Star(0.5, 0.2, 1.4, 0.0, 1.0, 0.95), 0.0, true), 0.0)
         assertEquals(0.0, BalanceSky.flareAlpha(BalanceScene.Star(0.5, 0.2, 1.6, 0.0, 1.0, 0.7), 0.0, true), 0.0)
         // The field draws over the curtains and passes the still flag the clock decides.
         val stars = kt("BalanceSky.kt").substringAfter("class BalanceStars(").substringBefore("\n}\n")
-        assertTrue("val a = BalanceSky.starAlpha(s, t, still, strength).toFloat()" in stars)
-        assertTrue("val f = BalanceSky.flareAlpha(s, t, still, strength).toFloat()" in stars)
+        // Decision 393: each star and its flare times the mask's shade at its centre.
+        assertTrue("val a = (BalanceSky.starAlpha(s, t, still, strength) * shade).toFloat()" in stars)
+        assertTrue("val f = (BalanceSky.flareAlpha(s, t, still, strength) * shade).toFloat()" in stars)
+        assertTrue("val shade = if (zones.isEmpty()) 1.0 else BalanceSky.starShade(x, y, zones, pad, feather)" in stars)
     }
 
     // ---- the scene's placement and conversions ----
@@ -263,6 +276,9 @@ class BalanceSkyTest {
         assertEquals(11 * 2.625, 0.57735 * r + 0.5, 1e-3)
         assertEquals("never negative", 0f, BalanceSky.blurRadiusPx(0.1, 1f), 0f)
         assertEquals(ShadowBlur.radiusDp(11 * 2.625f, 1f), r, 1e-3f)
+        // Decision 393 (I3): through the one conversion every art blur shares.
+        assertEquals(ArtBlur.radiusPx(11 * 2.625f), r, 0f)
+        assertTrue("fun blurRadiusPx(sigma: Double, scalePx: Float): Float = ArtBlur.radiusPx(sigma.toFloat() * scalePx)" in kt("BalanceSky.kt"))
         assertEquals("three sigmas of reach", 87, BalanceSky.blurMarginPx(11.0, 2.625f))
         // The box: 330 dp on the prototype's 392 dp, taller in proportion on a wider screen (never cropped at the top,
         // where a crop cut the aurora's fade-in and left a seam on the 411 dp look), 330 on a narrower one (sides cropped).
@@ -272,6 +288,34 @@ class BalanceSkyTest {
         val wide = BalanceSky.fit(411f * 2.625f, BalanceSky.sceneHeightPx(411f * 2.625f, 2.625f).toFloat())
         assertEquals("a wider screen's box shows the viewBox's top", 0f, wide.y, 1.5f)
         assertTrue("BalanceSceneView sizes its box by it", "val h = BalanceSky.sceneHeightPx(w.toFloat(), density)" in kt("BalanceSky.kt"))
+    }
+
+    /** Decision 393 (M2): the scene's per-frame work is built once: every anim evaluated once a frame into its own
+     *  buffer by [BalanceSky.animInto], the same numbers as the one evaluator ([BalanceScene.value]) for every anim over
+     *  the scene's whole cycle; the tint brushes cached per mode; the draw allocates no list, brush or shading. */
+    @Test
+    fun the_scene_builds_nothing_per_frame() {
+        for ((i, anim) in BalanceScene.ANIMS.withIndex()) {
+            val out = DoubleArray(BalanceScene.stride(anim.kind))
+            for (step in -10..400) {
+                val t = step * 0.0731
+                BalanceSky.animInto(anim, t, out)
+                val want = BalanceScene.value(anim, t)
+                for (k in out.indices) assertEquals("anim $i at $t", want[k], out[k], 0.0)
+            }
+        }
+        // (The cache itself builds Android paths, which the JVM cannot; its wiring is read from the source.)
+        val b = kt("BalanceSky.kt")
+        assertTrue("for (i in BalanceScene.ANIMS.indices) BalanceSky.animInto(BalanceScene.ANIMS[i], t, anims[i])" in b)
+        assertTrue("fun tints(night: Boolean): List<List<Brush>> = tints.getOrPut(night) {" in b)
+        assertTrue("if (size == sizedFor) return" in b)
+        val draw = b.substringAfter("private fun DrawScope.drawShape(").substringBefore("\n}\n") +
+            b.substringAfter("private fun DrawScope.drawLayerShapes(").substringBefore("\n}\n") +
+            b.substringAfter("internal fun DrawScope.drawScene(").substringBefore("\n}\n")
+        for (alloc in listOf("SolidColor(", ".map {", "BalanceScene.value(", "listOf(", "Brush.", "Path()", "PathParser", "BlurEffect(", "Stroke(")) {
+            assertFalse("no $alloc per frame", alloc in draw)
+        }
+        assertTrue("evaluated once a frame", "cache.evaluate(t)" in draw)
     }
 
     @Test
@@ -286,7 +330,9 @@ class BalanceSkyTest {
         assertEquals("a long page: one after another", listOf(0, 114, 328), long.toList())
         val o = kt("OverviewTab.kt")
         assertTrue("verticalArrangement = EndAnchored(BarDecisions.CONTENT_SPACING.dp)," in o)
-        assertTrue("if (scene) Modifier.fillRemainingHeight() else Modifier.fillMaxWidth()," in o)
+        // Decision 393 (M4, amended on purpose): the page column is never hidden for the unmeasured frame.
+        assertTrue("if (scene) Modifier.fillRemainingHeight(hideUnmeasured = false) else Modifier.fillMaxWidth()," in o)
+        assertTrue("return if (hideUnmeasured) filled.graphicsLayer { alpha = if (px >= 0) 1f else 0f } else filled" in kt("SkiptiBar.kt"))
         assertTrue("val scene = BalanceSky.shows(theme) && !needsName && loaded" in o)
         assertTrue("if (scene) BalanceSceneView(dark, overlap = BarDecisions.CONTENT_BOTTOM_PAD.dp + LocalShellBarInset.current)" in o)
         // The scene runs edge to edge and its last `overlap` under the tab bar.
@@ -345,11 +391,14 @@ class BalanceSkyTest {
         return DoubleArray(3) to 0.0
     }
 
-    /** The dark page's stacked curtains at (x, y) at second ti, 8-bit (the walk's model, sky_floors.py's curtain_at). */
-    private fun curtainAt(x: Double, y: Double, ti: Int): DoubleArray {
+    /** Decision 393: Balance's night curtains' strength (sky_floors.py --393: 0.71, the prototype's top band). */
+    private val kBalance = Strength.METRICS.getValue("auroraBalanceCurtains")
+
+    /** The dark page's stacked curtains at (x, y) at second ti at strength [k], 8-bit (the walk's model, sky_floors.py's
+     *  curtain_at). */
+    private fun curtainAt(x: Double, y: Double, ti: Int, k: Double = kBalance): DoubleArray {
         val w = 402.0
         val h = 874.0
-        val k = Strength.METRICS.getValue("auroraDarkPageCurtains")
         var col = night(y)
         for (i in Curtains.SPECS.indices) {
             val p = Curtains.pose(i, ti.toDouble())
@@ -386,38 +435,123 @@ class BalanceSkyTest {
 
     private val nightUnders by lazy { BalanceScene.STARS.map { s -> (0 until 442).map { curtainAt(s.x, s.y, it) }.maxBy { lum8(it) } } }
 
-    /** Decision 388 (sky_floors.py --scrim, sky_floors_388.out): with the stars at the prototype's strength every word left
-     *  on Balance's night sky sits on the scrim, Tok.bg at 0.80 over the brightest sky pixel under it (each star at its
-     *  peak over the brightest stacked-curtain pixel at its place): text 10.278, textDim 4.610 (the faint words keep
-     *  their own colour); 0.79 fails textDim (4.471); text alone would need 0.70. The chips' words on their film on it. */
+    /** Every stacked-curtain pixel of the walk at Balance's strength (442 s, the 21 x 27 grid: sky_floors.py's
+     *  sky_pixels), distinct, brightest last. */
+    private val walkPixels by lazy {
+        val xs = (0 until 21).map { it * 0.05 }
+        val ys = (0 until 27).map { 0.07 + it * 0.02 }
+        val seen = HashMap<List<Double>, DoubleArray>()
+        for (ti in 0 until 442) for (y in ys) for (x in xs) curtainAt(x, y, ti).let { seen.getOrPut(it.toList()) { it } }
+        seen.values.sortedBy { lum8(it) }
+    }
+
+    /** Decision 393: the most a star can still add inside a word's bounds through the mask: it reaches the bounds only if
+     *  its reach (its disc's radius, or a flaring star's bar half 3 r, plus half a pixel) passes the zone's pad, and then
+     *  at most the shade at the reach's end. (core, flare) at strength 1 (sky_floors.py --393: 0, 0.005732). */
+    private fun starResidue(): Pair<Double, Double> {
+        val pad = BalanceSky.SCRIM_PAD.toDouble()
+        val feather = BalanceSky.SCRIM_FEATHER.toDouble()
+        fun shadeAt(d: Double) = BalanceSky.smoothstep(d / feather)
+        var core = 0.0
+        var flare = 0.0
+        for (s in BalanceScene.STARS) {
+            if (s.radius + 0.5 > pad) core = max(core, s.base * BalanceScene.fade(s) * shadeAt(s.radius + 0.5 - pad))
+            if (s.radius > 1.5 && s.base > 0.75 && 3 * s.radius + 0.5 > pad) {
+                flare = max(flare, (s.base - 0.75) * 1.4 * BalanceScene.fade(s) * shadeAt(3 * s.radius + 0.5 - pad))
+            }
+        }
+        return core to flare
+    }
+
+    /** The sky inside a word's zone: the 40 brightest walk pixels, bare and with the most a star can still add there. */
+    private val zoneSky by lazy {
+        val star = BalanceScene.STAR_COLOUR.let { doubleArrayOf(it.r / 255.0, it.g / 255.0, it.b / 255.0) }
+        val (core, flare) = starResidue()
+        val top = walkPixels.takeLast(40)
+        top.map { px ->
+            var c = over(star, min(1.0, core), px)
+            repeat(2) { c = over(star, min(1.0, flare), c) }
+            q8(c)
+        } + top
+    }
+
+    /** Decision 393 (sky_floors.py --393, fix/sky_floors_393_floors.out; replaces decision 388's block scrim at 0.80): at
+     *  Balance's strength 0.71 the curtains alone fail the words (text 4.922, textDim 2.207 bare); the stars are shaded
+     *  out of each word's zone (a flare's tip, 0.005732, is all that reaches the bounds), and the run's own scrim of
+     *  Tok.bg at 0.50 keeps text 10.081 and textDim 4.521; 0.49 fails textDim (4.465); text alone would need 0.26. A
+     *  chip's words on their film need 0.14 (4.532; 0.13 gives 4.479), and fail on the bare sky (3.839 masked, 1.014 over
+     *  an unmasked star). */
     @Test
     fun every_word_on_balances_sky_keeps_its_floor() {
         val set = ThemeSet.AURORA_DARK
         val text = q8(rgb(Tok.text.of(set)))
         val dim = q8(rgb(Tok.textDim.of(set)))
         val bg = rgb(Tok.bg.of(set))
-        val sky = skyPixels(BalanceSky.STAR_STRENGTH, nightUnders)
-        fun scrim(a: Double) = sky.map { q8(over(bg, a, it)) }
+        assertEquals("the prototype's strength", 1.0, BalanceSky.STAR_STRENGTH, 0.0)
+        val (core, flare) = starResidue()
+        assertEquals("no star's disc reaches a word's bounds", 0.0, core, 0.0)
+        assertEquals("a flare's tip", 0.005732, flare, 1e-6)
+        fun scrim(a: Double) = zoneSky.map { q8(over(bg, a, it)) }
         fun worst(ink: DoubleArray, a: Double) = scrim(a).minOf { ratio(ink, it) }
         val a = BalanceSky.scrimAlpha(AppTheme.AURORA, dark = true)
-        assertEquals("the prototype's strength", 1.0, BalanceSky.STAR_STRENGTH, 0.0)
         assertTrue("text on the scrim: ${worst(text, a)}", worst(text, a) >= 7.0)
         assertTrue("textDim on the scrim: ${worst(dim, a)}", worst(dim, a) >= 4.5)
-        assertEquals(10.278, worst(text, a), 0.002)
-        assertEquals(4.610, worst(dim, a), 0.002)
-        // The negatives: one step lighter fails the faint words; and with no scrim the words fail on the field.
-        assertTrue("0.79 fails textDim", worst(dim, a - 0.01) < 4.5)
-        assertEquals(4.471, worst(dim, a - 0.01), 0.002)
-        assertTrue("text alone holds at 0.70", worst(text, 0.70) >= 7.0 && worst(text, 0.69) < 7.0)
-        assertTrue("no scrim: text fails over the stars", worst(text, 0.0) < 7.0)
-        val chip = scrim(a).minOf { ratio(text, q8(over(rgb(Tok.text.of(set)), BalanceHero.chipFilm(true).toDouble(), it))) }
-        assertEquals("chip words on their film on the scrim", 7.324, chip, 0.002)
+        assertEquals(10.081, worst(text, a), 0.002)
+        assertEquals(4.521, worst(dim, a), 0.002)
+        // The negatives: one step lighter fails the faint words; the bare curtains fail both.
+        assertTrue("0.49 fails textDim", worst(dim, a - 0.01) < 4.5)
+        assertEquals(4.465, worst(dim, a - 0.01), 0.002)
+        assertTrue("text alone holds at 0.26", worst(text, 0.26) >= 7.0 && worst(text, 0.25) < 7.0)
+        assertEquals("no scrim: text on the bare curtains", 4.922, walkPixels.takeLast(40).minOf { ratio(text, it) }, 0.002)
+        // The chips: text on a film of text, on their own lighter scrim.
+        fun chip(grounds: List<DoubleArray>) = grounds.minOf { ratio(text, q8(over(rgb(Tok.text.of(set)), BalanceHero.chipFilm(true).toDouble(), it))) }
+        val c = BalanceSky.scrimAlpha(AppTheme.AURORA, dark = true, chip = true)
+        assertEquals("chip words on their scrim", 4.532, chip(scrim(c)), 0.002)
+        assertTrue("0.13 fails the chips", chip(scrim(c - 0.01)) < 4.5)
+        assertTrue("no scrim fails the chips", chip(scrim(0.0)) < 4.5)
+        assertEquals("chip words over an unmasked star", 1.014, chip(skyPixels(BalanceSky.STAR_STRENGTH, nightUnders) + walkPixels.takeLast(8)), 0.002)
     }
 
-    /** Decision 388: the glass cards left on the bare sky. Where the glass blurs the art (API 31+, the 20 dp radius, sigma
-     *  0.57735 x 20 + 0.5 = 12.05 dp) a star keeps 1 - exp(-r^2 / 2 sigma^2) of its alpha under the card and every word
-     *  holds (textDim 6.294); with no blur (film 0.82) the prototype's stars fail textDim (3.863) and owed (3.585), so
-     *  there the field draws at 0.54, the largest that holds (sky_floors_388.out). */
+    /** Decision 393: the star mask. Inside a zone's core (its bounds + the pad) no star; at the feather's end a star in
+     *  full; between, smoothstep of the distance from the core; the strongest zone wins. */
+    @Test
+    fun the_stars_are_shaded_out_of_the_words_zones() {
+        val z = androidx.compose.ui.geometry.Rect(100f, 100f, 200f, 140f)
+        val pad = BalanceSky.SCRIM_PAD.toFloat()
+        val feather = BalanceSky.SCRIM_FEATHER.toFloat()
+        assertEquals(4, BalanceSky.SCRIM_PAD)
+        assertEquals(16, BalanceSky.SCRIM_FEATHER)
+        fun shade(x: Float, y: Float, zones: List<androidx.compose.ui.geometry.Rect> = listOf(z)) = BalanceSky.starShade(x, y, zones, pad, feather)
+        assertEquals("inside", 0.0, shade(150f, 120f), 0.0)
+        assertEquals("on the core's edge", 0.0, shade(204f, 120f), 0.0)
+        assertEquals("half the feather out", 0.5, shade(212f, 120f), 1e-9)
+        assertEquals("a quarter out", 0.15625, shade(208f, 120f), 1e-6)
+        assertEquals("the feather's end", 1.0, shade(220f, 120f), 0.0)
+        assertEquals("beyond", 1.0, shade(300f, 300f), 0.0)
+        // The corner: the distance is Euclidean from the core's corner (a soft rounded zone).
+        assertEquals(BalanceSky.smoothstep(10.0 / 16), shade(204f + 6f, 144f + 8f), 1e-6)
+        assertEquals("no zone: the star in full", 1.0, shade(150f, 120f, emptyList()), 0.0)
+        val far = androidx.compose.ui.geometry.Rect(0f, 0f, 10f, 10f)
+        assertEquals("the strongest zone wins", 0.0, shade(150f, 120f, listOf(far, z)), 0.0)
+        // The registry: provided once beside the art holder; a run reports its window bounds; the sky reads them.
+        assertTrue("LocalWordZones provides remember { WordZones() }," in kt("AppRoot.kt"))
+        val scrim = kt("BalanceSky.kt").substringAfter("fun Modifier.skyScrim(dark: Boolean, chip: Boolean = false): Modifier = composed {").substringBefore("\n}\n")
+        assertTrue("val r = Rect(c.positionInWindow(), c.size.toSize())" in scrim)
+        // (Sabotage S10's first run: a run that measured but never wrote its zone survived; the write is pinned too.)
+        assertTrue("if (zones.rects[key] != r) zones.rects[key] = r" in scrim)
+        assertTrue("onDispose { zones.rects.remove(key) }" in scrim)
+        val ground = kt("ThemeMotion.kt").substringAfter("private fun Modifier.curtainsGround(").substringBefore("\n}\n")
+        assertTrue("val zones = if (balance) LocalWordZones.current else null" in ground)
+        assertTrue("zones?.local(origin[0] - b.left, origin[1] - b.top).orEmpty()," in ground)
+        val zones = WordZones()
+        zones.rects["a"] = androidx.compose.ui.geometry.Rect(10f, 20f, 30f, 40f)
+        assertEquals(listOf(androidx.compose.ui.geometry.Rect(5f, 5f, 25f, 25f)), zones.local(5f, 15f))
+    }
+
+    /** Decision 388, re-derived by decision 393 over Balance's brighter curtains: the glass cards left on the bare sky.
+     *  Where the glass blurs the art (API 31+, the 20 dp radius, sigma 0.57735 x 20 + 0.5 = 12.05 dp) a star keeps
+     *  1 - exp(-r^2 / 2 sigma^2) of its alpha under the card and every word holds (textDim 5.403); with no blur (film
+     *  0.82) the field draws at 0.47, the largest that holds (0.48 fails owed, 4.450). */
     @Test
     fun the_glass_on_the_sky_keeps_its_floors() {
         val set = ThemeSet.AURORA_DARK
@@ -427,51 +561,66 @@ class BalanceSkyTest {
             grounds.map { q8(over(doubleArrayOf(1.0, 1.0, 1.0), GlassLook.LIFT_DARK.toDouble(), over(surface, film, it))) }
         fun worst(tok: Tok, cs: List<DoubleArray>) = cs.minOf { ratio(q8(rgb(tok.of(set))), it) }
         val sigma = 0.57735 * TabBarGround.BLUR_RADIUS + 0.5
+        val bright = walkPixels.takeLast(8)
         val blurred = BalanceScene.STARS.zip(nightUnders).map { (s, g) ->
             val keep = 1 - kotlin.math.exp(-(s.radius * s.radius) / (2 * sigma * sigma))
             q8(over(star, min(1.0, s.base * BalanceScene.fade(s) * BalanceSky.STAR_STRENGTH * keep), g))
-        }
+        } + bright
         val blur = cards(GlassLook.film(true).toDouble(), blurred)
-        assertEquals(6.294, worst(Tok.textDim, blur), 0.002)
+        assertEquals(5.403, worst(Tok.textDim, blur), 0.002)
         for ((tok, floor) in listOf(Tok.text to 7.0, Tok.textDim to 4.5, Tok.owing to 4.5, Tok.owed to 4.5, Tok.accent to 4.5)) {
             assertTrue("${tok.name} on blurring glass", worst(tok, blur) >= floor)
         }
-        val raw = cards(GlassLook.film(false).toDouble(), skyPixels(BalanceSky.STAR_STRENGTH, nightUnders))
-        assertEquals("unblurred glass over the prototype's stars", 3.863, worst(Tok.textDim, raw), 0.002)
-        val fallback = cards(GlassLook.film(false).toDouble(), skyPixels(BalanceSky.NO_BLUR_STAR_STRENGTH, nightUnders))
+        val raw = cards(GlassLook.film(false).toDouble(), skyPixels(BalanceSky.STAR_STRENGTH, nightUnders) + bright)
+        assertTrue("unblurred glass over the prototype's stars fails", worst(Tok.textDim, raw) < 4.5 || worst(Tok.owed, raw) < 4.5)
+        val fallback = cards(GlassLook.film(false).toDouble(), skyPixels(BalanceSky.NO_BLUR_STAR_STRENGTH, nightUnders) + bright)
         for ((tok, floor) in listOf(Tok.text to 7.0, Tok.textDim to 4.5, Tok.owing to 4.5, Tok.owed to 4.5, Tok.accent to 4.5)) {
             assertTrue("${tok.name} on unblurred glass at the fallback strength", worst(tok, fallback) >= floor)
         }
-        val beyond = cards(GlassLook.film(false).toDouble(), skyPixels(BalanceSky.NO_BLUR_STAR_STRENGTH + 0.01, nightUnders))
-        assertTrue("one step over the fallback fails", listOf(Tok.textDim, Tok.owed).any { worst(it, beyond) < 4.5 })
+        val beyond = cards(GlassLook.film(false).toDouble(), skyPixels(BalanceSky.NO_BLUR_STAR_STRENGTH + 0.01, nightUnders) + bright)
+        assertEquals("one step over the fallback fails owed", 4.450, worst(Tok.owed, beyond), 0.002)
     }
 
-    /** Decision 388: the scrim's rings make exactly its alpha at the core, rising by smoothstep from its feather; it sits
-     *  under the title, the greeting-and-hero block, the section labels and the empty state, and draws nothing where its
-     *  alpha is 0. */
+    /** Decision 393: the scrim's rings make exactly its alpha at the core, rising by smoothstep from its feather; it sits
+     *  on each word run (the title, the date and the greeting, the kicker, each amount, the settled line and detail, each
+     *  chip at the chips' alpha, the section labels, the empty state's words), never on a full-width block, and draws
+     *  nothing where its alpha is 0. */
     @Test
     fun the_scrim_is_soft_and_exactly_its_alpha() {
-        val rings = BalanceSky.scrimRings(0.80)
-        assertEquals(12, rings.size)
+        val rings = BalanceSky.scrimRings(0.50)
+        assertEquals(8, rings.size)
         var cum = 0.0
         val reached = rings.map { a -> (1 - (1 - cum) * (1 - a)).also { cum = it } }
-        assertEquals("the core", 0.80, cum, 1e-12)
+        assertEquals("the core", 0.50, cum, 1e-12)
         for ((k, c) in reached.withIndex()) {
-            val u = (k + 1) / 12.0
-            assertEquals("ring $k", 0.80 * u * u * (3 - 2 * u), c, 1e-12)
+            val u = (k + 1) / 8.0
+            assertEquals("ring $k", 0.50 * u * u * (3 - 2 * u), c, 1e-12)
         }
         assertTrue("rising outward to inward", reached.zipWithNext().all { (a, b) -> b > a })
-        assertEquals("sky_floors_388.out's outermost ring", 0.015741, rings.first(), 1e-6)
-        assertEquals(emptyList<Double>(), BalanceSky.scrimRings(0.80, rings = 0))
-        val sky = kt("BalanceSky.kt").substringAfter("fun Modifier.skyScrim(dark: Boolean): Modifier {").substringBefore("\n}\n")
-        assertTrue("nothing at 0", "if (alpha <= 0.0) return this" in sky)
+        assertEquals("sky_floors_393_floors.out's outermost ring", 0.021484, rings.first(), 1e-6)
+        assertEquals("the chips' outermost ring", 0.006016, BalanceSky.scrimRings(0.14).first(), 1e-6)
+        assertEquals(emptyList<Double>(), BalanceSky.scrimRings(0.50, rings = 0))
+        val sky = kt("BalanceSky.kt").substringAfter("fun Modifier.skyScrim(dark: Boolean, chip: Boolean = false): Modifier = composed {").substringBefore("\n}\n")
+        assertTrue("nothing at 0", "if (alpha <= 0.0) return@composed Modifier" in sky)
         assertTrue("the night ground", "val colour = Tok.bg(dark)" in sky)
         assertTrue("the core past the bounds, the feather beyond", "val grow = pad + out" in sky)
         val o = kt("OverviewTab.kt")
         assertTrue("the title", "titleBehind = Modifier.skyScrim(dark)," in o)
-        assertTrue("the greeting and the hero", "Column(Modifier.fillMaxWidth().skyScrim(dark), verticalArrangement = Arrangement.spacedBy(BarDecisions.CONTENT_SPACING.dp)) {" in o)
+        assertFalse("no block scrim (decision 388's plate)", "fillMaxWidth().skyScrim(dark)" in o)
+        assertTrue("the greeting's lines", "HomeGreeting(vaultPath, dark, run = Modifier.skyScrim(dark))" in o)
+        assertTrue("Text(Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp), modifier = run)" in kt("Profile.kt"))
+        assertTrue("Text(Greeting.line(now.hour, name), style = GreetingStyle.style(dark), modifier = run)" in kt("Profile.kt"))
+        val hero = o.substringAfter("private fun GrowingHero(").substringBefore("\n}\n")
+        assertTrue("val run = if (onSky) Modifier.skyScrim(dark) else Modifier" in hero)
+        // The kicker (`modifier = run)`), the big amount (`strong, run)`), each mixed amount (`.then(run))`), the settled
+        // line and its detail (`modifier = run)` twice).
+        assertEquals("five runs", 5, hero.split("run)").size - 1)
+        assertFalse("no scrim on the rows' glass", "InsightRow(row, dark, onOpen = { row.groupId?.let(onOpenGroup) ?: onOpenSpending() }).skyScrim" in hero)
+        val chip = o.substringAfter("private fun HeroChip(").substringBefore("\n}\n")
+        assertTrue("each chip's words, the chips' alpha", ".skyScrim(dark, chip = true)" in chip)
         assertEquals("the three section labels", 3, o.split("Modifier.padding(top = 4.dp).skyScrim(dark), color = Tok.text(dark))").size - 1)
-        assertTrue("the empty state", "Column(Modifier.skyScrim(dark), verticalArrangement = Arrangement.spacedBy(HomeEmpty.SPACING.dp)) {" in o)
+        val empty = o.substringAfter("private fun EmptyHome(").substringBefore("\n}\n")
+        assertEquals("the empty state's two runs", 2, empty.split("modifier = Modifier.skyScrim(dark))").size - 1)
         assertTrue("the scaffold draws it behind the title", "modifier = titleBehind\n                    .semantics { heading() }" in kt("SkiptiBar.kt"))
     }
 

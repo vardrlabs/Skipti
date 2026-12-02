@@ -31,7 +31,7 @@ final class BalanceSkyTests: XCTestCase {
     func testTheHeroWords() {
         XCTAssertEqual(BalanceHeroCopy.owed, "You're owed, across all your groups")
         XCTAssertEqual(BalanceHeroCopy.owe, "You owe, across all your groups")
-        XCTAssertEqual(BalanceHeroCopy.mixed, OverviewCopy.across)
+        XCTAssertEqual(BalanceHeroCopy.mixed, "Across all your groups")
         XCTAssertEqual(BalanceHeroCopy.owesYouMost, "Owes you the most")
         XCTAssertEqual(BalanceHeroCopy.youOweMost, "You owe the most")
         XCTAssertEqual(BalanceHeroCopy.spent, "Spent this month")
@@ -130,14 +130,24 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertTrue(BalanceSky.shows(.aurora))
         XCTAssertFalse(BalanceSky.shows(.norse))
         XCTAssertFalse(BalanceSky.shows(.vardr))
-        XCTAssertEqual(BalanceSky.scrimAlpha(.aurora, dark: true), 0.80)
+        // Decision 393 (amended on purpose): the per-run scrim 0.50, a chip's words 0.14, none elsewhere.
+        XCTAssertEqual(BalanceSky.scrimAlpha(.aurora, dark: true), 0.50)
+        XCTAssertEqual(BalanceSky.scrimAlpha(.aurora, dark: true, chip: true), 0.14)
         XCTAssertEqual(BalanceSky.scrimAlpha(.aurora, dark: false), 0)
+        XCTAssertEqual(BalanceSky.scrimAlpha(.aurora, dark: false, chip: true), 0)
         XCTAssertEqual(BalanceSky.scrimAlpha(.norse, dark: true), 0)
-        XCTAssertEqual(BalanceSky.scrimAlpha(.vardr, dark: true), 0)
+        XCTAssertEqual(BalanceSky.scrimAlpha(.vardr, dark: true, chip: true), 0)
         XCTAssertEqual(BalanceSky.starStrength, 1.0, "iOS's material always blurs: the prototype's strength")
+        // Decision 393 (I1): Balance's night curtains at their own strength, every other page and every dawn the page's.
+        XCTAssertEqual(PageSky.balance.curtainKey(dark: true), "auroraBalanceCurtains")
+        XCTAssertEqual(PageSky.page.curtainKey(dark: true), "auroraDarkPageCurtains")
+        XCTAssertEqual(PageSky.balance.curtainKey(dark: false), "auroraLightPageCurtains")
+        XCTAssertEqual(PageSky.page.curtainKey(dark: false), "auroraLightPageCurtains")
         // Balance's root draws it (the list and the empty state), nothing else does: a pushed page draws its own ground.
+        // Decision 393 (amended on purpose): with its words' zones (WordZonesKey) read from the content.
         let overview = try appSource("OverviewScreen.swift")
-        XCTAssertEqual(count(overview, ".auroraBackground(sky: .balance)"), 2)
+        XCTAssertEqual(count(overview, ".backgroundPreferenceValue(WordZonesKey.self) { zones in PageArt(sky: .balance, zones: zones) }"), 2)
+        XCTAssertEqual(count(overview, ".auroraBackground(sky: .balance)"), 0)
         let all = try FileManager.default.contentsOfDirectory(atPath: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Skipti/App").path)
         for f in all where f.hasSuffix(".swift") && f != "OverviewScreen.swift" && f != "DesignTokens.swift" {
@@ -146,8 +156,9 @@ final class BalanceSkyTests: XCTestCase {
         // The sky keeps the page's curtains and trades the eight still stars for the field.
         let page = try body(try appSource("ThemeMotion.swift"), from: "struct PageArt: View {", indent: "")
         XCTAssertTrue(page.contains("starStrength: dark && !balance ? Strength.of(\"auroraDarkPageStars\") : 0)"))
-        XCTAssertTrue(page.contains("curtainStrength: Strength.of(dark ? \"auroraDarkPageCurtains\" : \"auroraLightPageCurtains\"),"))
-        XCTAssertTrue(page.contains("if balance && dark { BalanceStars.draw(&ctx, size, t, still: still, strength: BalanceSky.starStrength) }"))
+        XCTAssertTrue(page.contains("curtainStrength: Strength.of(sky.curtainKey(dark: dark)),"))
+        XCTAssertTrue(page.contains("BalanceStars.draw(&ctx, size, t, still: still, strength: BalanceSky.starStrength, zones: local)"))
+        XCTAssertTrue(page.contains("let local = balance && dark ? zones.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) } : []"))
         XCTAssertTrue(page.contains("ArtCanvas(still: Curtains.still) { ctx, size, t, still in"))
     }
 
@@ -156,7 +167,7 @@ final class BalanceSkyTests: XCTestCase {
         let s = BalanceScene.stars[0] // (0.000055, 0.920765, r 0.826008, phase 1.32226, frequency 1.152308, base 0.6729)
         let fade = 1 - (0.920765 - 0.55) * 1.4
         XCTAssertEqual(BalanceSky.starAlpha(s, 123.4, still: true), 0.6729 * fade, accuracy: 1e-9)
-        XCTAssertEqual(BalanceSky.starAlpha(s, 123.4, still: true, strength: 0.54), 0.6729 * fade * 0.54, accuracy: 1e-9)
+        XCTAssertEqual(BalanceSky.starAlpha(s, 123.4, still: true, strength: 0.47), 0.6729 * fade * 0.47, accuracy: 1e-9)
         let t = 2.5
         let tw = 0.6729 * (0.55 + 0.45 * sin(t * 1.152308 * 2 + 1.32226))
         XCTAssertEqual(BalanceSky.starAlpha(s, t, still: false), tw * fade, accuracy: 1e-9)
@@ -166,13 +177,15 @@ final class BalanceSkyTests: XCTestCase {
         XCTAssertEqual(BalanceSky.starAlpha(gone, 0, still: true), 0, "never a negative alpha")
         let big = BalanceScene.Star(x: 0.5, y: 0.2, radius: 1.6, phase: 0, frequency: 1, base: 0.95)
         XCTAssertEqual(BalanceSky.flareAlpha(big, 0, still: true), (0.95 - 0.75) * 1.4, accuracy: 1e-9)
-        XCTAssertEqual(BalanceSky.flareAlpha(big, 0, still: true, strength: 0.54), (0.95 - 0.75) * 1.4 * 0.54, accuracy: 1e-9)
+        XCTAssertEqual(BalanceSky.flareAlpha(big, 0, still: true, strength: 0.47), (0.95 - 0.75) * 1.4 * 0.47, accuracy: 1e-9)
         XCTAssertEqual(BalanceSky.flareAlpha(BalanceScene.Star(x: 0.5, y: 0.2, radius: 1.4, phase: 0, frequency: 1, base: 0.95), 0, still: true), 0)
         XCTAssertEqual(BalanceSky.flareAlpha(BalanceScene.Star(x: 0.5, y: 0.2, radius: 1.6, phase: 0, frequency: 1, base: 0.7), 0, still: true), 0)
         // The field passes the still flag the art's clock decides (ArtCanvas hands `!tick` to its draw).
         let stars = try body(try appSource("BalanceSky.swift"), from: "enum BalanceStars {", indent: "")
-        XCTAssertTrue(stars.contains("let a = BalanceSky.starAlpha(s, t, still: still, strength: strength)"))
-        XCTAssertTrue(stars.contains("let f = BalanceSky.flareAlpha(s, t, still: still, strength: strength)"))
+        // Decision 393: each star and its flare times the mask's shade at its centre.
+        XCTAssertTrue(stars.contains("let a = BalanceSky.starAlpha(s, t, still: still, strength: strength) * shade"))
+        XCTAssertTrue(stars.contains("let f = BalanceSky.flareAlpha(s, t, still: still, strength: strength) * shade"))
+        XCTAssertTrue(stars.contains("let shade = zones.isEmpty ? 1 : BalanceSky.starShade(CGPoint(x: x, y: y), zones: zones)"))
         XCTAssertTrue(try appSource("ThemeMotion.swift").contains("still: still), !tick)"), "the canvas tells its draw the still")
     }
 
@@ -225,7 +238,7 @@ final class BalanceSkyTests: XCTestCase {
     /// `.blur(radius: r)` in a Canvas layer reaches Phi(1) = 0.8413 of its height one standard deviation past the edge.
     /// Measured on iOS 27 (the simulator): sigma = 0.943 r at r 10, 0.946 at 16, 0.931 at 24, 0.942 at 6 (1.47 at 1.5 and
     /// 2.95 at 3, where a pixel's width blurs the reading), so SwiftUI's radius is a Gaussian sigma drawn about 6% narrow,
-    /// and the scene asks for sigma / 0.94 (`BalanceSky.swiftUIBlurGain`). Android's relation (sigma = 0.57735 r + 0.5)
+    /// and every art blur asks for sigma / 0.94 (`ArtBlur.gain`, decision 393). Android's relation (sigma = 0.57735 r + 0.5)
     /// would read 6.27 at r 10: it is not SwiftUI's. A layer's blur also reads what is drawn past the canvas edge (the edge
     /// column of a canvas filled past its edges reads 1.0 through ImageRenderer); the scene's canvas still reaches its
     /// margin, since the screen's renderer is not proven to do the same.
@@ -241,7 +254,7 @@ final class BalanceSkyTests: XCTestCase {
             let i = try XCTUnwrap(row.indices.first { $0 >= 120 && row[$0] >= 0.8413 })
             let x0 = Double(i - 1) + 0.5, x1 = Double(i) + 0.5
             let sigma = x0 + (0.8413 - row[i - 1]) / (row[i] - row[i - 1]) * (x1 - x0) - 120
-            XCTAssertEqual(sigma / Double(r), Double(BalanceSky.swiftUIBlurGain), accuracy: 0.02, "radius \(r): sigma \(sigma)")
+            XCTAssertEqual(sigma / Double(r), Double(ArtBlur.gain), accuracy: 0.02, "radius \(r): sigma \(sigma)")
             XCTAssertGreaterThan(sigma, 0.57735 * Double(r) + 0.5 + 1, "not Android's radius (r \(r))")
         }
         // A canvas filled past its left edge, blurred: its first column reads about half (nothing outside is read).
@@ -251,7 +264,31 @@ final class BalanceSkyTests: XCTestCase {
             l.drawLayer { inner in inner.fill(Path(CGRect(x: -200, y: -200, width: 600, height: 440)), with: .color(.white)) }
         }
         XCTAssertGreaterThan(edge.pixel(0, 20).a, 0.9, "the layer's blur reads what is drawn past the canvas edge (ImageRenderer)")
-        XCTAssertEqual(BalanceSky.blurRadius(11, scale: 1), 11 / BalanceSky.swiftUIBlurGain, accuracy: 1e-9)
+        XCTAssertEqual(BalanceSky.blurRadius(11, scale: 1), 11 / ArtBlur.gain, accuracy: 1e-9)
+        XCTAssertEqual(BalanceSky.blurRadius(11, scale: 2), ArtBlur.radius(sigma: 22), accuracy: 1e-9, "through the one conversion")
+    }
+
+    /// Decision 393 (M2): the scene's per-frame work is built once: every anim evaluated once a frame into one buffer, the
+    /// same numbers as the one evaluator for every anim over the scene's cycle; the shadings and tints cached per mode;
+    /// the draw makes no Gradient, shading map or value array. Android's twin test.
+    func testTheSceneBuildsNothingPerFrame() throws {
+        let frame = BalanceSceneFrame()
+        for step in -10...400 {
+            let t = Double(step) * 0.0731
+            frame.evaluate(t)
+            for (i, anim) in BalanceScene.anims.enumerated() {
+                let want = BalanceScene.value(anim, at: t)
+                for k in want.indices { XCTAssertEqual(frame.value(i, k), want[k], "anim \(i) at \(t)") }
+            }
+        }
+        XCTAssertEqual(BalanceSceneDraw.shadings[true]?.count, BalanceScene.layers.count)
+        XCTAssertEqual(BalanceSceneDraw.tints[false]?.map(\.count), BalanceScene.layers.map(\.passes.count))
+        let src = try appSource("BalanceSky.swift")
+        let draw = try body(src, from: "    private static func shape(", indent: "    ") + (try body(src, from: "    private static func shapes(", indent: "    "))
+        for alloc in ["Gradient(", "shading(", "BalanceScene.value(", ".map {"] {
+            XCTAssertFalse(draw.contains(alloc), "no \(alloc) per frame")
+        }
+        XCTAssertTrue(src.contains("        frame.evaluate(t)"), "evaluated once a frame")
     }
 
     /// A short page still ends on the scene: the content fills the viewport and the scene sits at its foot, running
@@ -344,10 +381,11 @@ final class BalanceSkyTests: XCTestCase {
         return ((0, 0, 0), 0)
     }
 
-    /// The dark page's stacked curtains at (x, y) at second ti, 8-bit (sky_floors.py's curtain_at, the 402 x 874 walk).
+    /// The dark page's stacked curtains at (x, y) at second ti, 8-bit (sky_floors.py's curtain_at, the 402 x 874 walk),
+    /// at Balance's night strength (decision 393: `auroraBalanceCurtains`).
     private func curtainAt(_ x: Double, _ y: Double, _ ti: Int) -> RGB {
         let w = 402.0, h = 874.0
-        let k = Strength.of("auroraDarkPageCurtains")
+        let k = Strength.of("auroraBalanceCurtains")
         var col = night(y)
         for i in Curtains.specs.indices {
             let p = Curtains.pose(i, Double(ti))
@@ -386,53 +424,154 @@ final class BalanceSkyTests: XCTestCase {
         return out
     }
 
-    /// Decision 388 (sky_floors_388.out): every word left on Balance's night sky sits on the scrim, Tokens.bg at 0.80
-    /// over the brightest sky pixel under it: text 10.278, textDim 4.610; 0.79 fails textDim (4.471); text alone needs
-    /// 0.70; no scrim fails; the chips' words on their film on the scrim 7.324. The same numbers as Android's twin.
+    /// Every stacked-curtain pixel of the walk at Balance's strength (442 s, the 21 x 27 grid: sky_floors.py's
+    /// sky_pixels), distinct, brightest last.
+    private lazy var walkPixels: [RGB] = {
+        var seen: [String: RGB] = [:]
+        for ti in 0..<442 {
+            for yi in 0..<27 {
+                for xi in 0..<21 {
+                    let px = curtainAt(Double(xi) * 0.05, 0.07 + Double(yi) * 0.02, ti)
+                    seen["\(Int((px.r * 255).rounded())),\(Int((px.g * 255).rounded())),\(Int((px.b * 255).rounded()))"] = px
+                }
+            }
+        }
+        return seen.values.sorted { lum8($0) < lum8($1) }
+    }()
+
+    /// Decision 393: the most a star can still add inside a word's bounds through the mask (core, flare) at strength 1:
+    /// it reaches the bounds only if its reach (its radius, or a flaring star's bar half 3 r, plus half a pixel) passes
+    /// the zone's pad, and then at most the shade at the reach's end (sky_floors.py --393: 0, 0.005732).
+    private func starResidue() -> (Double, Double) {
+        let pad = Double(BalanceSky.scrimPad), feather = Double(BalanceSky.scrimFeather)
+        var core = 0.0, flare = 0.0
+        for s in BalanceScene.stars {
+            if s.radius + 0.5 > pad { core = max(core, s.base * BalanceScene.fade(s) * BalanceSky.smoothstep((s.radius + 0.5 - pad) / feather)) }
+            if s.radius > 1.5 && s.base > 0.75 && 3 * s.radius + 0.5 > pad {
+                flare = max(flare, (s.base - 0.75) * 1.4 * BalanceScene.fade(s) * BalanceSky.smoothstep((3 * s.radius + 0.5 - pad) / feather))
+            }
+        }
+        return (core, flare)
+    }
+
+    /// The sky inside a word's zone: the 40 brightest walk pixels, bare and with the most a star can still add there.
+    private lazy var zoneSky: [RGB] = {
+        let c = BalanceScene.starColour
+        let star: RGB = (Double(c.r) / 255, Double(c.g) / 255, Double(c.b) / 255)
+        let (core, flare) = starResidue()
+        let top = Array(walkPixels.suffix(40))
+        return top.map { px in
+            var c = over(star, min(1, core), px)
+            for _ in 0..<2 { c = over(star, min(1, flare), c) }
+            return q8(c)
+        } + top
+    }()
+
+    /// Decision 393 (sky_floors.py --393; replaces decision 388's block scrim at 0.80): at Balance's strength 0.71 the
+    /// curtains alone fail the words (text 4.922 bare); the stars are shaded out of each word's zone (a flare's tip,
+    /// 0.005732, is all that reaches the bounds) and the run's own scrim of Tokens.bg at 0.50 keeps text 10.081 and
+    /// textDim 4.521; 0.49 fails textDim (4.465); text alone would need 0.26. A chip's words on their film need 0.14
+    /// (4.532; 0.13 fails) and fail on the bare sky (1.014 over an unmasked star). The same numbers as Android's twin.
     func testEveryWordOnBalancesSkyKeepsItsFloor() {
         let set = ThemeSet.auroraDark
         let text = q8(token("text", set)), dim = q8(token("textDim", set)), bg = token("bg", set)
-        let sky = skyPixels(BalanceSky.starStrength)
-        func scrim(_ a: Double) -> [RGB] { sky.map { q8(over(bg, a, $0)) } }
+        XCTAssertEqual(BalanceSky.starStrength, 1.0, "the prototype's strength")
+        let (core, flare) = starResidue()
+        XCTAssertEqual(core, 0, "no star's disc reaches a word's bounds")
+        XCTAssertEqual(flare, 0.005732, accuracy: 1e-6, "a flare's tip")
+        let zone = zoneSky
+        func scrim(_ a: Double) -> [RGB] { zone.map { q8(over(bg, a, $0)) } }
         func worst(_ ink: RGB, _ a: Double) -> Double { scrim(a).map { ratio(ink, $0) }.min()! }
         let a = BalanceSky.scrimAlpha(.aurora, dark: true)
         XCTAssertGreaterThanOrEqual(worst(text, a), 7)
         XCTAssertGreaterThanOrEqual(worst(dim, a), 4.5)
-        XCTAssertEqual(worst(text, a), 10.278, accuracy: 0.002)
-        XCTAssertEqual(worst(dim, a), 4.610, accuracy: 0.002)
-        XCTAssertLessThan(worst(dim, a - 0.01), 4.5, "0.79 fails textDim")
-        XCTAssertEqual(worst(dim, a - 0.01), 4.471, accuracy: 0.002)
-        XCTAssertTrue(worst(text, 0.70) >= 7 && worst(text, 0.69) < 7, "text alone holds at 0.70")
-        XCTAssertLessThan(worst(text, 0), 7, "no scrim: text fails over the stars")
-        let chip = scrim(a).map { ratio(text, q8(over(token("text", set), BalanceHero.chipFilm(dark: true), $0))) }.min()!
-        XCTAssertEqual(chip, 7.324, accuracy: 0.002, "chip words on their film on the scrim")
+        XCTAssertEqual(worst(text, a), 10.081, accuracy: 0.002)
+        XCTAssertEqual(worst(dim, a), 4.521, accuracy: 0.002)
+        XCTAssertLessThan(worst(dim, a - 0.01), 4.5, "0.49 fails textDim")
+        XCTAssertEqual(worst(dim, a - 0.01), 4.465, accuracy: 0.002)
+        XCTAssertTrue(worst(text, 0.26) >= 7 && worst(text, 0.25) < 7, "text alone holds at 0.26")
+        XCTAssertEqual(walkPixels.suffix(40).map { ratio(text, $0) }.min()!, 4.922, accuracy: 0.002, "no scrim: text on the bare curtains")
+        func chip(_ grounds: [RGB]) -> Double {
+            grounds.map { ratio(text, q8(over(token("text", set), BalanceHero.chipFilm(dark: true), $0))) }.min()!
+        }
+        let c = BalanceSky.scrimAlpha(.aurora, dark: true, chip: true)
+        XCTAssertEqual(chip(scrim(c)), 4.532, accuracy: 0.002, "chip words on their scrim")
+        XCTAssertLessThan(chip(scrim(c - 0.01)), 4.5, "0.13 fails the chips")
+        XCTAssertLessThan(chip(scrim(0)), 4.5, "no scrim fails the chips")
+        XCTAssertEqual(chip(skyPixels(BalanceSky.starStrength) + Array(walkPixels.suffix(8))), 1.014, accuracy: 0.002,
+                       "chip words over an unmasked star")
     }
 
-    /// Decision 388: the rings make exactly the scrim's alpha at the core, rising by smoothstep; the scrim sits under the
-    /// title, the greeting and hero block, the section labels and the empty state, and draws nothing at 0.
+    /// Decision 393: the star mask. Inside a zone's core (its bounds + the pad) no star; at the feather's end a star in
+    /// full; between, smoothstep of the distance from the core; the strongest zone wins. Android's twin test's numbers.
+    func testTheStarsAreShadedOutOfTheWordsZones() throws {
+        let z = CGRect(x: 100, y: 100, width: 100, height: 40)
+        XCTAssertEqual(BalanceSky.scrimPad, 4)
+        XCTAssertEqual(BalanceSky.scrimFeather, 16)
+        func shade(_ x: CGFloat, _ y: CGFloat, _ zones: [CGRect]? = nil) -> Double { BalanceSky.starShade(CGPoint(x: x, y: y), zones: zones ?? [z]) }
+        XCTAssertEqual(shade(150, 120), 0, "inside")
+        XCTAssertEqual(shade(204, 120), 0, "on the core's edge")
+        XCTAssertEqual(shade(212, 120), 0.5, accuracy: 1e-9, "half the feather out")
+        XCTAssertEqual(shade(208, 120), 0.15625, accuracy: 1e-6, "a quarter out")
+        XCTAssertEqual(shade(220, 120), 1, "the feather's end")
+        XCTAssertEqual(shade(300, 300), 1, "beyond")
+        XCTAssertEqual(shade(210, 152), BalanceSky.smoothstep(10.0 / 16), accuracy: 1e-6, "the corner, Euclidean")
+        XCTAssertEqual(shade(150, 120, []), 1, "no zone: the star in full")
+        XCTAssertEqual(shade(150, 120, [CGRect(x: 0, y: 0, width: 10, height: 10), z]), 0, "the strongest zone wins")
+        // The plumbing: a run reports its global frame; the page's sky reads the zones and moves them into its own frame.
+        let scrim = try body(try appSource("BalanceSky.swift"), from: "struct SkyScrim: ViewModifier {", indent: "")
+        XCTAssertTrue(scrim.contains("Color.clear.preference(key: WordZonesKey.self, value: [g.frame(in: .global)])"))
+        var zones: [CGRect] = [CGRect(x: 1, y: 2, width: 3, height: 4)]
+        WordZonesKey.reduce(value: &zones) { [CGRect(x: 5, y: 6, width: 7, height: 8)] }
+        XCTAssertEqual(zones.count, 2, "every run's zone, gathered")
+        // The field drawn with a zone over a star leaves that star out (rendered).
+        let size = CGSize(width: 392, height: 800)
+        var brightest = (index: 0, alpha: 0.0)
+        for (i, s) in BalanceScene.stars.enumerated() where s.radius > 1.2 {
+            let a = BalanceSky.starAlpha(s, 0, still: true)
+            if a > brightest.alpha { brightest = (i, a) }
+        }
+        let s = BalanceScene.stars[brightest.index]
+        let at = CGPoint(x: size.width * s.x, y: size.height * s.y)
+        let masked = try render(size) { ctx, size in
+            BalanceStars.draw(&ctx, size, 5, still: true, strength: 1, zones: [CGRect(x: at.x - 10, y: at.y - 5, width: 20, height: 10)])
+        }
+        XCTAssertEqual(masked.pixel(Int(at.x), Int(at.y)).a, 0, "no star inside a word's zone")
+    }
+
+    /// Decision 393: the rings make exactly the scrim's alpha at the core, rising by smoothstep; the scrim sits on each
+    /// word run (the title, the date and the greeting, the kicker, each amount, the settled line and detail, each chip at
+    /// the chips' alpha, the section labels, the empty state's words), never on a block, and draws nothing at 0.
     func testTheScrimIsSoftAndExactlyItsAlpha() throws {
-        let rings = BalanceSky.scrimRings(0.80)
-        XCTAssertEqual(rings.count, 12)
+        let rings = BalanceSky.scrimRings(0.50)
+        XCTAssertEqual(rings.count, 8)
         var cum = 0.0
         var reached: [Double] = []
         for a in rings { cum = 1 - (1 - cum) * (1 - a); reached.append(cum) }
-        XCTAssertEqual(cum, 0.80, accuracy: 1e-12, "the core")
+        XCTAssertEqual(cum, 0.50, accuracy: 1e-12, "the core")
         for (k, c) in reached.enumerated() {
-            let u = Double(k + 1) / 12
-            XCTAssertEqual(c, 0.80 * u * u * (3 - 2 * u), accuracy: 1e-12, "ring \(k)")
+            let u = Double(k + 1) / 8
+            XCTAssertEqual(c, 0.50 * u * u * (3 - 2 * u), accuracy: 1e-12, "ring \(k)")
         }
         XCTAssertTrue(zip(reached, reached.dropFirst()).allSatisfy { $0 < $1 }, "rising outward to inward")
-        XCTAssertEqual(rings[0], 0.015741, accuracy: 1e-6, "sky_floors_388.out's outermost ring")
-        XCTAssertEqual(BalanceSky.scrimRings(0.80, rings: 0), [])
+        XCTAssertEqual(rings[0], 0.021484, accuracy: 1e-6, "sky_floors_393_floors.out's outermost ring")
+        XCTAssertEqual(BalanceSky.scrimRings(0.14)[0], 0.006016, accuracy: 1e-6, "the chips' outermost ring")
+        XCTAssertEqual(BalanceSky.scrimRings(0.50, rings: 0), [])
         let scrim = try body(try appSource("BalanceSky.swift"), from: "struct SkyScrim: ViewModifier {", indent: "")
         XCTAssertTrue(scrim.contains("if alpha > 0 {"), "nothing at 0")
         XCTAssertTrue(scrim.contains("let colour = Tokens.bg"), "the night ground")
         XCTAssertTrue(scrim.contains("let grow = BalanceSky.scrimPad + out"), "the core past the bounds, the feather beyond")
         let o = try appSource("OverviewScreen.swift")
         XCTAssertTrue(o.contains(".background(alignment: .topLeading) { LargeTitleScrim() }"), "the title")
-        XCTAssertTrue(o.contains("                        }\n                        .skyScrim()\n"), "the greeting and the hero, one block")
+        XCTAssertFalse(o.contains("                        }\n                        .skyScrim()\n"), "no block scrim (decision 388's plate)")
+        XCTAssertTrue(o.contains("HomeGreeting(store: store, skyRuns: true)"), "the greeting's lines")
+        XCTAssertEqual(count(try appSource("Profile.swift"), ".skyScrim(on: skyRuns)"), 2, "the date and the greeting")
+        let hero = try body(o, from: "    private func growingHero(_ o: OverviewOut) -> some View {", indent: "    ")
+        XCTAssertEqual(count(hero, ".skyScrim(on: onSky)"), 5, "the kicker, the amount, each mixed amount, the settled line and detail")
+        XCTAssertTrue(o.contains(".skyScrim(chip: true)"), "each chip's words, the chips' alpha")
         XCTAssertTrue(o.contains("Text(verbatim: text).sectionLabel().foregroundStyle(Tokens.text).skyScrim().padding(.top, 4)"), "the labels")
-        XCTAssertTrue(o.contains("                action()\n            }\n            .skyScrim()"), "the empty state")
+        XCTAssertTrue(o.contains("Text(verbatim: title).font(TypeRole.name(TypeScale.emptyTitle)).foregroundStyle(Tokens.text).skyScrim()"), "the empty title")
+        XCTAssertTrue(o.contains("Text(verbatim: detail).font(TypeRole.body()).foregroundStyle(Tokens.textDim).skyScrim()"), "the empty detail")
         // The title's box: UIKit's large-title words, one line tall.
         let size = LargeTitleScrim.size(theme: .aurora, category: .large)
         let font = TitleStyle.font(large: true, theme: .aurora, category: .large)

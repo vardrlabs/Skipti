@@ -365,7 +365,8 @@ class ThemeArtTest {
         assertTrue("records the art and its one blur", "content.record(" in ground && "art.recordArtBlur(this)" in ground)
         val root = src("AppRoot.kt")
         val content = root.substringAfter("setContent {").substringBefore("    /** D-158:")
-        val provides = content.indexOf("CompositionLocalProvider(LocalArtBackdrop provides rememberArtBackdrop())")
+        // D-268 fix wave (decision 393, amended on purpose): Balance's word zones are provided beside it.
+        val provides = content.indexOf("CompositionLocalProvider(\n                            LocalArtBackdrop provides rememberArtBackdrop(),\n                            LocalWordZones provides remember { WordZones() },\n                        ) {")
         assertTrue("the root provides it", provides >= 0)
         assertTrue("over AppRoot (and so HomeShell)", content.indexOf("AppRoot(", provides) > provides)
         val backdrop = src("Backdrop.kt")

@@ -464,7 +464,7 @@ class TypeThemeTest {
                 // D-268 (amended on purpose): the growing hero's big amounts take their sizes from the scale through
                 // BigAmount (balanceAmount, balanceAmounts), the settled line and detail, a row's lines, a chip's words.
                 Triple("OverviewTab.kt", "Type.numericColored(size, ink, FontWeight.Bold)", 1),
-                Triple("OverviewTab.kt", "BigAmount(BalanceHero.amounts(o.totals).first(), TypeScale.balanceAmount, strong)", 1),
+                Triple("OverviewTab.kt", "BigAmount(BalanceHero.amounts(o.totals).first(), TypeScale.balanceAmount, strong, run)", 1),
                 Triple("OverviewTab.kt", "BigAmount(a, TypeScale.balanceAmounts, strong)", 1),
                 Triple("OverviewTab.kt", "fontSize = TypeScale.balanceSettled.sp", 1),
                 Triple("OverviewTab.kt", "fontSize = TypeScale.balanceLine.sp", 1),
@@ -622,12 +622,13 @@ class TypeThemeTest {
         val o = main("OverviewTab.kt")
         // D-268 (amended on purpose): the hero's amounts shrink through BigAmount (its own size: balanceAmount, or the
         // mixed state's balanceAmounts), the stat tiles as before.
-        for (size in listOf("size", "TypeScale.statValue")) {
+        // D-268 fix wave (decision 393, M1, amended on purpose): the insight row's amount shrinks to 60% too, as iOS's.
+        for (size in listOf("size", "TypeScale.statValue", "TypeScale.insightAmount")) {
             assertEquals("$size shrinks", 1, o.split("autoSize = amountAutoSize($size),").size - 1)
         }
         assertTrue(o.contains("TextAutoSize.StepBased(minFontSize = amountMinSize(size).sp, maxFontSize = size.sp, stepSize = 0.2.sp)"))
-        // Both stay on one line and never wrap; the old one-step shrink at nine characters is gone.
-        assertEquals(2, Regex("""autoSize = amountAutoSize\((TypeScale\.\w+|size)\),\s*maxLines = 1,\s*softWrap = false,""").findAll(o).count())
+        // All three stay on one line and never wrap; the old one-step shrink at nine characters is gone.
+        assertEquals(3, Regex("""autoSize = amountAutoSize\((TypeScale\.\w+|size)\),\s*maxLines = 1,\s*softWrap = false,""").findAll(o).count())
         // Past the 60% floor iOS truncates the tail (lineLimit 1): an ellipsis, never digits silently cut.
         assertEquals(2, Regex("""softWrap = false,\s*(//[^\n]*\s*)?overflow = TextOverflow\.Ellipsis,""").findAll(o).count())
         assertFalse(o.contains("value.length > 9"))

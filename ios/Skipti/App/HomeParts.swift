@@ -5,27 +5,6 @@ import SwiftUI
 // decision so both shells can pin it with the same goldens (.drafts/d223/art.py sections 35 and 36). Android's twin is
 // HomeParts.kt; its parity test reads this file's copy.
 
-/// The hero's who-owes line (Q4 a): the first two people in the hero's currency, in core's order (largest first, D-180),
-/// each phrased by sign. A positive net owes you. Amounts are the magnitude, formatted by core through `format`.
-/// Empty when nobody is in that currency: the line is then not drawn.
-enum WhoOwes {
-    static let limit = 2
-
-    static func parts(_ people: [PersonNetOut], currency: String?, format: (Int64, String) -> String) -> [String] {
-        var out: [String] = []
-        for p in people where p.currencyCode == currency && p.netMinor != 0 {
-            let amount = format(abs(p.netMinor), p.currencyCode)
-            if p.netMinor > 0 {
-                out.append(OverviewCopy.owesYou(p.name, amount))
-            } else {
-                out.append(OverviewCopy.youOwe(p.name, amount, first: out.isEmpty))
-            }
-            if out.count == limit { break }
-        }
-        return out
-    }
-}
-
 /// When a change happened, in words both shells say the same way (DECIDED for the founder: the two system relative
 /// formatters word the same moment differently). Older than six days is the day and month, printed by the view.
 enum RelativeWhen: Equatable {
@@ -140,14 +119,6 @@ enum LatelyCopy {
 enum EmptyCopy {
     static let expensesTitle = "Nothing here yet"
     static let expensesDetail = "Add your first expense, or import from another app."
-}
-
-extension OverviewCopy {
-    /// The who-owes line's parts.
-    static func owesYou(_ name: String, _ amount: String) -> String { "\(name) owes you \(amount)" }
-    static func youOwe(_ name: String, _ amount: String, first: Bool) -> String {
-        first ? "You owe \(name) \(amount)" : "you owe \(name) \(amount)"
-    }
 }
 
 // MARK: - D-223 Task 3: the views

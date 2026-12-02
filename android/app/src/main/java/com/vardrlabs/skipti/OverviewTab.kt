@@ -152,7 +152,6 @@ object OverviewCopy {
     /** Decision 122 (the founder): a group with a change of this phone's the cloud refused (parked). One quiet line, no
      *  count, no button. iOS's twin is `OverviewCopy.couldNotSync` (read by the parity test). */
     const val COULD_NOT_SYNC = "One change could not sync. It is still on this phone."
-    const val ACROSS = "Across all your groups"
     const val GET_BACK = "You'll get back"
     const val OWE = "You owe"
     const val SETTLED = "You're all settled up"
@@ -400,11 +399,12 @@ fun OverviewScreen(
       // D-268 (decision 375): in Aurora Balance ends on its scene (the scroller's last child, bleeding under the tab bar);
       // a page shorter than the screen still ends on it (the column fills what is left and anchors its last child).
       // Decision 388: every word left on Balance's sky sits on its scrim (skyScrim: Aurora dark only), the stars at the
-      // prototype's strength around them.
+      // prototype's strength around them. Decision 393: per word run (its own zone and scrim), never a full-width block.
       val theme = Appearance.theme
       val scene = BalanceSky.shows(theme) && !needsName && loaded
       Column(
-          if (scene) Modifier.fillRemainingHeight() else Modifier.fillMaxWidth(),
+          // Decision 393 (M4): never hidden for the frame before the space is measured (the whole page would blink).
+          if (scene) Modifier.fillRemainingHeight(hideUnmeasured = false) else Modifier.fillMaxWidth(),
           verticalArrangement = EndAnchored(BarDecisions.CONTENT_SPACING.dp),
       ) {
         when {
@@ -417,10 +417,11 @@ fun OverviewScreen(
             // install never flashes the date and greeting before its empty state.
             !loaded -> Unit
             else -> {
-                // Decision 388: the greeting and the hero are one block on one scrim (it moves with them).
-                Column(Modifier.fillMaxWidth().skyScrim(dark), verticalArrangement = Arrangement.spacedBy(BarDecisions.CONTENT_SPACING.dp)) {
+                // Decision 388: the greeting and the hero are one block (its spacing); decision 393: each of its word
+                // runs carries its own scrim and star zone (skyScrim on the run), the block none.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BarDecisions.CONTENT_SPACING.dp)) {
                 // D-206 (the founder's item 5): a greeting by name and time of day.
-                HomeGreeting(vaultPath, dark)
+                HomeGreeting(vaultPath, dark, run = Modifier.skyScrim(dark))
                 // C2: an account signed in before usernames were asked. D-254 look fix 1: only once it is approved.
                 if (UsernameState.cardShows(username, Approval.state)) UsernameCard(dark, onPickUsername)
                 // D-249 (decision 165): with no group yet the hero asks; it replaces the old empty state.
@@ -500,11 +501,11 @@ object HomeEmpty {
 
 @Composable
 private fun EmptyHome(dark: Boolean, title: String, detail: String, actions: List<Pair<String, () -> Unit>>) {
-    // Decision 388: on Balance's sky the empty state's words sit on its scrim.
-    Column(Modifier.skyScrim(dark), verticalArrangement = Arrangement.spacedBy(HomeEmpty.SPACING.dp)) {
+    // Decision 388: on Balance's sky the empty state's words sit on its scrim; decision 393: each run its own.
+    Column(verticalArrangement = Arrangement.spacedBy(HomeEmpty.SPACING.dp)) {
         // D-223: the same title as the drawn empty state (the name role at the empty title's size).
-        Text(title, style = Type.name(dark, TypeScale.emptyTitle.toInt()))
-        Text(detail, style = Type.bodyDim(dark))
+        Text(title, style = Type.name(dark, TypeScale.emptyTitle.toInt()), modifier = Modifier.skyScrim(dark))
+        Text(detail, style = Type.bodyDim(dark), modifier = Modifier.skyScrim(dark))
         actions.forEachIndexed { i, (label, act) ->
             if (i == 0) PrimaryAction(label, dark, onClick = act) else SecondaryAction(label, dark, onClick = act)
         }
@@ -647,19 +648,21 @@ private fun GrowingHero(
     val state = BalanceHero.state(o.totals)
     val rows = BalanceHero.rows(state, insights, spent, viewLabel, spendingOnHome)
     val container = if (onSky) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().heroArt(dark, ThemeArt.cardShape(theme)).padding(20.dp)
+    // Decision 393: on Balance's sky each word run is a star zone on its own scrim (none behind the rows' glass).
+    val run = if (onSky) Modifier.skyScrim(dark) else Modifier
     Column(container, verticalArrangement = Arrangement.spacedBy(BalanceHero.GAP.dp)) {
         BalanceHero.kicker(state)?.let {
-            Text(it, style = Type.bodyWeight(dark, 500).copy(color = kickerInk, fontSize = TypeScale.heroLine.sp))
+            Text(it, style = Type.bodyWeight(dark, 500).copy(color = kickerInk, fontSize = TypeScale.heroLine.sp), modifier = run)
         }
         when (state) {
             BalanceHero.State.OWED, BalanceHero.State.OWE ->
-                BigAmount(BalanceHero.amounts(o.totals).first(), TypeScale.balanceAmount, strong)
+                BigAmount(BalanceHero.amounts(o.totals).first(), TypeScale.balanceAmount, strong, run)
             BalanceHero.State.MIXED -> FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(BalanceHero.TWO_GAP.dp),
                 verticalArrangement = Arrangement.spacedBy(BalanceHero.GAP.dp),
             ) {
                 for (a in BalanceHero.amounts(o.totals)) {
-                    Column(Modifier.semantics(mergeDescendants = true) {}) {
+                    Column(Modifier.semantics(mergeDescendants = true) {}.then(run)) {
                         BigAmount(a, TypeScale.balanceAmounts, strong)
                         Text(
                             if (a.amountMinor > 0) BalanceHeroCopy.OWED_WORD else BalanceHeroCopy.OWE_WORD,
@@ -669,8 +672,8 @@ private fun GrowingHero(
                 }
             }
             BalanceHero.State.SETTLED -> {
-                Text(OverviewCopy.SETTLED, style = Type.display(dark).copy(fontSize = TypeScale.balanceSettled.sp, fontWeight = FontWeight.Bold, color = strong))
-                Text(OverviewCopy.SETTLED_DETAIL, style = Type.bodyWeight(dark, 500).copy(color = dim, fontSize = TypeScale.balanceLine.sp))
+                Text(OverviewCopy.SETTLED, style = Type.display(dark).copy(fontSize = TypeScale.balanceSettled.sp, fontWeight = FontWeight.Bold, color = strong), modifier = run)
+                Text(OverviewCopy.SETTLED_DETAIL, style = Type.bodyWeight(dark, 500).copy(color = dim, fontSize = TypeScale.balanceLine.sp), modifier = run)
             }
         }
         if (state != BalanceHero.State.SETTLED) {
@@ -695,10 +698,11 @@ private fun GrowingHero(
 /** D-268: a big amount: core's string of its size (the direction is the kicker's or the word's), rolling when it
  *  changes (D-250), shrinking to fit as iOS's does (never cut). */
 @Composable
-private fun BigAmount(a: uniffi.skipti_core.CurrencyAmountOut, size: Float, ink: Color) {
+private fun BigAmount(a: uniffi.skipti_core.CurrencyAmountOut, size: Float, ink: Color, modifier: Modifier = Modifier) {
     MoneyText(
         money(abs(a.amountMinor), a.currencyCode),
         a.amountMinor,
+        modifier = modifier,
         style = Type.numericColored(size, ink, FontWeight.Bold).copy(letterSpacing = BalanceHero.AMOUNT_TRACKING.em),
         autoSize = amountAutoSize(size),
         maxLines = 1,
@@ -714,7 +718,9 @@ private fun HeroChip(label: String, onSky: Boolean, dark: Boolean, onClick: (() 
     val theme = Appearance.theme
     val shape = ThemeArt.pillShape(theme)
     val face = if (onSky) {
+        // Decision 393: a chip's words are a star zone on the chips' lighter scrim (outside the clip: it fades past it).
         Modifier
+            .skyScrim(dark, chip = true)
             .clip(shape)
             .background(Tok.text(dark).copy(alpha = BalanceHero.chipFilm(dark)), shape)
             .border(1.dp, Tok.text(dark).copy(alpha = BalanceHero.chipEdge(dark)), shape)
@@ -775,6 +781,8 @@ private fun InsightRow(row: BalanceHero.Row, dark: Boolean, onOpen: () -> Unit) 
             money(BalanceHero.shownMinor(row), row.currency),
             row.minor,
             style = Type.numericColored(TypeScale.insightAmount, ink(dark), FontWeight.SemiBold),
+            // Decision 393 (M1): shrinks to 0.6 as iOS's `.minimumScaleFactor(0.6)` (never cut).
+            autoSize = amountAutoSize(TypeScale.insightAmount),
             maxLines = 1,
             softWrap = false,
         )

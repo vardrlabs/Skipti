@@ -215,7 +215,12 @@ class MainActivity : ComponentActivity() {
                         // D-226 (L36): the window's art holder, over every route: Aurora's topmost page art records into
                         // it and its glass cards blur it (Backdrop.kt). Provided here, not in HomeShell: HomeShell's
                         // pushed routes return before its shell Box, and the proofs and the lock draw art too.
-                        CompositionLocalProvider(LocalArtBackdrop provides rememberArtBackdrop()) {
+                        // Decision 393: and the words on Balance's sky report their zones there (the field shades its
+                        // stars under them).
+                        CompositionLocalProvider(
+                            LocalArtBackdrop provides rememberArtBackdrop(),
+                            LocalWordZones provides remember { WordZones() },
+                        ) {
                             AppRoot(
                                 verificationArg = proofArg(),
                                 forceWelcome = ProofArgs.welcome(launchArgs, debuggable()),

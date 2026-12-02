@@ -290,7 +290,10 @@ final class ThemeMotionTests: XCTestCase {
             "auroraDarkPageCurtains", "auroraDarkPageStars", "auroraLightPageCurtains", "auroraHeroCurtains",
             "auroraHeroStars", "norsePageRunes", "norseHero", "vardrLightHeroSigns", "vardrDarkHeroSigns", "norsePageGlow",
             "norseHeroRunes",
+            // D-268 fix wave (decision 393, amended on purpose): Balance's night curtains (sky_floors.py --393).
+            "auroraBalanceCurtains",
         ])
+        XCTAssertEqual(Strength.of("auroraBalanceCurtains"), 0.71)
         XCTAssertEqual(Strength.of("auroraDarkPageCurtains"), 0.26)
         XCTAssertEqual(Strength.of("auroraDarkPageStars"), 0.16)
         XCTAssertEqual(Strength.of("auroraLightPageCurtains"), 1.0)
@@ -428,7 +431,15 @@ final class ThemeMotionTests: XCTestCase {
         // in the file, and no shadow.
         XCTAssertEqual(motion.components(separatedBy: ".blur(").count - 1, 1, "no blur but the curtains'")
         XCTAssertEqual(motion.components(separatedBy: ".shadow(").count - 1, 0, "no shadow in the art")
-        XCTAssertTrue(motion.contains("outer.addFilter(.blur(radius: night ? 9 : 14, options: .dithersResult))"))
+        // D-268 fix wave (decision 393, I3, amended on purpose): the Look Book's sigma (9 night, 14 dawn, twin constants)
+        // through the one conversion (SwiftUI's radius draws sigma 0.94 r), so both phones draw the same blur.
+        XCTAssertTrue(motion.contains("outer.addFilter(.blur(radius: ArtBlur.radius(sigma: night ? Curtains.blurNight : Curtains.blurDawn), options: .dithersResult))"))
+        XCTAssertFalse(motion.contains("night ? 9 : 14"), "no radius of its own")
+        XCTAssertEqual(Curtains.blurNight, 9)
+        XCTAssertEqual(Curtains.blurDawn, 14)
+        XCTAssertEqual(ArtBlur.gain, 0.94)
+        XCTAssertEqual(ArtBlur.radius(sigma: 9), 9 / 0.94, accuracy: 1e-12)
+        XCTAssertEqual(ArtBlur.radius(sigma: 14), 14 / 0.94, accuracy: 1e-12)
         XCTAssertTrue(motion.contains("outer.drawLayer { layer in"))
         XCTAssertTrue(motion.contains("@Environment(\\.artVisible)"))
         XCTAssertTrue(try appSource("DesignTokens.swift").contains("PageArt()"))

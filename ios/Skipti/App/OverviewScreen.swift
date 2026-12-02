@@ -11,7 +11,6 @@ enum OverviewCopy {
     /// Decision 122 (the founder): a group with a change of this phone's the cloud refused (parked). One quiet line, no
     /// count, no button. Android's twin is `OverviewCopy.COULD_NOT_SYNC`.
     static let couldNotSync = "One change could not sync. It is still on this phone."
-    static let across = "Across all your groups"
     static let getBack = "You'll get back"
     static let owe = "You owe"
     static let settled = "You're all settled up"
@@ -332,10 +331,11 @@ struct OverviewScreen: View {
                   VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 14) {
                         if TitleOrnament.shows(AppearanceState.shared.theme) { TitleOrnament(above: 16) }
-                        // Decision 388: the greeting and the hero are one block on one scrim (it moves with them).
+                        // Decision 388: the greeting and the hero are one block (its spacing); decision 393: each of its
+                        // word runs carries its own scrim and star zone (skyScrim on the run), the block none.
                         VStack(alignment: .leading, spacing: 14) {
                         // D-206 (the founder's item 5): a greeting by name and time of day.
-                        HomeGreeting(store: store)
+                        HomeGreeting(store: store, skyRuns: true)
                         // C2: an account signed in before usernames were asked.
                         // D-254 look fix (item 1): only once the account is approved.
                         if UsernameCard.shows(usernameState, approval: Approval.shared.state) {
@@ -349,7 +349,6 @@ struct OverviewScreen: View {
                             growingHero(overview)
                         }
                         }
-                        .skyScrim()
                         // D-223 (Design 1, L52): "Your ledgers" and the grid; the old per-group scroller went (L55).
                         if !groups.isEmpty {
                             section(LedgerCopy.title)
@@ -410,7 +409,8 @@ struct OverviewScreen: View {
                     .padding(16)
                     .shellScrollTop() // D-205
                 }
-                .auroraBackground(sky: .balance)
+                // Decision 393: Balance's sky reads its words' zones (WordZonesKey) and shades its stars out of them.
+                .backgroundPreferenceValue(WordZonesKey.self) { zones in PageArt(sky: .balance, zones: zones) }
                 }
             }
         }
@@ -605,12 +605,14 @@ struct OverviewScreen: View {
         let state = BalanceHero.state(o.totals)
         let rows = heroRows
         return VStack(alignment: .leading, spacing: BalanceHero.gap) {
+            // Decision 393: on Balance's sky each word run is a star zone on its own scrim (none behind the rows' glass).
             if let kicker = BalanceHero.kicker(state) {
                 Text(verbatim: kicker).font(TypeRole.body(TypeScale.heroLine, weight: 500)).foregroundStyle(kickerInk)
+                    .skyScrim(on: onSky)
             }
             switch state {
             case .owed, .owe:
-                bigAmount(BalanceHero.amounts(o.totals)[0], size: TypeScale.balanceAmount, ink: strong)
+                bigAmount(BalanceHero.amounts(o.totals)[0], size: TypeScale.balanceAmount, ink: strong).skyScrim(on: onSky)
             case .mixed:
                 FlowLayout(spacing: BalanceHero.twoGap, lineSpacing: BalanceHero.gap) {
                     ForEach(BalanceHero.amounts(o.totals), id: \.currencyCode) { a in
@@ -620,11 +622,14 @@ struct OverviewScreen: View {
                                 .font(TypeRole.body(TypeScale.heroLine, weight: 500)).foregroundStyle(dim)
                         }
                         .accessibilityElement(children: .combine)
+                        .skyScrim(on: onSky)
                     }
                 }
             case .settled:
                 Text(verbatim: OverviewCopy.settled).font(TypeRole.display(TypeScale.balanceSettled, weight: 700)).foregroundStyle(strong)
+                    .skyScrim(on: onSky)
                 Text(verbatim: OverviewCopy.settledDetail).font(TypeRole.body(TypeScale.balanceLine, weight: 500)).foregroundStyle(dim)
+                    .skyScrim(on: onSky)
             }
             if !rows.isEmpty {
                 VStack(spacing: BalanceHero.rowGap) {
@@ -762,18 +767,18 @@ struct OverviewScreen: View {
     private func empty<A: View>(title: String, detail: String, @ViewBuilder action: () -> A) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if TitleOrnament.shows(AppearanceState.shared.theme) { TitleOrnament(above: 16) }
-            // Decision 388: on Balance's sky the empty state's words sit on its scrim.
+            // Decision 388: on Balance's sky the empty state's words sit on its scrim; decision 393: each run its own.
             VStack(alignment: .leading, spacing: 12) {
-                Text(verbatim: title).font(TypeRole.name(TypeScale.emptyTitle)).foregroundStyle(Tokens.text)
-                Text(verbatim: detail).font(TypeRole.body()).foregroundStyle(Tokens.textDim)
+                Text(verbatim: title).font(TypeRole.name(TypeScale.emptyTitle)).foregroundStyle(Tokens.text).skyScrim()
+                Text(verbatim: detail).font(TypeRole.body()).foregroundStyle(Tokens.textDim).skyScrim()
                 action()
             }
-            .skyScrim()
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // D-268 (decision 375): Balance's root draws its own sky (Aurora: the 150 twinkling stars), the empty state too.
-        .auroraBackground(sky: .balance)
+        // D-268 (decision 375): Balance's root draws its own sky (Aurora: the 150 twinkling stars), the empty state too;
+        // decision 393: shading its stars out of the words' zones.
+        .backgroundPreferenceValue(WordZonesKey.self) { zones in PageArt(sky: .balance, zones: zones) }
     }
 }
 
@@ -869,6 +874,8 @@ private struct HeroChipFace: View {
                     .padding(.horizontal, BalanceHero.chipPadX).padding(.vertical, BalanceHero.chipPadY)
                     .background(shape.fill(Tokens.text.opacity(BalanceHero.chipFilm(dark: dark))))
                     .overlay(shape.stroke(Tokens.text.opacity(BalanceHero.chipEdge(dark: dark)), lineWidth: 2).clipShape(shape))
+                    // Decision 393: a chip's words are a star zone on the chips' lighter scrim (behind the film).
+                    .skyScrim(chip: true)
             } else {
                 label
                     .font(TypeRole.label(TypeScale.heroChip))
@@ -1432,23 +1439,27 @@ struct GroupPageScreen: View {
 // MARK: - D-268 (decisions 364, 372 to 376): the Balance sky's and the growing hero's twin tables
 
 /// D-268: Balance's own sky (Aurora only) and its scene's placement. Android's twin is `BalanceSky` (BalanceSky.kt);
-/// its BalanceSkyTest reads these values. Decision 388: the stars at the prototype's strength, and every word left on the
-/// sky on a soft scrim (Tokens.bg) only as strong as the floors need (.drafts/052/u5/sky_floors.py --scrim, 8-bit, each
-/// star at its peak over the brightest stacked-curtain pixel at its place: 0.80 keeps text 10.278 and textDim 4.610;
-/// 0.79 fails textDim, 4.471). None at dawn (no stars; the curtains keep every floor).
+/// its BalanceSkyTest reads these values. Decision 388: the stars at the prototype's strength. Decision 393 (the twin
+/// review's L2: 388's block scrim read as a dark plate): every word run left on the sky is a zone the stars are shaded
+/// out of (its bounds + `scrimPad`, falling to nothing over `scrimFeather`) on its own small scrim (Tokens.bg) only as
+/// strong as the curtains at `auroraBalanceCurtains` need (.drafts/052/u5/sky_floors.py --393, 8-bit: 0.50 keeps text
+/// 10.081 and textDim 4.521; 0.49 fails textDim, 4.465); a chip's words on their film need 0.14 (0.13 fails, 4.479); the
+/// glass rows none. None at dawn (no stars; the curtains keep every floor).
 enum BalanceSky {
     static let starStrength: Double = 1.0
     /// Android only: where a glass card cannot blur (below API 31) the stars draw at this (iOS's material always blurs).
-    static let noBlurStarStrength: Double = 0.54
-    static let scrimAlphaDark: Double = 0.80
+    /// Decision 393 re-derived it over Balance's brighter curtains: 0.47 (0.48 fails owed, 4.450).
+    static let noBlurStarStrength: Double = 0.47
+    static let scrimAlphaDark: Double = 0.50
+    static let scrimAlphaChip: Double = 0.14
     static let scrimAlphaLight: Double = 0.0
-    /// The scrim's core reaches this far past the words' bounds, then fades to nothing over `scrimFeather` in
-    /// `scrimRings` nested rounded rectangles (alpha by smoothstep, the core exactly the alpha), corners `scrimCorner`
+    /// A word's zone and scrim core reach this far past its bounds, then fade to nothing over `scrimFeather` (the scrim
+    /// in `scrimRings` nested rounded rectangles, alpha by smoothstep, the core exactly the alpha), corners `scrimCorner`
     /// plus the ring's reach.
-    static let scrimPad: CGFloat = 8
-    static let scrimFeather: CGFloat = 24
-    static let scrimRings: CGFloat = 12
-    static let scrimCorner: CGFloat = 12
+    static let scrimPad: CGFloat = 4
+    static let scrimFeather: CGFloat = 16
+    static let scrimRings: CGFloat = 8
+    static let scrimCorner: CGFloat = 8
     /// The scene cancels the content's two 16 pt sides to run edge to edge.
     static let side: CGFloat = 16
 }

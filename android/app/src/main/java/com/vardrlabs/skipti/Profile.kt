@@ -469,7 +469,7 @@ object GreetingStyle {
  *  clock and the name on this phone (Greeting). Nothing leaves the phone.
  *  The twin of iOS's HomeGreeting. */
 @Composable
-fun HomeGreeting(vaultPath: String, dark: Boolean) {
+fun HomeGreeting(vaultPath: String, dark: Boolean, run: Modifier = Modifier) {
     var name by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(java.time.LocalDateTime.now()) }
     LaunchedEffect(vaultPath, ProfileState.revision) {
@@ -483,8 +483,9 @@ fun HomeGreeting(vaultPath: String, dark: Boolean) {
         now.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
     }
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }) {
-        Text(Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp))
-        Text(Greeting.line(now.hour, name), style = GreetingStyle.style(dark))
+        // D-268 (decision 393): [run] on each line (Balance's sky: its own star zone and scrim).
+        Text(Type.kicker(date), style = Type.microLabel(dark).copy(fontSize = TypeScale.dateLine.sp), modifier = run)
+        Text(Greeting.line(now.hour, name), style = GreetingStyle.style(dark), modifier = run)
     }
 }
 

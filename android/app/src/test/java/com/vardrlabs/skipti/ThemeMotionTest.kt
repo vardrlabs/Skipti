@@ -361,9 +361,42 @@ class ThemeMotionTest {
                 "norsePageGlow" to 1.0,
                 // D-243 (motion.py section 6): the hero runes' rest (0.20 x 0.142 / 0.19 / 0.18).
                 "norseHeroRunes" to 0.83,
+                // D-268 fix wave (decision 393, amended on purpose): Balance's night curtains, matched to the approved
+                // prototype's top band (.drafts/052/u5/sky_floors.py --393).
+                "auroraBalanceCurtains" to 0.71,
             ),
             Strength.METRICS,
         )
+    }
+
+    /** D-268 fix wave (decision 393, I3): the curtains' blur is the Look Book's sigma (9 night, 14 dawn: its CSS blur, a
+     *  standard deviation), the same twin constants as iOS's, each turned into its own API's radius by one conversion:
+     *  Android's radius = (sigma px - 0.5) / 0.57735 (HWUI's sigma = 0.57735 r + 0.5 inverted), iOS's sigma / 0.94
+     *  (SwiftUI's radius draws sigma 0.94 r, measured). Before, Android asked radius 9 / 14 dp (sigma 5.39 / 8.27 dp at
+     *  2.625) and iOS radius 9 / 14 (sigma 8.46 / 13.2 pt): 1.6x apart. */
+    @Test
+    fun the_curtains_blur_is_one_sigma_on_both_phones() {
+        assertEquals(9.0, Curtains.BLUR_NIGHT, 0.0)
+        assertEquals(14.0, Curtains.BLUR_DAWN, 0.0)
+        assertEquals(Curtains.BLUR_NIGHT, swiftValue("static let blurNight: Double = "), 0.0)
+        assertEquals(Curtains.BLUR_DAWN, swiftValue("static let blurDawn: Double = "), 0.0)
+        // The conversion: a radius whose drawn sigma is the asked one; never negative.
+        val r = ArtBlur.radiusPx(9f * 2.625f)
+        assertEquals(9.0 * 2.625, 0.57735 * r + 0.5, 1e-4)
+        assertEquals(40.05, r.toDouble(), 0.01)
+        assertEquals(62.78, ArtBlur.radiusPx(14f * 2.625f).toDouble(), 0.01)
+        assertEquals(0f, ArtBlur.radiusPx(0.3f), 0f)
+        // iOS: the same sigma over its measured gain (0.94, BalanceSkyTests' probe), the twin constants by name.
+        assertEquals(0.94, swiftValue("static let gain: CGFloat = "), 0.0)
+        assertTrue("static func radius(sigma: Double) -> CGFloat { CGFloat(sigma) / gain }" in swift)
+        assertTrue(".blur(radius: ArtBlur.radius(sigma: night ? Curtains.blurNight : Curtains.blurDawn), options: .dithersResult)" in swift)
+        // Every art blur through the conversion: the curtains (every Aurora page and the Aurora hero) and Balance's scene.
+        val motion = java.io.File("src/main/java/com/vardrlabs/skipti/ThemeMotion.kt").readText()
+        val curtains = motion.substringAfter("fun DrawScope.curtains(").substringBefore("\n    }\n")
+        assertTrue("val blur = ArtBlur.radiusPx((if (night) Curtains.BLUR_NIGHT else Curtains.BLUR_DAWN).toFloat().dp.toPx())" in curtains)
+        assertFalse("no radius of its own", "(if (night) 9 else 14)" in curtains)
+        val sky = java.io.File("src/main/java/com/vardrlabs/skipti/BalanceSky.kt").readText()
+        assertTrue("ArtBlur.radiusPx(sigma.toFloat() * scalePx)" in sky)
     }
 
     /** D-226 (L34, .drafts/d226/art.py section 48): Norse's two page glows equal iOS's `NorseGlow.specs`, read out of
@@ -1336,7 +1369,8 @@ class ThemeMotionTest {
         val curtains = motion.substringAfter("private fun Modifier.curtainsGround(").substringBefore("\n}\n")
         // D-268 (amended on purpose): Balance's star field is worked out once a frame, between the bleed and the drawing,
         // and handed to the one drawing (auroraArt, [field]); decision 388: at the strength the glass allows.
-        assertTrue("curtains", "val field = if (balance && dark) BalanceStars(t, still = !motion.tick, BalanceSky.starStrength(TabBarGround.blurs(Build.VERSION.SDK_INT))) else null\n            bled(b) {" in curtains)
+        // Decision 393 (amended on purpose): and the words' zones, in the bled area's frame.
+        assertTrue("curtains", "val field = if (balance && dark) {\n                BalanceStars(\n                    t, still = !motion.tick, BalanceSky.starStrength(TabBarGround.blurs(Build.VERSION.SDK_INT)),\n                    zones?.local(origin[0] - b.left, origin[1] - b.top).orEmpty(),\n                )\n            } else {\n                null\n            }\n            bled(b) {" in curtains)
         assertEquals("the art drawn or recorded, bled", 2, curtains.split("auroraArt(t, dark, curtainStrength, starStrength, layer, cache, field)").size - 1)
         val art = motion.substringAfter("private fun DrawScope.auroraArt(").substringBefore("\n}\n")
         assertTrue("night and dawn", "if (dark) nightSkyBody() else dawnBody()" in art)
