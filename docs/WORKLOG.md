@@ -14,14 +14,14 @@ Newest session log entries go at the bottom.
 
 **RESUME 2 (2026-12-02 evening, session 16 REOPENED with the founder back; read FIRST):** main pushed; decisions to 415
 (403 to 415 = his answers today). IN FLIGHT, in merge order (D-numbers contiguous: merge in this order only):
-1. **D-272 Balance hero "Calm"** (worktree `.drafts/052/wt/d272`, branch `d272-balance-calm`, head b13a5355 = main merged
+1. **D-272 MERGED e20ddb7d, pushed (gate 24/24, recorded; worktree removed).** Was: Balance hero "Calm" (worktree `.drafts/052/wt/d272`, branch `d272-balance-calm`, head b13a5355 = main merged
    in): built, twin-reviewed, two fix waves (5536a4bd, 5c50f31d: headline below the bar, decision 415); FULL GATE RUNNING
    (log `.drafts/052/d272/gate-full.log`, start `gate.start`); records being drafted into `.drafts/052/d272/record/`
    (+ `decisions-draft.md` = decision 416, D-272's calls, 376 superseded). Then: recorder copy with ROOT=worktree
    (`sed` of `.drafts/common/record_unit.py`, `mkdir -p <wt>/.drafts/common`, absolute paths, likely
    `--jvm-carried-forward`), commit BUILD-LOG in the worktree, `merge --no-ff` into main, pre-push checks (aurar grep,
    attribution: note "regenerated with" is a false positive), push, remove worktree.
-2. **D-273 App Check (monitoring) + guarantees 2 and 6 amended + record cap 2,000/group/day, gate off** (worktree
+2. **NOW: main merged into d273 (a1c48908, clean, ids unique); FULL GATE RUNNING (`.drafts/052/d273/gate-full.log`); records drafting into `.drafts/052/d273/record/` (decision 418 = its calls).** D-273 App Check (monitoring) + guarantees 2 and 6 amended + record cap 2,000/group/day, gate off** (worktree
    `.drafts/052/wt/d273`, head cc219937): reviewed, fix wave, verify done, README fixed. NEXT after D-272 merges: merge
    main into d273 (pbxproj conflicts insertion-only: keep both, check ids unique), full gate, records (its calls in
    `.drafts/052/d273/decisions-draft.md`, deploy-day list `deploy-day.md`), merge.
